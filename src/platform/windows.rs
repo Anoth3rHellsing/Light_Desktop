@@ -760,7 +760,9 @@ pub fn reveal_tick(delay: Duration) -> bool {
                 } else {
                     let rect = bar.rect;
                     let over = point.x >= rect.left && point.x < rect.right && point.y >= rect.top - 8 && point.y < rect.bottom + 8;
-                    if over || pressed {
+                    // Las miniaturas de sus botones son parte de la barra.
+                    let in_peek = || own_window(super::PEEK_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool() && PtInRect(&window_rect(hwnd), point).as_bool());
+                    if over || pressed || in_peek() {
                         bar.away_since = None;
                     } else if now.duration_since(*bar.away_since.get_or_insert(now)) >= LINGER {
                         bar.shown = false;
