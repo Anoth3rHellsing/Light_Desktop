@@ -112,5 +112,9 @@ $rows += $open; $rows += Measure-State 'lowend' 'Director ya cerrado'
 foreach ($r in $low) {
     Check "LowEnd en reposo: $($r.estado)" ($r.cpu -le 0.6 -and $r.fondo -le 2 -and $r.barra -le 8) "$($r.cpu) % de CPU, $($r.barra) dibujos de la barra y $($r.fondo) del escritorio en $seconds s"
 }
+$env:LD_RESERVA_GRANDE = '1'
+StartLightDesktop @{ performance = @{ low_end = $false } }
+[T]::Move(960, 700); Start-Sleep -Seconds 12
+$rows += Measure-State 'normal, reserva grande' 'a la vista'
 $rows | Select-Object caso, estado, cpu, mb, reservado_mb, barra, fondo | Format-Table -AutoSize | Out-String | Write-Host
 Finish
