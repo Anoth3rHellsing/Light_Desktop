@@ -71,7 +71,9 @@ $alphas = @(); $edge = @(); for ($i = 0; $i -lt 60; $i++) { $h = Toasts; if ($h 
 Dato 'canto del aviso al entrar (la de detrás: SteelBlue, 4682B4)' $edge
 Dato 'opacidades al entrar' $alphas
 Check 'aviso-visible' (Shown)
-Check 'entra-con-un-fundido' ($alphas.Count -ge 2 -and $alphas[-1] -eq 255) ($alphas -join ' ')
+# Sin gráfica no hay fundido a propósito: sale de golpe, y el primer instante transparente puede verse o no.
+$soft = (State).ui.software_drawing
+Check 'entra-como-toca' ($alphas[-1] -eq 255 -and $(if ($soft) { -not ($alphas | Where-Object { $_ -notin 0, 255 }) } else { $alphas.Count -ge 2 })) ("sin gráfica: {0} · {1}" -f $soft, ($alphas -join ' '))
 Start-Sleep -Milliseconds 800
 $h = Toasts; $r = [A]::Rect($h); $m = Middle; Dato 'rectángulo' $r; Dato 'zona de trabajo' (State).shell.work_areas
 Check 'aviso-encima' ([A]::At($m[0], $m[1]) -eq $h -and [A]::At($r[0] + 4, $r[3] - 4) -eq $h)
