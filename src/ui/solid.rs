@@ -270,39 +270,10 @@ pub struct Look {
     pub alpha: f32,
 }
 
-/// El contorno de una nube de puntos (envolvente convexa), en orden.
-fn outline(mut points: Vec<Pos2>) -> Vec<Pos2> {
-    points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
-    let mut hull: Vec<Pos2> = Vec::with_capacity(points.len() * 2);
-    // Primero el lado de abajo y luego, de vuelta, el de arriba.
-    for back in [false, true] {
-        let start = hull.len();
-        let mut add = |at: Pos2| {
-            while hull.len() >= start + 2 {
-                let (a, b) = (hull[hull.len() - 2], hull[hull.len() - 1]);
-                if (b.x - a.x) * (at.y - a.y) - (b.y - a.y) * (at.x - a.x) > 0.0 {
-                    break;
-                }
-                hull.pop();
-            }
-            hull.push(at);
-        };
-        if back { points.iter().rev().for_each(|p| add(*p)) } else { points.iter().for_each(|p| add(*p)) }
-        hull.pop();
-    }
-    hull
-}
-
 /// Cristal: se ven las caras de detrás a través de las de delante.
 pub fn draw(p: &Painter, solid: &Solid, look: &Look) {
     let points: Vec<V3> = solid.points.iter().map(|v| look.turn.apply(*v)).collect();
     let flat: Vec<Pos2> = points.iter().map(|v| project(look.center, look.radius, *v)).collect();
-    if theme::low_end() {
-        // Solo la silueta, de un color.
-        let edge = Stroke::new((look.radius * 0.05).clamp(1.0, 2.0), theme::alpha(look.color, look.alpha));
-        p.add(Shape::convex_polygon(outline(flat), theme::alpha(theme::mix(theme::panel(), look.color, 0.35), look.alpha), edge));
-        return;
-    }
     let mut order: Vec<(f32, usize, V3, bool)> = (0..solid.faces.len())
         .map(|f| {
             let (n, m) = (look.turn.apply(solid.normals[f]), middle(&points, &solid.faces[f]));
@@ -336,9 +307,6 @@ pub fn draw(p: &Painter, solid: &Solid, look: &Look) {
 
 /// Un resplandor redondo que se apaga hacia fuera.
 pub fn halo(p: &Painter, center: Pos2, radius: f32, squash: f32, color: Color32, strength: f32) {
-    if theme::low_end() {
-        return;
-    }
     const SIDES: u32 = 40;
     let mut mesh = Mesh::default();
     mesh.colored_vertex(center, theme::alpha(color, strength));
@@ -360,9 +328,6 @@ pub fn halo(p: &Painter, center: Pos2, radius: f32, squash: f32, color: Color32,
 /// El núcleo de «Optimizar»: una esfera de 80 piezas. Las que faltan por hacer están sueltas
 /// alrededor; al hacerlas encajan. `whole` 0..1 es cuánto está entero.
 pub fn core(p: &Painter, center: Pos2, radius: f32, time: f32, whole: f32, scan: Option<f32>, accent: Color32, loose: Color32) {
-    if theme::low_end() {
-        return super::components::ring(p, center, radius * 0.9, radius * 0.16, whole, accent);
-    }
     static PIECES: OnceLock<(Solid, Vec<usize>)> = OnceLock::new();
     let (solid, rank) = PIECES.get_or_init(|| {
         let solid = Solid::geodesic();
@@ -431,14 +396,6 @@ mod tests {
         }
         assert_eq!(Solid::geodesic().faces.len(), 80);
         assert_eq!(Solid::icosahedron().dual().faces.len(), 12);
-    }
-
-    #[test]
-    fn outline_keeps_only_the_corners() {
-        let square = vec![pos2(0.0, 0.0), pos2(1.0, 1.0), pos2(2.0, 0.0), pos2(1.0, 0.0), pos2(2.0, 2.0), pos2(0.0, 2.0)];
-        let hull = outline(square);
-        assert_eq!(hull.len(), 4, "{hull:?}");
-        assert!(!hull.contains(&pos2(1.0, 1.0)));
     }
 
     #[test]

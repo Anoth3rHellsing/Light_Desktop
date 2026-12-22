@@ -65,28 +65,6 @@ static STYLE: AtomicU8 = AtomicU8::new(0);
 static MOTION: AtomicBool = AtomicBool::new(true);
 static SOFTWARE: AtomicBool = AtomicBool::new(false);
 
-/// LowEnd: todo quieto y plano. Es lo único que hay que preguntar al dibujar algo nuevo.
-static LOW_END: AtomicBool = AtomicBool::new(false);
-
-pub fn low_end() -> bool {
-    LOW_END.load(Ordering::Relaxed)
-}
-
-pub fn set_low_end(on: bool) {
-    LOW_END.store(on, Ordering::Relaxed);
-}
-
-/// ¿Conviene que la pantalla entera no se redibuje sola? Con LowEnd, y también sin gráfica que
-/// ayude: cada pasada por software cuesta más de un segundo de procesador.
-pub fn still() -> bool {
-    low_end() || software_drawing()
-}
-
-/// Duración de una transición: con LowEnd, ninguna.
-pub fn secs(normal: f32) -> f32 {
-    if low_end() { 0.0 } else { normal }
-}
-
 /// ¿Se dibuja por CPU? Pasa en máquinas virtuales y equipos sin tarjeta gráfica.
 pub fn software_drawing() -> bool {
     SOFTWARE.load(Ordering::Relaxed)
@@ -101,7 +79,7 @@ pub fn set_motion(on: bool) {
 }
 
 pub fn motion() -> bool {
-    MOTION.load(Ordering::Relaxed) && !low_end()
+    MOTION.load(Ordering::Relaxed)
 }
 
 pub fn set_style(style: UiStyle) {
@@ -156,25 +134,13 @@ pub fn text_faint() -> Color32 {
     palette().text_faint
 }
 
-/// Radio de esquina según el estilo. Solo hay tres (6 controles, 10 tarjetas, 14 ventanas) y lo que
-/// se pida se lleva al más cercano; Cristal suaviza algo más los grandes y Grafito no redondea.
+/// Radio de esquina según el estilo: Grafito las deja casi rectas y Cristal las suaviza algo más.
 pub fn radius(base: f32) -> f32 {
-    let step = match base {
-        b if b <= 2.0 => b,
-        b if b <= 7.0 => 6.0,
-        b if b <= 11.0 => 10.0,
-        _ => 14.0,
-    };
     match style() {
-        UiStyle::Lumen => step,
-        UiStyle::Glass => if step >= 10.0 { step + 2.0 } else { step },
-        UiStyle::Graphite => 0.0,
+        UiStyle::Lumen => base,
+        UiStyle::Glass => if base >= 8.0 { base + 2.0 } else { base },
+        UiStyle::Graphite => (base * 0.25).min(2.0),
     }
-}
-
-/// Para formas redondeadas en proporción a su tamaño (medidores, teselas): recta en Grafito.
-pub fn rounded(radius: f32) -> f32 {
-    if style() == UiStyle::Graphite { 0.0 } else { radius }
 }
 
 /// Opacidad real de un panel que en el estilo original tendría `base`.
@@ -191,30 +157,10 @@ pub fn panel_opacity(base: f32) -> f32 {
 pub fn backdrop_dim() -> f32 {
     match style() {
         UiStyle::Lumen => 0.72,
-        UiStyle::Glass => 0.52,
+        UiStyle::Glass => 0.30,
         UiStyle::Graphite => 1.0,
     }
 }
-
-/// Con qué color se atenúa: Cristal tiñe el fondo de azul en vez de apagarlo.
-pub fn backdrop_tint() -> Color32 {
-    match style() {
-        UiStyle::Glass => Color32::from_rgb(15, 31, 60),
-        _ => bg0(),
-    }
-}
-
-/// Un color del fondo dinámico en el estilo en uso: en Grafito, sin tono.
-pub fn scenery(color: Color32) -> Color32 {
-    if style() != UiStyle::Graphite {
-        return color;
-    }
-    let grey = 0.30 * color.r() as f32 + 0.59 * color.g() as f32 + 0.11 * color.b() as f32;
-    Color32::from_gray(grey.round() as u8)
-}
-
-/// Opacidad de lo que no se puede usar ahora.
-pub const DISABLED: f32 = 0.45;
 
 pub const OK: Color32 = Color32::from_rgb(110, 231, 160);
 pub const WARN: Color32 = Color32::from_rgb(255, 170, 70);
@@ -303,9 +249,6 @@ pub fn install_style(ctx: &egui::Context, accent_color: Color32) {
     let p = palette();
     let glass = style() == UiStyle::Glass;
     ctx.set_theme(egui::Theme::Dark);
-    // Entre que se pulsa y se suelta puede caber un dibujo entero: donde cada uno tarda cerca de un
-    // segundo, con el tope de fábrica (0,8 s) se perdían clics.
-    ctx.options_mut(|o| o.input_options.max_click_duration = if still() { 4.0 } else { 0.8 });
     ctx.all_styles_mut(|style| {
         let v = &mut style.visuals;
         *v = egui::Visuals::dark();
@@ -321,17 +264,10 @@ pub fn install_style(ctx: &egui::Context, accent_color: Color32) {
         let window_radius = egui::CornerRadius::same(radius(8.0) as u8);
         v.window_corner_radius = window_radius;
         v.menu_corner_radius = window_radius;
-        // Grafito separa con líneas, no con sombras.
-        let flat = self::style() == UiStyle::Graphite;
-        v.popup_shadow = if flat || low_end() { egui::Shadow::NONE } else { egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(140) } };
-        v.handle_shape = if flat { egui::style::HandleShape::Rect { aspect_ratio: 0.5 } } else { egui::style::HandleShape::Circle };
-        v.disabled_alpha = DISABLED;
-        // Un cursor que parpadea redibuja la ventana entera dos veces por segundo.
-        v.text_cursor.blink = !low_end();
-        style.animation_time = secs(egui::Style::default().animation_time);
+        v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(140) };
 
         // En Cristal los controles son vidrio claro sobre el panel; en el resto, relleno opaco.
-        let control = if glass { alpha(mix(p.panel_hi, Color32::WHITE, 0.10), 0.55) } else { mix(p.panel, p.panel_hi, 0.6) };
+        let control = if glass { alpha(mix(p.panel_hi, Color32::WHITE, 0.10), 0.55) } else { p.panel_hi };
         let corner = egui::CornerRadius::same(radius(6.0) as u8);
         v.widgets.noninteractive.bg_fill = p.panel;
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, line());
@@ -341,12 +277,12 @@ pub fn install_style(ctx: &egui::Context, accent_color: Color32) {
         v.widgets.inactive.bg_fill = control;
         v.widgets.inactive.weak_bg_fill = control;
         // El borde es lo único que se ve de una casilla sin marcar.
-        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.5, alpha(p.text_faint, 0.85));
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.2, alpha(p.text_faint, 0.75));
         v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, p.text);
         v.widgets.inactive.corner_radius = corner;
 
-        v.widgets.hovered.bg_fill = mix(p.panel_hi, accent_color, 0.12);
-        v.widgets.hovered.weak_bg_fill = mix(p.panel_hi, accent_color, 0.12);
+        v.widgets.hovered.bg_fill = mix(p.panel_hi, accent_color, 0.18);
+        v.widgets.hovered.weak_bg_fill = mix(p.panel_hi, accent_color, 0.18);
         v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, alpha(accent_color, 0.7));
         v.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, Color32::WHITE);
         v.widgets.hovered.corner_radius = corner;

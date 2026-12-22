@@ -1,13 +1,12 @@
 //! Implementación de relleno para compilar y previsualizar fuera de Windows.
 //! Los datos de ejemplo solo existen aquí: en Windows todo sale del sistema real.
 
-use super::jump_files::{JumpApp, JumpItem, JumpList, JumpOpen, JumpSection};
 use super::{IconImage, Monitor, TrayButton, TrayIcon};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use crate::apps::{Launch, RawApp};
 use crate::config::BarPosition;
-use crate::state::{desktop_group, DesktopItem, ShellSnapshot, Progress, ProgressKind, WinInfo};
+use crate::state::{desktop_group, DesktopItem, ShellSnapshot, WinInfo};
 use crate::system::health::{PhysicalDisk, Probe};
 use crate::system::Battery;
 
@@ -55,7 +54,6 @@ pub fn cursor_monitor() -> usize {
 pub fn snapshot() -> ShellSnapshot {
     let monitors = monitors();
     let second = monitors.len().min(2) - 1;
-    let progress = std::env::var("LD_PREVIEW_PROGRESS").is_ok();
     let win = |hwnd: isize, title: &str, exe: &str, minimized: bool, monitor: usize| WinInfo {
         hwnd,
         title: title.to_string(),
@@ -64,13 +62,6 @@ pub fn snapshot() -> ShellSnapshot {
         // LD_PREVIEW_ATTENTION: una ventana pide atención, para ver cómo queda en la barra.
         attention: hwnd == 3 && std::env::var("LD_PREVIEW_ATTENTION").is_ok(),
         monitor,
-        // LD_PREVIEW_PROGRESS: dos ventanas con progreso y una con insignia.
-        progress: match hwnd {
-            1 if progress => Some(Progress { kind: ProgressKind::Normal, value: 0.62 }),
-            3 if progress => Some(Progress { kind: ProgressKind::Error, value: 0.35 }),
-            _ => None,
-        },
-        badge: (progress && hwnd == 2) as u64,
     };
     let mut windows = vec![
         win(1, "lightdesktop — Visual Studio Code", "Code.exe", false, 0),
@@ -100,18 +91,6 @@ pub fn snapshot() -> ShellSnapshot {
     }
 }
 
-/// Un círculo rojo, como el de los mensajes sin leer.
-pub fn window_badge(_hwnd: isize) -> Option<Arc<IconImage>> {
-    const SIDE: u32 = 16;
-    let rgba = (0..SIDE * SIDE)
-        .flat_map(|i| {
-            let (dx, dy) = ((i % SIDE) as f32 - 7.5, (i / SIDE) as f32 - 7.5);
-            if dx * dx + dy * dy <= 60.0 { [220, 60, 60, 255] } else { [0; 4] }
-        })
-        .collect();
-    Some(Arc::new(IconImage { width: SIDE, height: SIDE, rgba }))
-}
-
 pub fn activate_window(_hwnd: isize) {}
 pub fn bring_window(_hwnd: isize) {}
 pub fn preview_count() -> usize {
@@ -121,16 +100,6 @@ pub fn eject(_mount: &str) -> Result<(), String> {
     Err("solo en Windows".into())
 }
 pub fn close_window(_hwnd: isize) {}
-pub fn window_alive(_hwnd: isize) -> bool {
-    false
-}
-pub fn watch_drags(_title: &str, _wake: impl Fn() + Send + Sync + 'static) {}
-/// LD_PREVIEW_DRAG=x,y: algo se arrastra por encima de la barra en ese punto.
-pub fn drag_over(title: &str) -> Option<[i32; 2]> {
-    let at = std::env::var("LD_PREVIEW_DRAG").ok().filter(|_| title == super::BAR_TITLE)?;
-    let (x, y) = at.split_once(',')?;
-    Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
-}
 pub fn set_native_taskbar_hidden(_hidden: bool) {}
 pub fn restore_native_taskbar() {}
 pub fn peek_native_taskbar(_show: bool) {}
@@ -216,10 +185,9 @@ pub fn tray_click(id: u64, button: TrayButton, double: bool) {
 pub fn tray_hover(_id: u64) {}
 pub fn tray_set_rects(_bar: [i32; 4], _rects: Vec<(u64, [i32; 4])>) {}
 pub fn tray_prune() {}
-pub fn tray_take_balloons() -> Vec<(String, String, u64)> {
+pub fn tray_take_balloons() -> Vec<(String, String)> {
     Vec::new()
 }
-pub fn tray_balloon_click(_id: u64) {}
 
 pub fn place_bar(_index: usize, _monitor: &Monitor, _position: BarPosition, _height_pts: f32, _layer: super::BarLayer) -> bool {
     true
@@ -261,50 +229,6 @@ pub fn recent_folder() -> Option<std::path::PathBuf> {
 
 pub fn search_index(_words: &[String], _limit: usize) -> Result<Vec<(String, bool)>, String> {
     Err("el índice de Windows no existe aquí".into())
-}
-
-/// Listas de ejemplo para unas cuantas aplicaciones; las demás no tienen, como en un equipo real.
-pub fn jump_list(launch: &Launch, _target: &str) -> JumpList {
-    let Launch::Path(path) = launch else { return JumpList::default() };
-    let file = |path: &str| JumpItem {
-        title: path.rsplit('\\').next().unwrap_or(path).to_string(),
-        detail: path.to_string(),
-        open: JumpOpen::File(path.to_string()),
-    };
-    let task = |title: &str| JumpItem { title: title.to_string(), detail: String::new(), open: JumpOpen::Link(title.as_bytes().into()) };
-    let section = |title: &str, paths: &[&str]| JumpSection { title: title.to_string(), items: paths.iter().map(|path| file(path)).collect() };
-    // LD_PREVIEW_JUMP_MS: un disco lento, para ver el menú cuando la lista llega tarde.
-    if let Some(ms) = std::env::var("LD_PREVIEW_JUMP_MS").ok().and_then(|ms| ms.parse().ok()) {
-        std::thread::sleep(std::time::Duration::from_millis(ms));
-    }
-    let (tasks, pinned, rest) = match path.rsplit('/').next().unwrap_or_default() {
-        "Google Chrome" | "Microsoft Edge" => (vec![task("Nueva ventana"), task("Nueva ventana de incógnito")], vec![], vec![]),
-        "Visual Studio Code" => (
-            vec![task("Nueva ventana")],
-            vec![],
-            vec![section("Carpetas recientes", &["D:\\Proyectos\\lightdesktop", "D:\\Proyectos\\web-tienda", "C:\\Users\\ejemplo\\Notas"])],
-        ),
-        "Word" | "Excel" | "Bloc de notas" => (
-            vec![],
-            vec![file("D:\\Trabajo\\Plantilla de factura.docx")],
-            vec![section(
-                "Recientes",
-                &["D:\\Trabajo\\2026\\Contrato de alquiler, versión revisada y firmada por las dos partes.docx", "D:\\Trabajo\\Acta de la reunión.docx", "\\\\nas\\compartido\\Inventario.docx"],
-            )],
-        ),
-        "Explorador de archivos" => (
-            vec![],
-            vec![file("C:\\Users\\ejemplo\\Descargas"), file("C:\\Users\\ejemplo\\Documentos")],
-            vec![section("Frecuentes", &["D:\\Trabajo", "D:\\Fotos\\2026"])],
-        ),
-        _ => return JumpList::default(),
-    };
-    JumpList::build(JumpApp::default(), tasks, pinned, rest)
-}
-
-pub fn jump_open(_app: &JumpApp, item: &JumpItem) -> bool {
-    eprintln!("[vista previa] de la lista de salto: {}", item.title);
-    true
 }
 
 pub fn open_with_args(target: &str, args: &str) -> bool {
@@ -349,7 +273,7 @@ pub fn desktop_items() -> Vec<DesktopItem> {
 }
 
 pub fn battery() -> Option<Battery> {
-    (!preview_panel_min()).then_some(Battery { percent: 82, charging: false, plugged: std::env::var("LD_PREVIEW_UNPLUGGED").is_err(), saver: false })
+    Some(Battery { percent: 82, charging: false, plugged: true, saver: false })
 }
 
 pub fn health_probe() -> Probe {
@@ -426,15 +350,7 @@ pub fn switcher_has_focus() -> Option<bool> {
     Some(true)
 }
 
-pub fn cursor_at() -> Option<[i32; 2]> {
-    None
-}
-
 pub fn place_peek(_at: [i32; 4]) -> bool {
-    true
-}
-
-pub fn place_toasts(_at: [i32; 4], _opacity: f32, _round: bool, _raise: bool) -> bool {
     true
 }
 
@@ -468,9 +384,6 @@ pub fn hotkey_report() -> Vec<(super::Hotkey, &'static str, bool)> {
 
 pub fn hide_minimized_windows() -> bool {
     true
-}
-pub fn yield_to_game(on: bool) {
-    preview_note("preview-actions.log", &format!("yield_to_game {on}"));
 }
 pub fn animations_enabled() -> bool {
     true
@@ -527,63 +440,6 @@ pub fn open_sound_settings() -> bool {
 pub fn open_network_settings() -> bool {
     preview_note("preview-actions.log", "network-settings")
 }
-
-// Lo del panel rápido. LD_PREVIEW_PANEL=min: un equipo de sobremesa, sin brillo, batería ni Bluetooth.
-fn preview_panel_min() -> bool {
-    std::env::var("LD_PREVIEW_PANEL").as_deref() == Ok("min")
-}
-static PREVIEW_BLUETOOTH: AtomicBool = AtomicBool::new(true);
-
-pub fn output_name() -> Option<String> {
-    volume().map(|_| "Altavoces (Realtek Audio)".into())
-}
-pub fn network_name() -> Option<String> {
-    (network() != super::Network::Offline).then(|| "Casa".into())
-}
-pub fn battery_left() -> Option<u32> {
-    Some(3 * 3600 + 25 * 60)
-}
-pub fn bluetooth() -> Option<super::Bluetooth> {
-    let on = PREVIEW_BLUETOOTH.load(Ordering::Relaxed);
-    let devices = if on { vec!["Auriculares de diadema".into(), "Ratón".into()] } else { Vec::new() };
-    (!preview_panel_min()).then_some(super::Bluetooth { on, devices })
-}
-pub fn set_bluetooth(on: bool) -> bool {
-    PREVIEW_BLUETOOTH.store(on, Ordering::Relaxed);
-    true
-}
-pub fn open_bluetooth_settings() -> bool {
-    preview_note("preview-actions.log", "bluetooth-settings")
-}
-
-pub struct Backlight;
-
-impl Backlight {
-    pub fn open(_monitor: usize) -> Option<(Backlight, f32)> {
-        (!preview_panel_min()).then_some((Backlight, 0.7))
-    }
-    pub fn level(&self) -> Option<f32> {
-        None
-    }
-    pub fn set(&self, _level: f32) -> bool {
-        true
-    }
-}
-
-pub fn front_id() -> isize {
-    0
-}
-pub fn place_panel(_at: [i32; 4], _focus: bool) -> bool {
-    true
-}
-pub fn panel_shown() -> bool {
-    true
-}
-pub fn panel_focus() -> super::PanelFocus {
-    super::PanelFocus::Own
-}
-
-pub fn hide_panel(_before: isize) {}
 
 pub fn power_available() -> Vec<super::PowerAction> {
     super::PowerAction::ALL.to_vec()
@@ -817,36 +673,4 @@ pub fn create_admin_dir(path: &std::path::Path) -> Result<(), String> {
 
 pub fn own_by_admins(_path: &std::path::Path) -> Result<(), String> {
     Ok(())
-}
-
-pub fn system_drive() -> String {
-    "C:".into()
-}
-
-/// Un equipo de ejemplo con varias cosas que mejorar.
-pub fn pc_facts() -> crate::brakes::Facts {
-    use crate::brakes::{Facts, Memory, Screen, Stick};
-    if optimize_demo().is_none() {
-        return Facts::default();
-    }
-    Facts {
-        screens: vec![Screen { width: 2560, height: 1440, hz: 60, best_hz: 144 }],
-        memory: Memory { slots: 4, sticks: vec![Stick { bytes: 8 << 30, rated: 3200, running: 2133, slotted: true }; 2] },
-        hard_disk: Some(false),
-        ..Default::default()
-    }
-}
-
-pub fn logon_time() -> Option<i64> {
-    None
-}
-
-pub fn link_target(path: &str) -> String {
-    path.to_string()
-}
-
-/// Los programas de la lectura de ejemplo, en marcha.
-pub fn demo_programs() -> Option<Vec<crate::system::ProcInfo>> {
-    optimize_demo()?;
-    Some([("Discord.exe", 612), ("Spotify.exe", 388), ("LightDesktop.exe", 70)].map(|(name, mb)| crate::system::ProcInfo { name: name.into(), cpu: 0.0, mem: mb << 20 }).to_vec())
 }

@@ -33,8 +33,8 @@ struct Host {
 }
 
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
-/// Globos de aviso pendientes de enseñar: (título, texto, icono). Solo se guardan en modo shell.
-static BALLOONS: Mutex<Vec<(String, String, u64)>> = Mutex::new(Vec::new());
+/// Globos de aviso pendientes de enseñar: (título, texto). Solo se guardan en modo shell.
+static BALLOONS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static NOTIFY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -61,7 +61,7 @@ pub fn tray_active() -> bool {
 
 /// Los globos de aviso que han pedido los programas desde la última vez. Con Explorer los
 /// dibuja él; sin Explorer se perderían.
-pub fn tray_take_balloons() -> Vec<(String, String, u64)> {
+pub fn tray_take_balloons() -> Vec<(String, String)> {
     std::mem::take(&mut *BALLOONS.lock())
 }
 
@@ -233,7 +233,6 @@ unsafe fn run_host() {
         );
         NOTIFY_HWND.store(child.map_or(0, id_of), Ordering::SeqCst);
     }
-    taskband::attach(hwnd, instance);
     TRAY_HWND.store(id_of(hwnd), Ordering::SeqCst);
     apply_bounds();
     TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
@@ -287,6 +286,61 @@ unsafe fn forward(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
     LRESULT(result as isize)
 }
 
+/// Reenvía a Explorer un mensaje de barra acoplada (`SHAppBarMessage`) hecho desde este mismo
+/// proceso, es decir, por nuestras propias barras.
+///
+/// `SHAppBarMessage` manda el mensaje a la ventana `Shell_TrayWnd` que esté más arriba, que con
+/// la bandeja propia es la nuestra, y devuelve el rectángulo por memoria compartida con el
+/// proceso de esa ventana. Si ese proceso es el que llama, la «memoria compartida» es un simple
+/// puntero local: reenviado tal cual, Explorer no puede leerlo, no corrige la posición pedida
+/// (`ABM_QUERYPOS`) y no reserva el hueco (`ABM_SETPOS`). Aquí se le da a Explorer una copia
+/// que sí puede abrir y se trae de vuelta lo que conteste.
+///
+/// Devuelve `None` si el mensaje no es de este proceso o no lleva memoria compartida: entonces
+/// vale el reenvío normal.
+unsafe fn forward_own_appbar(wparam: WPARAM, kind: usize, bytes: &[u8]) -> Option<LRESULT> {
+    let own = GetCurrentProcessId();
+    let (shared, shared_pid) = wire::appbar_shared(bytes)?;
+    if shared_pid != own || pid_of(HWND(wparam.0 as *mut c_void)) != own {
+        return None;
+    }
+    let target = forward_target()?;
+    let target_pid = pid_of(target);
+    if target_pid == 0 || target_pid == own {
+        return None;
+    }
+    let local = SHLockShared(HANDLE(shared as usize as *mut c_void), own);
+    if local.is_null() {
+        return None;
+    }
+    let size = wire::APPBAR_SHARED_SIZE;
+    let remote = SHAllocShared(Some(local as *const c_void), size as u32, target_pid);
+    if remote.0.is_null() {
+        let _ = SHUnlockShared(local);
+        return None;
+    }
+    let mut message = wire::appbar_with_shared(bytes, remote.0 as usize as u64, target_pid);
+    let copy = COPYDATASTRUCT { dwData: kind, cbData: message.len() as u32, lpData: message.as_mut_ptr() as *mut c_void };
+    let mut result = 0usize;
+    SendMessageTimeoutW(
+        target,
+        WM_COPYDATA,
+        wparam,
+        LPARAM(&copy as *const COPYDATASTRUCT as isize),
+        SMTO_ABORTIFHUNG,
+        3000,
+        Some(&mut result),
+    );
+    let answer = SHLockShared(remote, target_pid);
+    if !answer.is_null() {
+        std::ptr::copy_nonoverlapping(answer as *const u8, local as *mut u8, size);
+        let _ = SHUnlockShared(answer);
+    }
+    let _ = SHFreeShared(remote, target_pid);
+    let _ = SHUnlockShared(local);
+    Some(LRESULT(result as isize))
+}
+
 unsafe extern "system" fn notify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
@@ -310,7 +364,11 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                             }
                         }
                         // Barras acopladas (la nuestra incluida): eso lo sigue llevando Explorer.
-                        wire::COPYDATA_APPBAR => {}
+                        wire::COPYDATA_APPBAR => {
+                            if let Some(result) = forward_own_appbar(wparam, data.dwData, bytes) {
+                                return result;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -338,7 +396,6 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         }
         WM_CLOSE => {
             let _ = KillTimer(Some(hwnd), TIMER_KEEP_ON_TOP);
-            taskband::detach(hwnd);
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
@@ -400,12 +457,16 @@ unsafe fn on_icon_message(bytes: &[u8]) -> bool {
     };
     let balloon = crate::platform::is_shell() && message.flags & wire::NIF_INFO != 0 && !message.info.trim().is_empty();
     if balloon {
-        let (tip, id) = HOST.lock().as_ref().and_then(|host| host.model.find(message.hwnd, message.uid, &message.guid)).map(|entry| (entry.tip.clone(), entry.id)).unwrap_or_default();
         // Sin título, el nombre del icono dice al menos de quién viene.
-        let title = if message.info_title.trim().is_empty() { tip } else { message.info_title.clone() };
+        let title = if message.info_title.trim().is_empty() {
+            let host = HOST.lock();
+            host.as_ref().and_then(|host| host.model.find(message.hwnd, message.uid, &message.guid)).map(|entry| entry.tip.clone()).unwrap_or_default()
+        } else {
+            message.info_title.clone()
+        };
         let mut balloons = BALLOONS.lock();
         if balloons.len() < 8 {
-            balloons.push((title, message.info.clone(), id));
+            balloons.push((title, message.info.clone()));
         }
     }
     if applied.changed || balloon {
@@ -431,7 +492,7 @@ fn icon_corner(bytes: &[u8]) -> Option<isize> {
 
 /// Copia un HICON a RGBA premultiplicado. Se dibuja sobre negro y sobre blanco: lo que cambia
 /// entre los dos es transparencia. Vale igual para iconos con canal alfa y con máscara.
-pub(super) unsafe fn icon_to_image(icon: HICON) -> Option<IconImage> {
+unsafe fn icon_to_image(icon: HICON) -> Option<IconImage> {
     let mut info = ICONINFO::default();
     GetIconInfo(icon, &mut info).ok()?;
     let has_color = !info.hbmColor.is_invalid();
@@ -540,11 +601,6 @@ pub fn tray_click(id: u64, button: TrayButton, double: bool) {
         }
         events
     });
-}
-
-/// Se ha pulsado el globo de aviso de un programa: él sabrá qué abrir.
-pub fn tray_balloon_click(id: u64) {
-    send_events(id, |_| vec![wire::NIN_BALLOONUSERCLICK]);
 }
 
 /// El ratón pasa por encima: algunos programas actualizan entonces su texto.

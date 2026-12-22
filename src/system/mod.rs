@@ -22,8 +22,6 @@ pub enum Sampling {
     Slow(u32),
     /// Hay un juego abierto y se pidió no medir.
     Paused,
-    /// LowEnd sin ningún juego delante: una muestra cada tantos segundos.
-    Spaced(u32),
 }
 
 impl Sampling {
@@ -32,19 +30,14 @@ impl Sampling {
         match self {
             Sampling::Live => true,
             // Medio segundo de margen: el hilo despierta cada segundo, no en el instante exacto.
-            Sampling::Slow(secs) | Sampling::Spaced(secs) => since + Duration::from_millis(500) >= Duration::from_secs(u64::from(secs)),
+            Sampling::Slow(secs) => since + Duration::from_millis(500) >= Duration::from_secs(u64::from(secs)),
             Sampling::Paused => false,
         }
     }
 
     /// Los sondeos caros (discos, temperatura) se espacian todavía más con un juego abierto.
     pub fn stretch(self) -> u32 {
-        if self.for_game() { 6 } else { 1 }
-    }
-
-    /// ¿Es por un juego? (Para avisar de que las cifras no van en tiempo real.)
-    pub fn for_game(self) -> bool {
-        matches!(self, Sampling::Slow(_) | Sampling::Paused)
+        if self == Sampling::Live { 1 } else { 6 }
     }
 }
 
@@ -103,8 +96,6 @@ pub struct Metrics {
     pub top_procs: Vec<ProcInfo>,
     pub cpu_name: String,
     pub cores: usize,
-    /// Núcleos de verdad, sin contar los hilos dobles (0 si no se sabe).
-    pub physical_cores: usize,
     pub host: String,
     pub os: String,
     pub samples: u64,
@@ -115,13 +106,6 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    /// Lo que enseña la barra, redondeado como allí (y cuántos discos hay, por los USB que
-    /// llegan): mientras no cambie, no hay nada que volver a dibujar.
-    fn on_bar(&self) -> (i32, i32, Option<i32>, Option<Battery>, Sampling, usize) {
-        let whole = |v: f32| v.round() as i32;
-        (whole(self.cpu), whole(self.mem_fraction() * 100.0), self.gpu.as_ref().map(|g| whole(g.usage)), self.battery, self.sampling, self.disks.len())
-    }
-
     pub fn mem_fraction(&self) -> f32 {
         if self.mem_total == 0 {
             0.0
@@ -195,48 +179,8 @@ fn read_disks(disks: &Disks) -> Vec<DiskInfo> {
     out
 }
 
-/// Por qué a este equipo le convendría LowEnd, o `None` si va sobrado. Solo sirve para ofrecerlo.
-pub fn modest(physical_cores: usize, mem_total: u64, software_drawing: bool) -> Option<String> {
-    const GB: u64 = 1024 * 1024 * 1024;
-    let mut why = Vec::new();
-    if (1..=2).contains(&physical_cores) {
-        why.push(if physical_cores == 1 { "un núcleo".to_string() } else { "dos núcleos".to_string() });
-    }
-    // Un equipo de 4 GB declara algo menos: el resto se lo queda la gráfica.
-    if mem_total > 0 && mem_total <= 4 * GB + GB / 4 {
-        why.push(format!("{:.0} GB de memoria", (mem_total as f64 / GB as f64).max(1.0)));
-    }
-    if software_drawing {
-        why.push("dibuja sin ayuda de la gráfica".to_string());
-    }
-    (!why.is_empty()).then(|| why.join(", "))
-}
-
 /// Top de procesos por memoria, agrupados por nombre (los navegadores lanzan decenas).
-/// Memoria en uso y cuántos procesos hay, una vez.
-pub fn footprint() -> Option<(u64, u32)> {
-    let mut sys = System::new().ok()?;
-    sys.refresh_memory();
-    sys.refresh_processes(ProcessesToUpdate::All, true);
-    Some((sys.used_memory(), sys.processes().len() as u32))
-}
-
-/// Todos los programas en marcha con la memoria que usan, de más a menos.
-pub fn running_programs() -> Vec<ProcInfo> {
-    #[cfg(not(windows))]
-    if let Some(demo) = crate::platform::demo_programs() {
-        return demo;
-    }
-    System::new().map(|mut sys| grouped_processes(&mut sys)).unwrap_or_default()
-}
-
 fn top_processes(sys: &mut System) -> Vec<ProcInfo> {
-    let mut list = grouped_processes(sys);
-    list.truncate(8);
-    list
-}
-
-fn grouped_processes(sys: &mut System) -> Vec<ProcInfo> {
     sys.refresh_processes(ProcessesToUpdate::All, true);
     let cores = sys.cpus().len().max(1) as f32;
     let mut list: Vec<ProcInfo> = sys
@@ -256,6 +200,7 @@ fn grouped_processes(sys: &mut System) -> Vec<ProcInfo> {
         }
     }
     grouped.sort_by(|a, b| b.mem.cmp(&a.mem));
+    grouped.truncate(8);
     grouped
 }
 
@@ -271,7 +216,7 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
             let mut networks = Networks::new_with_refreshed_list().ok();
             let mut components = Components::new_with_refreshed_list().ok();
             // Los contadores de la GPU se preparan ya: así la primera muestra trae dato.
-            let mut gpu_probe = if shared.view_config().performance.gpu { crate::platform::GpuProbe::new() } else { None };
+            let mut gpu_probe = if shared.config.read().performance.gpu { crate::platform::GpuProbe::new() } else { None };
             let mut gpu_unavailable = false;
             let mut first = true;
 
@@ -281,8 +226,6 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                 let mut m = shared.metrics.write();
                 m.cpu_name = sys.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_default();
                 m.cores = sys.cpus().len();
-                m.physical_cores = System::physical_core_count().unwrap_or(0);
-                m.mem_total = sys.total_memory();
                 m.host = System::host_name().unwrap_or_default();
                 m.os = System::long_os_version().unwrap_or_default();
                 if let Some(d) = &disks {
@@ -367,7 +310,7 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                 };
 
                 // GPU: Some(lectura) cuando toca medir; Some(None) apaga la métrica.
-                let gpu_wanted = shared.view_config().performance.gpu;
+                let gpu_wanted = shared.config.read().performance.gpu;
                 let gpu_now = if !gpu_wanted {
                     gpu_probe = None;
                     gpu_unavailable = false;
@@ -390,9 +333,8 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                 last_battery = Instant::now();
                 let battery = crate::platform::battery();
 
-                let shown = {
+                {
                     let mut m = shared.metrics.write();
-                    let before = m.on_bar();
                     m.samples += 1;
                     m.sampling = sampling;
                     m.cpu = sys.global_cpu_usage().clamp(0.0, 100.0);
@@ -432,12 +374,8 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                         }
                         None => {}
                     }
-                    // La primera muestra avisa siempre: hasta ahí la barra no tenía cifras.
-                    m.samples == 1 || m.on_bar() != before
-                };
-                if shown {
-                    shared.repaint_bar_once();
                 }
+                shared.repaint_bar();
             }
         })
         .ok();
@@ -473,24 +411,6 @@ mod tests {
         assert!(Sampling::Slow(10).due(Duration::from_millis(9_600)));
         assert_eq!(Sampling::Live.stretch(), 1);
         assert!(Sampling::Slow(10).stretch() > 1);
-    }
-
-    #[test]
-    fn the_bar_only_changes_when_its_figures_do() {
-        let m = Metrics { cpu: 12.1, mem_used: 500, mem_total: 1000, ..Default::default() };
-        assert_eq!(m.on_bar(), Metrics { cpu: 12.4, mem_used: 501, ..m.clone() }.on_bar());
-        assert_ne!(m.on_bar(), Metrics { cpu: 13.0, ..m.clone() }.on_bar());
-        assert_ne!(m.on_bar(), Metrics { sampling: Sampling::Paused, ..m.clone() }.on_bar());
-    }
-
-    #[test]
-    fn low_end_is_only_offered_to_modest_machines() {
-        const GB: u64 = 1 << 30;
-        assert_eq!(modest(6, 16 * GB, false), None);
-        assert_eq!(modest(2, 4 * GB - GB / 8, false).as_deref(), Some("dos núcleos, 4 GB de memoria"));
-        assert_eq!(modest(4, 8 * GB, true).as_deref(), Some("dibuja sin ayuda de la gráfica"));
-        // Sin datos todavía no se dice nada.
-        assert_eq!(modest(0, 0, false), None);
     }
 
     #[test]

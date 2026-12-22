@@ -2,7 +2,6 @@
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 const MAX_WIDGETS: usize = 24;
@@ -129,101 +128,15 @@ impl ToastLevel {
             _ => ToastLevel::Info,
         }
     }
-
-    pub fn id(self) -> &'static str {
-        match self {
-            ToastLevel::Info => "info",
-            ToastLevel::Success => "success",
-            ToastLevel::Warning => "warning",
-            ToastLevel::Error => "error",
-        }
-    }
 }
 
-/// A dónde lleva un aviso al pulsarlo.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ToastLink {
-    /// Una pestaña del Director.
-    Tab(crate::state::Tab),
-    /// Una carpeta o un archivo.
-    Path(String),
-    /// El icono de la bandeja que lo mandó: el programa decide qué hacer con el clic.
-    TrayIcon(u64),
-}
-
-/// Lo que tarda un aviso en aparecer y en irse.
-pub const TOAST_FADE: Duration = Duration::from_millis(180);
-/// Al dejar de señalarlo le queda al menos esto: que no se vaya de golpe.
-const TOAST_AFTER_HOVER: Duration = Duration::from_secs(2);
-/// Avisos esperando a la vez; los que llegan de más desplazan al más antiguo sin enseñar.
-const MAX_TOASTS: usize = 8;
-const MAX_NOTICES: usize = 20;
-
-/// Un aviso pendiente o a la vista. Su tiempo solo corre mientras se ve.
 #[derive(Clone, Debug)]
 pub struct Toast {
-    pub id: u64,
     pub title: String,
     pub message: String,
     pub level: ToastLevel,
-    pub link: Option<ToastLink>,
-    created: Instant,
-    left: Duration,
-    /// Desde cuándo corre su tiempo.
-    since: Option<Instant>,
-    /// Desde cuándo está a la vista.
-    shown: Option<Instant>,
-    closing: bool,
-}
-
-impl Toast {
-    pub fn is_shown(&self) -> bool {
-        self.shown.is_some()
-    }
-
-    pub fn remaining(&self, now: Instant) -> Duration {
-        self.left.saturating_sub(self.since.map_or(Duration::ZERO, |t| now.saturating_duration_since(t)))
-    }
-
-    /// 0..1: entra y sale con un fundido corto.
-    pub fn opacity(&self, now: Instant) -> f32 {
-        let age = self.shown.map_or(Duration::ZERO, |t| now.saturating_duration_since(t));
-        let fade = TOAST_FADE.as_secs_f32();
-        (age.as_secs_f32() / fade).min(self.remaining(now).as_secs_f32() / fade).min(1.0)
-    }
-
-    fn run(&mut self, now: Instant) {
-        self.shown.get_or_insert(now);
-        self.since.get_or_insert(now);
-    }
-
-    fn pause(&mut self, now: Instant) {
-        if self.since.is_some() && !self.closing {
-            self.left = self.remaining(now).max(TOAST_AFTER_HOVER);
-            self.since = None;
-        }
-    }
-
-    /// Un aviso que no se ha podido enseñar deja de tener sentido pasado un rato: antes si solo
-    /// informaba, más tarde si pedía hacer algo.
-    fn is_stale(&self, now: Instant) -> bool {
-        let keep = match self.level {
-            ToastLevel::Info | ToastLevel::Success => 10 * 60,
-            ToastLevel::Warning | ToastLevel::Error => 60 * 60,
-        };
-        self.shown.is_none() && now.saturating_duration_since(self.created) > Duration::from_secs(keep)
-    }
-}
-
-/// Un aviso ya recibido, para el historial.
-#[derive(Clone, Debug)]
-pub struct Notice {
-    pub id: u64,
-    pub title: String,
-    pub message: String,
-    pub level: ToastLevel,
-    pub link: Option<ToastLink>,
-    pub at: chrono::DateTime<chrono::Local>,
+    pub created: Instant,
+    pub until: Instant,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
@@ -239,11 +152,7 @@ pub struct AgentSummary {
 pub struct WidgetStore {
     pub widgets: Vec<Widget>,
     pub sessions: Vec<AgentSession>,
-    /// Avisos por enseñar o a la vista, del más antiguo al más reciente.
     pub toasts: Vec<Toast>,
-    /// Los últimos avisos recibidos, el más reciente al final (no se guardan en disco).
-    pub notices: VecDeque<Notice>,
-    last_toast: u64,
     /// Instante del último evento de un agente: el fondo "late" con ello.
     pub last_pulse: Option<Instant>,
 }
@@ -378,72 +287,17 @@ impl WidgetStore {
     }
 
     pub fn toast(&mut self, title: &str, message: &str, level: ToastLevel, seconds: u64) {
-        self.toast_to(title, message, level, seconds, None);
-    }
-
-    /// Un aviso que, al pulsarlo, lleva a algún sitio.
-    pub fn toast_to(&mut self, title: &str, message: &str, level: ToastLevel, seconds: u64, link: Option<ToastLink>) {
-        self.last_toast += 1;
-        let toast = Toast {
-            id: self.last_toast,
+        let now = Instant::now();
+        self.toasts.push(Toast {
             title: one_line(title, 80),
             message: one_line(message, 240),
             level,
-            link,
-            created: Instant::now(),
-            left: Duration::from_secs(seconds.clamp(2, 60)),
-            since: None,
-            shown: None,
-            closing: false,
-        };
-        self.notices.push_back(Notice {
-            id: toast.id,
-            title: toast.title.clone(),
-            message: toast.message.clone(),
-            level,
-            link: toast.link.clone(),
-            at: chrono::Local::now(),
+            created: now,
+            until: now + Duration::from_secs(seconds.clamp(2, 60)),
         });
-        if self.notices.len() > MAX_NOTICES {
-            self.notices.pop_front();
+        if self.toasts.len() > 5 {
+            self.toasts.remove(0);
         }
-        self.toasts.push(toast);
-        if self.toasts.len() > MAX_TOASTS {
-            let oldest = self.toasts.iter().position(|t| !t.is_shown()).unwrap_or(0);
-            self.toasts.remove(oldest);
-        }
-    }
-
-    /// Los avisos `ids` están a la vista: su tiempo corre, salvo con el ratón encima.
-    pub fn run_toasts(&mut self, ids: &[u64], paused: bool, now: Instant) {
-        for toast in self.toasts.iter_mut().filter(|t| ids.contains(&t.id)) {
-            toast.run(now);
-            if paused {
-                toast.pause(now);
-            }
-        }
-    }
-
-    /// Hay algo a pantalla completa: los que estaban a la vista vuelven a esperar.
-    pub fn hold_toasts(&mut self, now: Instant) {
-        for toast in &mut self.toasts {
-            toast.pause(now);
-            toast.shown = None;
-        }
-    }
-
-    /// Cierra un aviso; se va con el mismo fundido que si se le acabara el tiempo.
-    pub fn close_toast(&mut self, id: u64, now: Instant) {
-        if let Some(toast) = self.toasts.iter_mut().find(|t| t.id == id && !t.closing) {
-            toast.left = toast.remaining(now).min(TOAST_FADE);
-            toast.since = Some(now);
-            toast.closing = true;
-        }
-    }
-
-    /// Quita los avisos terminados y los que ya no tiene sentido enseñar.
-    pub fn expire_toasts(&mut self, now: Instant) {
-        self.toasts.retain(|t| !t.remaining(now).is_zero() && !t.is_stale(now));
     }
 
     /// Elimina lo caducado. Devuelve true si cambió algo (hay que repintar).
@@ -451,7 +305,7 @@ impl WidgetStore {
         let now = Instant::now();
         let before = (self.widgets.len(), self.sessions.len(), self.toasts.len());
         self.widgets.retain(|w| w.expires.map_or(true, |t| t > now));
-        self.expire_toasts(now);
+        self.toasts.retain(|t| t.until > now);
         self.sessions.retain(|s| {
             let age = now.duration_since(s.updated);
             if s.status == AgentStatus::Ended {
@@ -669,8 +523,7 @@ impl WidgetStore {
                 "tools_used": s.tools_used,
                 "age_seconds": now.duration_since(s.updated).as_secs(),
             })).collect::<Vec<_>>(),
-            "toasts": self.toasts.iter().filter(|t| !t.remaining(now).is_zero()).map(|t| json!({ "title": t.title, "message": t.message, "shown": t.is_shown() })).collect::<Vec<_>>(),
-            "notices": self.notices.iter().rev().map(|n| json!({ "id": n.id, "title": n.title, "message": n.message, "level": n.level.id(), "opens": n.link.is_some(), "at": n.at.to_rfc3339() })).collect::<Vec<_>>(),
+            "toasts": self.toasts.iter().filter(|t| t.until > now).map(|t| json!({ "title": t.title, "message": t.message })).collect::<Vec<_>>(),
         })
     }
 }
@@ -761,60 +614,6 @@ mod tests {
         store.widgets[0].expires = Some(Instant::now() - Duration::from_secs(1));
         assert!(store.prune());
         assert!(store.widgets.is_empty());
-    }
-
-    #[test]
-    fn a_toast_only_spends_its_time_while_seen() {
-        let mut store = WidgetStore::default();
-        store.toast("Copia terminada", "", ToastLevel::Success, 5);
-        let id = store.toasts[0].id;
-        let t0 = Instant::now();
-        let at = |s: f32| t0 + Duration::from_secs_f32(s);
-        // Sin enseñar (un juego delante) no se gasta.
-        store.expire_toasts(at(120.0));
-        assert_eq!(store.toasts[0].remaining(at(120.0)), Duration::from_secs(5));
-        store.run_toasts(&[id], false, at(120.0));
-        assert_eq!(store.toasts[0].opacity(at(120.0)), 0.0);
-        assert_eq!(store.toasts[0].opacity(at(121.0)), 1.0);
-        // Con el ratón encima se para, y al irse le queda un margen.
-        store.run_toasts(&[id], true, at(124.5));
-        store.expire_toasts(at(300.0));
-        store.run_toasts(&[id], false, at(300.0));
-        assert_eq!(store.toasts[0].remaining(at(300.0)), TOAST_AFTER_HOVER);
-        // Cerrarlo a mano manda, aunque el ratón siga encima.
-        store.close_toast(id, at(301.0));
-        store.run_toasts(&[id], true, at(301.1));
-        store.expire_toasts(at(301.2));
-        assert!(store.toasts.is_empty());
-        assert_eq!(store.notices.len(), 1);
-    }
-
-    #[test]
-    fn toasts_held_too_long_are_dropped() {
-        let mut store = WidgetStore::default();
-        store.toast("Descarga lista", "", ToastLevel::Info, 5);
-        store.toast("Disco casi lleno", "", ToastLevel::Warning, 5);
-        let ids: Vec<u64> = store.toasts.iter().map(|t| t.id).collect();
-        let t0 = Instant::now();
-        store.run_toasts(&ids, false, t0);
-        store.hold_toasts(t0 + Duration::from_secs(1));
-        store.expire_toasts(t0 + Duration::from_secs(20 * 60));
-        assert_eq!(store.toasts.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["Disco casi lleno"]);
-        store.expire_toasts(t0 + Duration::from_secs(2 * 3600));
-        assert!(store.toasts.is_empty());
-    }
-
-    #[test]
-    fn a_flood_of_toasts_keeps_what_is_on_screen() {
-        let mut store = WidgetStore::default();
-        store.toast("Primero", "", ToastLevel::Info, 5);
-        store.run_toasts(&[1], false, Instant::now());
-        for i in 0..40 {
-            store.toast(&format!("Aviso {i}"), "", ToastLevel::Info, 5);
-        }
-        assert_eq!(store.toasts.len(), MAX_TOASTS);
-        assert_eq!((store.toasts[0].title.as_str(), store.toasts[MAX_TOASTS - 1].title.as_str()), ("Primero", "Aviso 39"));
-        assert_eq!((store.notices.len(), store.notices[MAX_NOTICES - 1].title.as_str()), (MAX_NOTICES, "Aviso 39"));
     }
 
     #[test]

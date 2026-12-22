@@ -34,9 +34,6 @@ const LAUNCHERS: &[&str] = &[
     "minecraftlauncher.exe",
 ];
 
-/// Juegos cuyo acceso directo abre el cliente de la tienda: el juego en sí hay que conocerlo.
-const KNOWN: &[(&str, &str)] = &[("league of legends.exe", "League of Legends"), ("valorant-win64-shipping.exe", "VALORANT")];
-
 /// Minúsculas, barras de Windows y sin barra final: así se comparan las rutas.
 fn norm(path: &str) -> String {
     path.trim().trim_matches('"').replace('/', "\\").trim_end_matches('\\').to_lowercase()
@@ -103,9 +100,6 @@ impl GameIndex {
         if let Some(name) = self.exes.get(&path) {
             return Some(name);
         }
-        if let Some((_, name)) = KNOWN.iter().find(|(exe, _)| *exe == file_name(&path)) {
-            return Some(name);
-        }
         if let Some((_, name)) = self.dirs.iter().find(|(dir, _)| path.starts_with(dir.as_str())) {
             return Some(name);
         }
@@ -130,14 +124,6 @@ mod tests {
             raw("Minecraft Launcher", Source::Store, "", Launch::AppsFolder("Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft".into())),
             raw("Notion", Source::StartMenu, "C:\\Users\\yo\\AppData\\Local\\Programs\\Notion\\Notion.exe", Launch::Path("notion.lnk".into())),
         ])
-    }
-
-    #[test]
-    fn riot_games_are_known_but_their_client_is_not_a_game() {
-        let index = GameIndex::build(&[], &AppsConfig::default());
-        assert_eq!(index.find("C:\\Riot Games\\League of Legends\\Game\\League of Legends.exe"), Some("League of Legends"));
-        assert_eq!(index.find("C:\\Riot Games\\League of Legends\\LeagueClientUx.exe"), None);
-        assert_eq!(index.find("C:\\Riot Games\\Riot Client\\RiotClientServices.exe"), None);
     }
 
     #[test]

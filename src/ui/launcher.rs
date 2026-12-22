@@ -4,7 +4,7 @@
 
 use super::components::{self, Icon};
 use super::settings::note;
-use super::{cards, desktop, jump, solid, wallpaper};
+use super::{cards, desktop, solid, wallpaper};
 use crate::apps::{self, match_score, normalize, Source, CATEGORIES};
 use crate::config::{Config, WallpaperStyle};
 use crate::search;
@@ -59,7 +59,6 @@ pub struct LauncherUi {
     optimize: super::optimize::OptimizeUi,
     onboarding_autostart: bool,
     onboarding_hide_taskbar: bool,
-    onboarding_low_end: bool,
 }
 
 impl Default for LauncherUi {
@@ -94,7 +93,6 @@ impl Default for LauncherUi {
             optimize: Default::default(),
             onboarding_autostart: true,
             onboarding_hide_taskbar: true,
-            onboarding_low_end: false,
         }
     }
 }
@@ -145,7 +143,9 @@ fn search_row(ui: &mut egui::Ui, shared: &Arc<Shared>, hit: &search::Hit, index:
     }
     let resp = ui.interact(rect, ui.scope_id().with(("hit", index)), Sense::click());
     let p = ui.painter().clone();
-    components::surface(&p, rect, 6.0, components::State::of(&resp), accent);
+    if resp.hovered() {
+        p.rect_filled(rect, theme::radius(7.0), theme::white(0.06));
+    }
     let icon = match hit.kind {
         search::Kind::Run => Icon::ChevronRight,
         search::Kind::Setting => Icon::Sliders,
@@ -172,7 +172,7 @@ fn open_hit(shared: &Arc<Shared>, hit: &search::Hit) {
     if search::open(hit) {
         shared.close_launcher();
     } else {
-        shared.toast("No se pudo abrir", &hit.title, crate::widgets::ToastLevel::Error, 6, None);
+        shared.widgets.write().toast("No se pudo abrir", &hit.title, crate::widgets::ToastLevel::Error, 6);
     }
 }
 
@@ -181,7 +181,7 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
     let color = theme::rgb(apps::category(tile.category).color);
     let resp = ui.interact(rect, ui.scope_id().with(("tile", &tile.id)), Sense::click());
     let hovered = resp.hovered();
-    let lift = ui.ctx().animate_bool_with_time(resp.id, hovered, theme::secs(0.10));
+    let lift = ui.ctx().animate_bool_with_time(resp.id, hovered, 0.10);
 
     // Con el ratón encima se levanta y se inclina hacia él; el icono, que está más cerca, se mueve más.
     let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|_| hovered && theme::motion());
@@ -201,7 +201,7 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
     let text_color = if tile.hidden { theme::text_faint() } else { theme::text() };
     components::text_block(&p, pos2(rect.left() + 8.0, rect.top() + 72.0), rect.width() - 16.0, 2, &tile.name, theme::body(12.5), text_color, Align::Center);
     if tile.favorite {
-        components::icon(&p, Icon::Star, Rect::from_center_size(pos2(rect.right() - 14.0, rect.top() + 14.0), vec2(10.0, 10.0)), theme::text());
+        components::icon(&p, Icon::Star, Rect::from_center_size(pos2(rect.right() - 14.0, rect.top() + 14.0), vec2(10.0, 10.0)), theme::WARN);
     }
     if tile.pinned {
         components::icon(&p, Icon::Pin, Rect::from_center_size(pos2(rect.left() + 14.0, rect.top() + 14.0), vec2(10.0, 10.0)), theme::text_dim());
@@ -214,13 +214,12 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
         shared.launch_app(&tile.id);
     }
     let id = tile.id.clone();
-    jump::context_menu(&resp, shared, &tile.id, |ui, list| {
+    resp.context_menu(|ui| {
         ui.set_min_width(210.0);
         if ui.button("Abrir").clicked() {
             shared.launch_app(&id);
             ui.close();
         }
-        jump::items(ui, shared, &id, list);
         ui.separator();
         if ui.button(if tile.favorite { "Quitar de favoritas" } else { "Marcar como favorita" }).clicked() {
             shared.update_config(|c| Config::toggle_in(&mut c.apps.favorites, &id));
@@ -281,7 +280,7 @@ fn category_stage(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherU
         Some(at) if theme::motion() => ((at.x - rect.center().x) / rect.width()).clamp(-0.6, 0.6),
         _ => 0.0,
     };
-    let look = ui.ctx().animate_value_with_time(ui.scope_id().with("camara"), aim, theme::secs(0.5));
+    let look = ui.ctx().animate_value_with_time(ui.scope_id().with("camara"), aim, 0.5);
 
     let n = CATEGORIES.len();
     let slot = rect.width() / n as f32;
@@ -308,7 +307,7 @@ fn category_stage(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherU
             resp
         })
         .collect();
-    let lifts: Vec<f32> = hits.iter().map(|r| ui.ctx().animate_bool_with_time(r.id, r.hovered() || r.has_focus(), theme::secs(0.22))).collect();
+    let lifts: Vec<f32> = hits.iter().map(|r| ui.ctx().animate_bool_with_time(r.id, r.hovered() || r.has_focus(), 0.22)).collect();
     let busiest = lifts.iter().copied().fold(0.0, f32::max);
 
     // De fuera adentro: los del centro están más cerca y van encima.
@@ -420,7 +419,7 @@ fn tab_director(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi,
             let rect = Rect::from_min_size(pos2(x, wy), vec2(side_w, h));
             let resp = ui.interact(rect, ui.scope_id().with(("now", i)), Sense::click());
             if resp.hovered() {
-                p.rect_stroke(rect, theme::radius(10.0), Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
+                p.rect_stroke(rect, 10.0, Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
             }
             if resp.clicked() {
                 shared.ui.lock().launcher_tab = tab;
@@ -460,12 +459,18 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
         let rect = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail_w - 16.0, 36.0));
         let resp = ui.interact(rect, ui.scope_id().with(("rail", id.unwrap_or("all"))), Sense::click());
         let selected = !searching && current == id;
-        let text_color = components::surface(&p, rect, 6.0, components::State::of(&resp).selected(selected), color);
+        if selected {
+            p.rect_filled(rect, theme::radius(7.0), theme::alpha(color, 0.14));
+            p.rect_filled(Rect::from_min_max(pos2(rect.left(), rect.top() + 9.0), pos2(rect.left() + 3.0, rect.bottom() - 9.0)), 1.5, color);
+        } else if resp.hovered() {
+            p.rect_filled(rect, theme::radius(7.0), theme::white(0.06));
+        }
         let at = pos2(rect.left() + 20.0, rect.center().y);
         match id {
             Some(id) => solid::draw(&p, solid::of_category(id), &solid::Look { center: at, radius: 9.5, turn: solid::Turn::new(0.6, 0.45), color, alpha: 1.0 }),
             None => components::icon(&p, Icon::Logo, Rect::from_center_size(at, vec2(15.0, 15.0)), color),
         }
+        let text_color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
         p.text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, name, theme::body(14.0), text_color);
         p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, count.to_string(), theme::body(12.0), theme::text_faint());
         resp.clicked()
@@ -889,8 +894,7 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
     let w = col_w - pad * 2.0;
     // Con un juego abierto las cifras no van en tiempo real: se dice aquí mismo.
     let rhythm = match m.sampling {
-        // Con LowEnd se mide al ritmo normal mientras esta pestaña está a la vista.
-        Sampling::Live | Sampling::Spaced(_) => None,
+        Sampling::Live => None,
         Sampling::Slow(secs) => Some(format!("juego abierto · una medida cada {secs} s")),
         Sampling::Paused => Some("juego abierto · medición en pausa".to_string()),
     };
@@ -990,7 +994,7 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
             }
         }
         p.text(pos2(x + w, y + 6.0), Align2::RIGHT_CENTER, format!("{} libres de {}", system::fmt_bytes(d.free), system::fmt_bytes(d.total)), theme::body(12.0), theme::text_dim());
-        components::meter(&p, Rect::from_min_size(pos2(x, y + 20.0), vec2(w, 6.0)), used, if health::counts(d) { components::disk_color(used, accent) } else { accent });
+        components::meter(&p, Rect::from_min_size(pos2(x, y + 20.0), vec2(w, 6.0)), used, components::disk_color(used, accent));
         y += 44.0;
     }
     y += 6.0;
@@ -1067,9 +1071,7 @@ fn toolkit_panel(ui: &mut egui::Ui, shared: &Arc<Shared>, rect: Rect, accent: Co
 
 fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, full: Rect, accent: Color32, tiles: &[Tile]) {
     let p = ui.painter().clone();
-    let modest = shared.modest();
-    let height = if modest.is_some() { 506.0f32 } else { 470.0 };
-    let card = Rect::from_center_size(full.center(), vec2(620.0f32.min(full.width() - 40.0), height.min(full.height() - 40.0)));
+    let card = Rect::from_center_size(full.center(), vec2(620.0f32.min(full.width() - 40.0), 470.0f32.min(full.height() - 40.0)));
     p.rect(card, theme::radius(14.0), theme::alpha(theme::panel(), 0.94), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
     let x = card.left() + 40.0;
     let w = card.width() - 80.0;
@@ -1137,10 +1139,6 @@ fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, f
         ui.spacing_mut().item_spacing.y = 10.0;
         ui.checkbox(&mut state.onboarding_hide_taskbar, "Sustituir la barra de tareas de Windows por la de LightDesktop");
         ui.checkbox(&mut state.onboarding_autostart, "Instalar en mi perfil e iniciar con Windows");
-        // Se ofrece, pero no se marca solo.
-        if let Some(why) = &modest {
-            ui.checkbox(&mut state.onboarding_low_end, "LowEnd, recomendado aquí: fondo quieto y sin efectos").on_hover_text(why);
-        }
         note(ui, "Todo se puede cambiar luego en Ajustes. Al salir, Windows recupera su barra.");
     });
 
@@ -1152,13 +1150,13 @@ fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, f
     p.text(pos2(x, button.center().y), Align2::LEFT_CENTER, "Ctrl+Alt+Espacio abre este panel cuando quieras", theme::body(12.0), theme::text_faint());
 
     if ready && resp.clicked() {
-        let (hide, low_end) = (state.onboarding_hide_taskbar, state.onboarding_low_end);
+        let hide = state.onboarding_hide_taskbar;
         let mut autostart = false;
         if state.onboarding_autostart {
             match crate::platform::install_self().and_then(|_| crate::platform::set_autostart(true)) {
                 Ok(()) => autostart = true,
                 Err(err) => {
-                    shared.toast("No se pudo instalar", &err, crate::widgets::ToastLevel::Warning, 8, None);
+                    shared.widgets.write().toast("No se pudo instalar", &err, crate::widgets::ToastLevel::Warning, 8);
                 }
             }
         }
@@ -1166,7 +1164,6 @@ fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, f
             c.first_run_done = true;
             c.bar.hide_native_taskbar = hide;
             c.autostart = autostart;
-            c.performance.low_end |= low_end;
         });
         shared.ui.lock().onboarding = false;
     }
@@ -1219,7 +1216,7 @@ fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, b
             if hold && resp.is_pointer_button_down_on() {
                 let held = state.power_hold.filter(|(held, _)| held == action).map_or(0.0, |(_, secs)| secs) + dt;
                 holding = Some((*action, held));
-                p.rect_filled(Rect::from_min_size(row.min, vec2(row.width() * (held / HOLD_SECS).min(1.0), row.height())), theme::radius(6.0), theme::alpha(color, 0.35));
+                p.rect_filled(Rect::from_min_size(row.min, vec2(row.width() * (held / HOLD_SECS).min(1.0), row.height())), 6.0, theme::alpha(color, 0.35));
                 fire = held >= HOLD_SECS;
                 ui.ctx().request_repaint();
             }
@@ -1269,7 +1266,7 @@ fn next_pause(frame_cost: &mut f64, last_pause: &mut f64, dt: f64) -> f64 {
 
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     let ctx = ui.ctx().clone();
-    let cfg = shared.view_config();
+    let cfg = shared.config.read().clone();
     let accent = theme::accent(cfg.accent);
     let full = ui.max_rect();
 
@@ -1326,13 +1323,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     let dt = real_dt.as_secs_f64().min(0.25);
     state.last_frame = Instant::now();
     state.time += dt;
-    let mut pause = Duration::from_secs_f64(next_pause(&mut state.frame_cost, &mut state.last_pause, dt));
-    if theme::low_end() {
-        // Nada se mueve solo: se dibuja al tocar algo, y cada tanto por las cifras que cambian.
-        let changing = onboarding_mode || matches!(tab, Tab::Device | Tab::Optimize);
-        pause = super::rest(pause, Duration::from_secs(if changing { 2 } else { 60 }));
-        (state.frame_cost, state.slow_frames) = (0.0, 0);
-    }
+    let pause = Duration::from_secs_f64(next_pause(&mut state.frame_cost, &mut state.last_pause, dt));
     // Si el equipo no llega (sin gráfica, máquina virtual), todo se queda quieto hasta volver a abrir.
     state.slow_frames = if state.frame_cost > 0.09 { state.slow_frames + 1 } else { state.slow_frames.min(SLOW_LIMIT).saturating_sub((state.slow_frames < SLOW_LIMIT) as u32) };
     theme::set_motion(cfg.motion && state.system_motion && state.slow_frames < SLOW_LIMIT);
@@ -1378,13 +1369,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     let image = if cfg.desktop.wallpaper == WallpaperStyle::Image {
         desktop::wallpaper_image(&ctx, &mut state.image, &cfg.desktop.image_path)
     } else {
-        state.image = None;
         None
     };
     wallpaper::paint(&bg, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: 0.0, dim: theme::backdrop_dim(), image });
 
     // Entrada: fundido y un pequeño ascenso.
-    let appear = ctx.animate_value_with_time(ui.scope_id().with(("appear", opened)), 1.0, theme::secs(0.16));
+    let appear = ctx.animate_value_with_time(ui.scope_id().with(("appear", opened)), 1.0, 0.16);
     ui.multiply_opacity(appear.max(0.05));
     let p = ui.painter().clone();
 
@@ -1399,7 +1389,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
 
     // --- Navegación ---------------------------------------------------------------------------
     let nav = Rect::from_min_size(full.min, vec2(full.width(), NAV_H));
-    components::header_surface(&p, nav);
+    p.hline(full.x_range(), nav.bottom(), Stroke::new(1.0, theme::line()));
     components::icon(&p, Icon::Logo, Rect::from_center_size(pos2(nav.left() + side + 10.0, nav.center().y), vec2(20.0, 20.0)), accent);
     // Buscador a la derecha; las pestañas se centran si caben y, si no, se aprietan entre el logo y él.
     let search_w = (full.width() * 0.22).clamp(170.0, 300.0);
@@ -1422,7 +1412,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
         let text = components::caps(&p, pos2(rect.center().x, nav.center().y), Align2::CENTER_CENTER, candidate.label(), 13.0, color);
         if selected {
-            let (l, r) = (ctx.animate_value_with_time(ui.scope_id().with("marca-i"), text.left(), theme::secs(0.16)), ctx.animate_value_with_time(ui.scope_id().with("marca-d"), text.right(), theme::secs(0.16)));
+            let (l, r) = (ctx.animate_value_with_time(ui.scope_id().with("marca-i"), text.left(), 0.16), ctx.animate_value_with_time(ui.scope_id().with("marca-d"), text.right(), 0.16));
             p.rect_filled(Rect::from_min_max(pos2(l, nav.bottom() - 2.0), pos2(r, nav.bottom())), 1.0, accent);
         }
         if resp.clicked() {
@@ -1477,16 +1467,13 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         Tab::Agents => tab_agents(ui, shared, state, &cfg, content, accent),
         Tab::Device => tab_device(ui, shared, content, accent),
         Tab::Optimize => super::optimize::tab(ui, shared, &mut state.optimize, content, accent, state.time),
-        Tab::Settings => {
-            // Ajustes trabaja con lo guardado, no con lo que LowEnd simplifica.
-            let stored = shared.config.read().clone();
-            super::settings::tab(ui, shared, state, &stored, content, accent)
-        }
+        Tab::Settings => super::settings::tab(ui, shared, state, &cfg, content, accent),
     }
 
     // --- Dónde está el teclado: un anillo alrededor de lo que tiene el foco -------------------------
     if let Some(focused) = ctx.memory(|m| m.focused()).filter(|id| *id != response.id).and_then(|id| ctx.read_response(id)) {
-        components::focus_ring(&ctx.layer_painter(focused.layer_id), focused.rect.expand(2.0).intersect(full.shrink(2.0)), accent);
+        let ring = focused.rect.expand(3.0).intersect(full);
+        ctx.layer_painter(focused.layer_id).rect_stroke(ring, theme::radius(10.0), Stroke::new(2.0, accent), StrokeKind::Outside);
     }
 
     // --- Sesión y energía: encima de todo lo demás ---------------------------------------------

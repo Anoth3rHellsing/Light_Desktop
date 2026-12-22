@@ -35,12 +35,6 @@ fn adapters() -> Vec<Adapter> {
     out
 }
 
-/// No hay más «tarjeta» que la que dibuja con el procesador. Sin ninguna, no se sabe.
-pub(super) fn only_software() -> bool {
-    let list = adapters();
-    !list.is_empty() && list.iter().all(|a| a.software || a.name.starts_with("Microsoft Basic"))
-}
-
 pub struct GpuProbe {
     query: PDH_HQUERY,
     engines: PDH_HCOUNTER,
