@@ -1,0 +1,740 @@
+//! Estado compartido entre la interfaz y los hilos de fondo.
+
+use crate::apps::{Catalog, Launch};
+use crate::config::Config;
+use crate::system::health::Probe;
+use crate::system::usage::UsageStore;
+use crate::system::{Metrics, Sampling};
+use crate::widgets::WidgetStore;
+use eframe::egui;
+use parking_lot::{Mutex, RwLock};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Director,
+    Library,
+    Agents,
+    Device,
+    Optimize,
+    Settings,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 6] = [Tab::Director, Tab::Library, Tab::Agents, Tab::Device, Tab::Optimize, Tab::Settings];
+
+    /// Acepta el nombre en inglés o en español, en minúsculas.
+    pub fn parse(name: &str) -> Option<Tab> {
+        Some(match name {
+            "director" | "home" | "inicio" => Tab::Director,
+            "library" | "biblioteca" => Tab::Library,
+            "agents" | "agentes" => Tab::Agents,
+            "device" | "dispositivo" => Tab::Device,
+            "optimize" | "optimizar" => Tab::Optimize,
+            "settings" | "ajustes" => Tab::Settings,
+            _ => return None,
+        })
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tab::Director => "DIRECTOR",
+            Tab::Library => "BIBLIOTECA",
+            Tab::Agents => "AGENTES",
+            Tab::Device => "DISPOSITIVO",
+            Tab::Optimize => "OPTIMIZAR",
+            Tab::Settings => "AJUSTES",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WinInfo {
+    pub hwnd: isize,
+    pub title: String,
+    pub exe: String,
+    pub minimized: bool,
+    /// Pide atención (su botón parpadearía en la barra de Windows).
+    pub attention: bool,
+    /// Índice (en `ShellSnapshot::monitors`) del monitor donde está la ventana.
+    pub monitor: usize,
+}
+
+/// Foto del escritorio de Windows que toma el hilo de sondeo.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShellSnapshot {
+    pub windows: Vec<WinInfo>,
+    pub foreground: isize,
+    pub foreground_exe: String,
+    /// Monitores conectados, el principal primero.
+    pub monitors: Vec<crate::platform::Monitor>,
+    /// Monitor donde la ventana activa ocupa toda la pantalla (juego, vídeo): su barra se aparta.
+    pub fullscreen_monitor: Option<usize>,
+    /// Por monitor: hay una ventana maximizada tapando el escritorio y el fondo deja de animarse.
+    pub covered: Vec<bool>,
+    pub idle_secs: u32,
+}
+
+impl ShellSnapshot {
+    pub fn is_covered(&self, monitor: usize) -> bool {
+        self.covered.get(monitor).copied().unwrap_or(false)
+    }
+
+    /// Todo menos el tiempo de inactividad, que cambia en cada muestra.
+    pub fn same_layout(&self, other: &ShellSnapshot) -> bool {
+        self.windows == other.windows
+            && self.foreground == other.foreground
+            && self.monitors == other.monitors
+            && self.fullscreen_monitor == other.fullscreen_monitor
+            && self.covered == other.covered
+    }
+}
+
+/// Juego de la categoría Juegos que está abierto ahora mismo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GameState {
+    pub name: String,
+    /// Es la ventana activa (no está minimizado ni detrás de otra cosa).
+    pub foreground: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DesktopItem {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub group: &'static str,
+}
+
+/// Grupo en el que se apila un elemento del escritorio, por extensión.
+pub fn desktop_group(file_name: &str, is_dir: bool) -> &'static str {
+    if is_dir {
+        return "Carpetas";
+    }
+    let ext = file_name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    match ext.as_str() {
+        "lnk" | "url" | "exe" | "appref-ms" | "bat" | "cmd" | "msi" => "Accesos",
+        "doc" | "docx" | "odt" | "rtf" | "txt" | "md" | "pdf" | "xls" | "xlsx" | "ods" | "csv" | "ppt" | "pptx"
+        | "odp" | "epub" | "one" => "Documentos",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "heic" | "tif" | "tiff" | "psd" | "ico" | "avif" => {
+            "Imágenes"
+        }
+        "mp4" | "mkv" | "mov" | "avi" | "webm" | "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "wmv" => "Multimedia",
+        "zip" | "rar" | "7z" | "tar" | "gz" | "iso" | "xz" | "bz2" => "Comprimidos",
+        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "json" | "html" | "css" | "c" | "cpp" | "h" | "cs" | "java"
+        | "go" | "sh" | "ps1" | "toml" | "yaml" | "yml" | "xml" | "sql" | "ipynb" => "Código",
+        _ => "Otros",
+    }
+}
+
+pub const DESKTOP_GROUPS: [&str; 8] =
+    ["Accesos", "Carpetas", "Documentos", "Imágenes", "Multimedia", "Código", "Comprimidos", "Otros"];
+
+pub enum IconState {
+    Pending,
+    Missing,
+    Ready(egui::TextureHandle),
+}
+
+#[derive(Default)]
+pub struct IconCache {
+    map: Mutex<HashMap<String, IconState>>,
+    tx: Mutex<Option<Sender<String>>>,
+}
+
+impl IconCache {
+    pub fn set_sender(&self, tx: Sender<String>) {
+        *self.tx.lock() = Some(tx);
+    }
+
+    /// Devuelve la textura si ya está; si no, la pide al hilo de iconos y devuelve None.
+    pub fn get(&self, key: &str) -> Option<egui::TextureHandle> {
+        if key.is_empty() {
+            return None;
+        }
+        let mut map = self.map.lock();
+        match map.get(key) {
+            Some(IconState::Ready(tex)) => Some(tex.clone()),
+            Some(_) => None,
+            None => {
+                map.insert(key.to_string(), IconState::Pending);
+                drop(map);
+                if let Some(tx) = self.tx.lock().as_ref() {
+                    let _ = tx.send(key.to_string());
+                }
+                None
+            }
+        }
+    }
+
+    pub fn store(&self, key: &str, state: IconState) {
+        self.map.lock().insert(key.to_string(), state);
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.lock().len()
+    }
+}
+
+/// Peticiones de la interfaz que cruzan ventanas (barra -> lanzador, etc.).
+pub struct UiState {
+    pub launcher_open: bool,
+    pub launcher_tab: Tab,
+    pub launcher_opened: Instant,
+    /// Monitor donde se abre el Director: aquel en el que está el cursor al pedirlo.
+    pub launcher_monitor: usize,
+    pub onboarding: bool,
+    /// La barra de Windows se muestra un momento para llegar a la bandeja.
+    pub peek_until: Option<Instant>,
+    pub focus_search: bool,
+    pub library_category: Option<&'static str>,
+}
+
+/// Lo que en la barra de Windows vive en "ajustes rápidos".
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Quick {
+    /// `None`: el equipo no tiene dispositivo de salida.
+    pub volume: Option<crate::platform::Volume>,
+    pub network: crate::platform::Network,
+}
+
+pub struct Shared {
+    pub config: RwLock<Config>,
+    pub catalog: RwLock<Catalog>,
+    pub metrics: RwLock<Metrics>,
+    pub probe: RwLock<Probe>,
+    pub usage: Mutex<UsageStore>,
+    pub widgets: RwLock<WidgetStore>,
+    pub shell: RwLock<ShellSnapshot>,
+    pub desktop_items: RwLock<Vec<DesktopItem>>,
+    /// Lo mantiene el hilo de sondeo comparando las ventanas abiertas con el catálogo.
+    pub game: RwLock<Option<GameState>>,
+    /// Volumen y red, para la barra (solo se miden en modo shell: con Explorer son cosa suya).
+    pub quick: RwLock<Quick>,
+    /// Qué pasó con los programas de inicio en este arranque (modo shell).
+    pub startup: RwLock<crate::startup::Report>,
+    /// La última acción de sesión o energía que Windows rechazó.
+    pub power_error: Mutex<Option<String>>,
+    pub toolkit: Mutex<ToolkitView>,
+    pub optimize: Mutex<crate::optimize::View>,
+    /// El selector de ventanas, si está abierto.
+    pub switcher: Mutex<Option<crate::ui::switcher::Switcher>>,
+    /// Por qué se cerró la última vez y a los cuántos milisegundos (diagnóstico).
+    pub switcher_closed: Mutex<Option<(&'static str, u64)>>,
+    /// La ventana cuyo botón de la barra tiene el ratón encima.
+    pub peek: Mutex<Option<crate::ui::switcher::Peek>>,
+    /// Archivos, ajustes y recientes que encajan con lo escrito en el buscador del Director.
+    pub search: Mutex<crate::search::View>,
+    /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
+    pub ui_beat: UiBeat,
+    /// Cómo va la actualización automática.
+    pub update: RwLock<crate::update::Status>,
+    update_tx: Mutex<Option<std::sync::mpsc::Sender<crate::update::Command>>>,
+    /// Cambia con cada ajuste guardado (para rehacer lo que dependa de la configuración).
+    pub config_rev: AtomicU64,
+    pub icons: IconCache,
+    pub ui: Mutex<UiState>,
+    ctx: OnceLock<egui::Context>,
+    pub mcp_port: AtomicU16,
+    /// Copia del número de monitores para no tomar el candado de `shell` al repintar.
+    pub monitor_count: AtomicUsize,
+    detail_until: Mutex<Instant>,
+    pub rescan: AtomicBool,
+    quit: AtomicBool,
+    pub demo: bool,
+    pub started: Instant,
+}
+
+/// La barra del monitor principal es la ventana raíz; las demás, ventanas secundarias.
+/// Lo que la interfaz cuenta de Another's Toolbox.
+#[derive(Default)]
+pub struct ToolkitView {
+    /// Esperando al permiso de administrador.
+    pub opening: bool,
+    pub error: Option<String>,
+}
+
+/// Para saber desde fuera si la ventana principal (la barra) sigue dibujando.
+pub struct UiBeat {
+    pub frames: AtomicU64,
+    pub logic: AtomicU64,
+    pub last_frame: Mutex<Instant>,
+    pub minimized: std::sync::atomic::AtomicBool,
+    /// Alguien pidió repintar la barra y todavía no le ha llegado el turno.
+    pub bar_wanted: std::sync::atomic::AtomicBool,
+    /// Fotogramas del Director, lo que tardó el último (ms) y turnos cedidos a la barra.
+    pub director_frames: AtomicU64,
+    pub director_ms: AtomicU64,
+    pub turns_given: AtomicU64,
+}
+
+impl Default for UiBeat {
+    fn default() -> Self {
+        Self {
+            frames: AtomicU64::new(0),
+            logic: AtomicU64::new(0),
+            last_frame: Mutex::new(Instant::now()),
+            minimized: Default::default(),
+            bar_wanted: Default::default(),
+            director_frames: AtomicU64::new(0),
+            director_ms: AtomicU64::new(0),
+            turns_given: AtomicU64::new(0),
+        }
+    }
+}
+
+impl UiBeat {
+    /// ¿Lleva la barra demasiado sin dibujar? Windows reparte el repintado de arriba abajo: con
+    /// el Director encima y un equipo lento (o sin gráfica) a la barra no le llegaría nunca.
+    pub fn bar_starving(&self) -> bool {
+        let idle = self.last_frame.lock().elapsed();
+        Self::starving(idle, self.bar_wanted.load(Ordering::Relaxed))
+    }
+
+    /// Si la barra tiene algo pendiente, un cuarto de segundo ya es mucho; si no, se le da una
+    /// vuelta por segundo para lo que tenga programado ella sola (el reloj, la bandeja…).
+    pub fn starving(idle: Duration, wanted: bool) -> bool {
+        idle > Duration::from_millis(if wanted { 250 } else { 1000 })
+    }
+}
+
+pub fn bar_viewport(monitor: usize) -> egui::ViewportId {
+    if monitor == 0 {
+        egui::ViewportId::ROOT
+    } else {
+        egui::ViewportId::from_hash_of(("lightdesktop-bar", monitor))
+    }
+}
+
+pub fn desktop_viewport(monitor: usize) -> egui::ViewportId {
+    egui::ViewportId::from_hash_of(("lightdesktop-desktop", monitor))
+}
+
+pub fn peek_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-peek")
+}
+
+pub fn switcher_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-switcher")
+}
+
+pub fn launcher_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-launcher")
+}
+
+impl Shared {
+    pub fn new(config: Config, demo: bool) -> Self {
+        let now = Instant::now();
+        let onboarding = !config.first_run_done;
+        let monitors = crate::platform::monitors();
+        let monitor_count = monitors.len().max(1);
+        Self {
+            config: RwLock::new(config),
+            catalog: RwLock::new(Catalog::default()),
+            metrics: RwLock::new(Metrics::default()),
+            probe: RwLock::new(Probe::default()),
+            usage: Mutex::new(UsageStore::load()),
+            widgets: RwLock::new(WidgetStore::default()),
+            shell: RwLock::new(ShellSnapshot { covered: vec![false; monitors.len()], monitors, ..Default::default() }),
+            desktop_items: RwLock::new(Vec::new()),
+            game: RwLock::new(None),
+            quick: RwLock::new(Quick::default()),
+            startup: RwLock::new(crate::startup::Report::default()),
+            power_error: Mutex::new(None),
+            toolkit: Mutex::new(ToolkitView::default()),
+            optimize: Mutex::new(crate::optimize::View::default()),
+            switcher: Mutex::new(None),
+            switcher_closed: Mutex::new(None),
+            peek: Mutex::new(None),
+            search: Mutex::new(crate::search::View::default()),
+            ui_beat: UiBeat::default(),
+            update: RwLock::new(crate::update::Status::default()),
+            update_tx: Mutex::new(None),
+            config_rev: AtomicU64::new(0),
+            icons: IconCache::default(),
+            ui: Mutex::new(UiState {
+                launcher_open: onboarding,
+                launcher_tab: Tab::Director,
+                launcher_opened: now,
+                launcher_monitor: 0,
+                onboarding,
+                peek_until: None,
+                focus_search: false,
+                library_category: None,
+            }),
+            ctx: OnceLock::new(),
+            mcp_port: AtomicU16::new(0),
+            monitor_count: AtomicUsize::new(monitor_count),
+            detail_until: Mutex::new(now),
+            rescan: AtomicBool::new(false),
+            quit: AtomicBool::new(false),
+            demo,
+            started: now,
+        }
+    }
+
+    pub fn set_ctx(&self, ctx: egui::Context) {
+        let _ = self.ctx.set(ctx);
+    }
+
+    pub fn ctx(&self) -> Option<&egui::Context> {
+        self.ctx.get()
+    }
+
+    pub fn monitor_count(&self) -> usize {
+        self.monitor_count.load(Ordering::Relaxed).max(1)
+    }
+
+    pub fn repaint_bar(&self) {
+        self.ui_beat.bar_wanted.store(true, Ordering::Relaxed);
+        if let Some(ctx) = self.ctx.get() {
+            for monitor in 0..self.monitor_count() {
+                ctx.request_repaint_of(bar_viewport(monitor));
+            }
+        }
+    }
+
+    pub fn repaint_desktop(&self) {
+        if let Some(ctx) = self.ctx.get() {
+            for monitor in 0..self.monitor_count() {
+                ctx.request_repaint_of(desktop_viewport(monitor));
+            }
+        }
+    }
+
+    pub fn repaint_all(&self) {
+        self.repaint_bar();
+        self.repaint_desktop();
+        if let Some(ctx) = self.ctx.get() {
+            ctx.request_repaint_of(launcher_viewport());
+        }
+    }
+
+    pub fn quitting(&self) -> bool {
+        self.quit.load(Ordering::Relaxed)
+    }
+
+    pub fn set_update_channel(&self, sender: std::sync::mpsc::Sender<crate::update::Command>) {
+        *self.update_tx.lock() = Some(sender);
+    }
+
+    /// Pide al hilo de actualizaciones que compruebe (o instale) ahora.
+    pub fn request_update(&self, command: crate::update::Command) -> bool {
+        self.update_tx.lock().as_ref().map_or(false, |sender| sender.send(command).is_ok())
+    }
+
+    pub fn request_quit(&self) {
+        self.quit.store(true, Ordering::Relaxed);
+        self.repaint_bar();
+    }
+
+    /// La interfaz está mostrando procesos: el muestreo detallado sigue activo unos segundos.
+    pub fn want_detail(&self) {
+        *self.detail_until.lock() = Instant::now() + Duration::from_secs(8);
+    }
+
+    pub fn detail_wanted(&self) -> bool {
+        *self.detail_until.lock() > Instant::now()
+    }
+
+    /// Juego abierto, si el modo juego está activado en Ajustes.
+    pub fn active_game(&self) -> Option<GameState> {
+        let game = self.game.read().clone()?;
+        (self.config.read().performance.game_mode != crate::config::GameMode::Off).then_some(game)
+    }
+
+    /// Ritmo de medición que toca: normal, o el del modo juego mientras haya un juego abierto.
+    pub fn sampling(&self) -> Sampling {
+        if self.game.read().is_none() {
+            return Sampling::Live;
+        }
+        let cfg = self.config.read();
+        match cfg.performance.game_mode {
+            crate::config::GameMode::Off => Sampling::Live,
+            crate::config::GameMode::Slow => Sampling::Slow(cfg.performance.game_interval_secs),
+            crate::config::GameMode::Pause => Sampling::Paused,
+        }
+    }
+
+    /// Se está jugando ahora mismo (juego delante y modo juego activo): la interfaz también afloja.
+    pub fn playing(&self) -> bool {
+        self.active_game().is_some_and(|g| g.foreground)
+    }
+
+    pub fn save_config(&self) {
+        let snapshot = self.config.read().clone();
+        snapshot.save();
+    }
+
+    /// Modifica la configuración, la guarda y repinta todo.
+    pub fn update_config(&self, change: impl FnOnce(&mut Config)) {
+        {
+            let mut cfg = self.config.write();
+            change(&mut cfg);
+            cfg.sanitize();
+        }
+        self.config_rev.fetch_add(1, Ordering::Relaxed);
+        self.save_config();
+        self.repaint_all();
+    }
+
+    pub fn open_launcher(&self, tab: Option<Tab>) {
+        {
+            let mut ui = self.ui.lock();
+            if !ui.launcher_open {
+                ui.launcher_open = true;
+                ui.launcher_opened = Instant::now();
+                ui.launcher_monitor = crate::platform::cursor_monitor();
+                ui.focus_search = true;
+            }
+            if let Some(tab) = tab {
+                ui.launcher_tab = tab;
+            }
+        }
+        self.repaint_all();
+    }
+
+    pub fn close_launcher(&self) {
+        self.ui.lock().launcher_open = false;
+        // La barra es quien retira la ventana del Director; el Director solo necesita una
+        // vuelta más para esconderse.
+        self.repaint_all();
+    }
+
+    fn close_switcher(&self, why: &'static str) -> Option<crate::ui::switcher::Switcher> {
+        let closed = self.switcher.lock().take()?;
+        *self.switcher_closed.lock() = Some((why, closed.opened.elapsed().as_millis() as u64));
+        Some(closed)
+    }
+
+    fn open_switcher(&self, monitor: usize, pinned: bool, step: i32) {
+        use crate::ui::switcher::Switcher;
+        let windows = Switcher::ordered(self.shell.read().windows.clone(), &crate::platform::window_order());
+        *self.switcher.lock() = Switcher::new(windows, monitor, pinned, step);
+    }
+
+    fn repaint_switcher(&self) {
+        if let Some(ctx) = self.ctx.get() {
+            // La ventana la crea y la retira la barra principal.
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            ctx.request_repaint_of(switcher_viewport());
+        }
+    }
+
+    /// Expulsa una unidad extraíble y dice cómo ha ido.
+    pub fn eject(self: &std::sync::Arc<Self>, mount: &str) {
+        let (shared, mount) = (self.clone(), mount.to_string());
+        let _ = std::thread::Builder::new().name("ld-eject".into()).spawn(move || {
+            use crate::widgets::ToastLevel;
+            let name = mount.trim_end_matches(['\\', '/']);
+            match crate::platform::eject(&mount) {
+                Ok(()) => shared.widgets.write().toast(&format!("Ya puedes quitar {name}"), "Todo lo pendiente está guardado.", ToastLevel::Success, 8),
+                Err(why) => shared.widgets.write().toast(&format!("No se ha podido expulsar {name}"), &format!("Motivo: {why}."), ToastLevel::Warning, 10),
+            }
+            shared.repaint_all();
+        });
+    }
+
+    pub fn set_peek(&self, monitor: usize, peek: Option<crate::ui::switcher::Peek>) {
+        let mut shown = self.peek.lock();
+        // Cada barra solo retira la suya.
+        if *shown == peek || (peek.is_none() && shown.as_ref().is_some_and(|p| p.monitor != monitor)) {
+            return;
+        }
+        *shown = peek;
+        drop(shown);
+        if let Some(ctx) = self.ctx.get() {
+            ctx.request_repaint_of(egui::ViewportId::ROOT);
+            ctx.request_repaint_of(peek_viewport());
+        }
+    }
+
+    /// Un paso de Alt+Tab: abre el selector o avanza en él.
+    pub fn switcher_step(&self, step: i32) {
+        let open = self.switcher.lock().as_mut().map(|s| s.step(step)).is_some();
+        if !open {
+            self.open_switcher(crate::platform::cursor_monitor(), false, step);
+        }
+        self.repaint_switcher();
+    }
+
+    /// Todas las ventanas, a elegir con el ratón o el teclado.
+    pub fn switcher_show(&self, monitor: usize) {
+        if self.close_switcher("segunda pulsación").is_none() {
+            self.open_switcher(monitor, true, 0);
+        }
+        self.repaint_switcher();
+    }
+
+    pub fn switcher_commit(&self) {
+        let chosen = self.close_switcher("elegida").and_then(|s| s.windows.get(s.index).map(|w| w.hwnd));
+        if let Some(hwnd) = chosen {
+            crate::platform::bring_window(hwnd);
+        }
+        self.repaint_switcher();
+    }
+
+    pub fn switcher_cancel(&self, why: &'static str) {
+        self.close_switcher(why);
+        self.repaint_switcher();
+    }
+
+    pub fn toggle_launcher(&self) {
+        let open = self.ui.lock().launcher_open;
+        if open {
+            self.close_launcher();
+        } else {
+            self.open_launcher(None);
+        }
+    }
+
+    /// Bloquear, suspender, cerrar sesión, reiniciar o apagar. Va en un hilo aparte: suspender no
+    /// vuelve hasta que el equipo despierta.
+    pub fn power(self: &std::sync::Arc<Self>, action: crate::platform::PowerAction) {
+        *self.power_error.lock() = None;
+        let shared = self.clone();
+        let spawned = std::thread::Builder::new().name("ld-power".into()).spawn(move || match crate::platform::power(action) {
+            Ok(()) => shared.close_launcher(),
+            Err(err) => {
+                *shared.power_error.lock() = Some(format!("{}: {err}", action.label()));
+                shared.repaint_all();
+            }
+        });
+        if spawned.is_err() {
+            *self.power_error.lock() = Some(format!("{}: no se pudo empezar", action.label()));
+        }
+    }
+
+    /// Busca más allá de las aplicaciones. Los ajustes salen al momento; lo que toca el disco, en un
+    /// hilo aparte y solo cuando se deja de teclear. Repetir la misma búsqueda no hace nada.
+    pub fn search_for(self: &std::sync::Arc<Self>, text: &str) {
+        let text = text.trim();
+        {
+            let mut view = self.search.lock();
+            if view.query == text {
+                return;
+            }
+            *view = crate::search::View { query: text.to_string(), hits: crate::search::settings(text), busy: !text.is_empty() };
+        }
+        if text.is_empty() {
+            return;
+        }
+        let (shared, text) = (self.clone(), text.to_string());
+        let spawned = std::thread::Builder::new().name("ld-search".into()).spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(160));
+            let outdated = || shared.search.lock().query != text;
+            if outdated() {
+                return;
+            }
+            let found = crate::search::find(&text, &outdated);
+            {
+                let mut view = shared.search.lock();
+                if view.query != text {
+                    return;
+                }
+                view.hits = found.hits;
+                view.busy = false;
+            }
+            shared.repaint_all();
+        });
+        if spawned.is_err() {
+            self.search.lock().busy = false;
+        }
+    }
+
+    /// Abre Another's Toolbox. En un hilo aparte: Windows pide permiso de administrador y no se
+    /// vuelve hasta que alguien contesta.
+    pub fn open_toolkit(self: &std::sync::Arc<Self>) {
+        {
+            let mut view = self.toolkit.lock();
+            if std::mem::replace(&mut view.opening, true) {
+                return;
+            }
+            view.error = None;
+        }
+        let shared = self.clone();
+        let spawned = std::thread::Builder::new().name("ld-toolkit".into()).spawn(move || {
+            let result = crate::toolkit::open();
+            {
+                let mut view = shared.toolkit.lock();
+                view.opening = false;
+                view.error = result.as_ref().err().cloned();
+            }
+            let level = if result.is_ok() { crate::widgets::ToastLevel::Info } else { crate::widgets::ToastLevel::Error };
+            let (title, text) = match result {
+                Ok(()) => (format!("Abriendo {}", crate::toolkit::NAME), "Tarda unos segundos en aparecer.".to_string()),
+                Err(err) => (format!("No se pudo abrir {}", crate::toolkit::NAME), err),
+            };
+            shared.widgets.write().toast(&title, &text, level, 6);
+            if level == crate::widgets::ToastLevel::Info {
+                // Su ventana saldría debajo del Director.
+                shared.close_launcher();
+            }
+            shared.repaint_all();
+        });
+        if spawned.is_err() {
+            *self.toolkit.lock() = ToolkitView { opening: false, error: Some("no se pudo empezar".into()) };
+        }
+    }
+
+    /// Abre una app del catálogo y anota el lanzamiento. Devuelve su nombre si existía.
+    pub fn launch_app(self: &std::sync::Arc<Self>, id: &str) -> Option<String> {
+        let (name, launch): (String, Launch) = {
+            let catalog = self.catalog.read();
+            let app = catalog.get(id)?;
+            (app.name.clone(), app.launch.clone())
+        };
+        if launch == Launch::Toolkit {
+            self.open_toolkit();
+            self.config.write().note_launch(id);
+            self.save_config();
+            return Some(name);
+        }
+        let failed = |shared: &Self, name: &str| {
+            shared.widgets.write().toast("No se pudo abrir", name, crate::widgets::ToastLevel::Error, 5);
+            shared.repaint_all();
+        };
+        if crate::platform::is_shell() && matches!(launch, Launch::AppsFolder(_)) {
+            // Sin Explorer, abrir por aquí puede tardar o no volver: que no congele la barra.
+            let (shared, title) = (self.clone(), name.clone());
+            let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(move || {
+                if !crate::platform::launch(&launch) {
+                    failed(&shared, &title);
+                }
+            });
+        } else if !crate::platform::launch(&launch) {
+            failed(self, &name);
+            return Some(name);
+        }
+        {
+            let mut cfg = self.config.write();
+            cfg.note_launch(id);
+        }
+        self.save_config();
+        self.close_launcher();
+        Some(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_groups_by_extension() {
+        assert_eq!(desktop_group("Informe.PDF", false), "Documentos");
+        assert_eq!(desktop_group("Chrome.lnk", false), "Accesos");
+        assert_eq!(desktop_group("foto.jpeg", false), "Imágenes");
+        assert_eq!(desktop_group("main.rs", false), "Código");
+        assert_eq!(desktop_group("backup.7z", false), "Comprimidos");
+        assert_eq!(desktop_group("sin_extension", false), "Otros");
+        assert_eq!(desktop_group("Proyectos.v2", true), "Carpetas");
+        for group in ["Accesos", "Documentos", "Imágenes", "Código", "Comprimidos", "Otros", "Carpetas", "Multimedia"] {
+            assert!(DESKTOP_GROUPS.contains(&group));
+        }
+    }
+}

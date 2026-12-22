@@ -1,0 +1,797 @@
+//! Servidor MCP local (HTTP en 127.0.0.1) + API sencilla para scripts y hooks.
+//!
+//! - `POST /mcp`        JSON-RPC 2.0 (transporte "Streamable HTTP", respuestas JSON).
+//! - `POST /api/hook`   eventos de los hooks de Claude Code.
+//! - `POST /api/widget` crea/actualiza un widget sin pasar por MCP.
+//! - `POST /api/notify` aviso en pantalla.
+//! - `GET  /api/state`  widgets y sesiones actuales.
+
+pub mod client;
+
+use crate::apps::{self, match_score, normalize};
+use crate::config::{data_dir, write_atomic, Accent, WallpaperStyle};
+use crate::state::Shared;
+use crate::system::{fmt_bytes, health};
+use crate::widgets::ToastLevel;
+use serde_json::{json, Value};
+use std::io::Read;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+pub const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const MAX_BODY: u64 = 1024 * 1024;
+
+pub fn runtime_file() -> std::path::PathBuf {
+    data_dir().join("runtime.json")
+}
+
+fn rpc_result(id: &Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+fn text_result(text: impl Into<String>, is_error: bool) -> Value {
+    json!({ "content": [{ "type": "text", "text": text.into() }], "isError": is_error })
+}
+
+/// Definición de las herramientas. Es estática: el puente stdio puede anunciarla sin la app abierta.
+pub fn tool_definitions() -> Value {
+    let task_items = json!({
+        "type": "array",
+        "description": "Lista de tareas. Cada elemento es un texto o un objeto {title, status, detail}.",
+        "items": {
+            "anyOf": [
+                { "type": "string" },
+                {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "string" },
+                        "title": { "type": "string" },
+                        "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "failed"] },
+                        "detail": { "type": "string" }
+                    },
+                    "required": ["title"]
+                }
+            ]
+        }
+    });
+    let category_ids: Vec<&str> = apps::CATEGORIES.iter().map(|c| c.id).collect();
+    json!([
+        {
+            "name": "widget_set",
+            "title": "Crear o actualizar un widget",
+            "description": "Muestra o actualiza un widget en el escritorio de LightDesktop. Úsalo para enseñar al usuario el progreso de una tarea larga, una lista de tareas, una métrica o una nota. Llamar otra vez con el mismo id lo actualiza.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "string", "description": "Identificador estable del widget (p. ej. 'build-api')." },
+                    "title": { "type": "string" },
+                    "source": { "type": "string", "description": "Quién lo publica (p. ej. 'Claude Code', 'CI')." },
+                    "kind": { "type": "string", "enum": ["tasks", "progress", "metric", "text"], "description": "Si se omite se deduce de los campos enviados." },
+                    "tasks": task_items,
+                    "progress": { "type": "number", "description": "Avance de 0 a 1 (o de 0 a 100)." },
+                    "value": { "type": ["string", "number"], "description": "Valor grande para kind=metric." },
+                    "unit": { "type": "string" },
+                    "text": { "type": "string", "description": "Texto libre (máx. 600 caracteres)." },
+                    "ttl_seconds": { "type": "integer", "description": "El widget desaparece solo pasado este tiempo." }
+                },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "widget_remove",
+            "title": "Quitar un widget",
+            "description": "Elimina un widget del escritorio por su id.",
+            "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+        },
+        {
+            "name": "widget_list",
+            "title": "Listar widgets y sesiones",
+            "description": "Devuelve los widgets publicados y las sesiones de agentes que LightDesktop está mostrando.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "notify",
+            "title": "Aviso en pantalla",
+            "description": "Muestra un aviso breve en el escritorio del usuario (por ejemplo, al terminar una tarea larga).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "message": { "type": "string" },
+                    "level": { "type": "string", "enum": ["info", "success", "warning", "error"] },
+                    "seconds": { "type": "integer", "description": "Duración en pantalla (2-60, por defecto 8)." }
+                },
+                "required": ["title"]
+            }
+        },
+        {
+            "name": "system_status",
+            "title": "Estado del equipo",
+            "description": "CPU, memoria, discos, batería, salud del dispositivo y uso de hoy.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "apps_list",
+            "title": "Aplicaciones instaladas",
+            "description": "Lista las aplicaciones detectadas en el equipo con su categoría. Se puede filtrar por categoría o por texto.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "category": { "type": "string", "enum": category_ids },
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "description": "Máximo de resultados (por defecto 200)." }
+                }
+            }
+        },
+        {
+            "name": "app_set_category",
+            "title": "Reclasificar una aplicación",
+            "description": "Mueve una aplicación a otra categoría del lanzador. Sirve para ordenar lo que la clasificación automática dejó en 'Otros'.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "app": { "type": "string", "description": "Id o nombre de la aplicación." },
+                    "category": { "type": "string", "enum": category_ids }
+                },
+                "required": ["app", "category"]
+            }
+        },
+        {
+            "name": "app_launch",
+            "title": "Abrir una aplicación",
+            "description": "Abre una aplicación del catálogo. Solo funciona si el usuario lo ha permitido en Ajustes > MCP.",
+            "inputSchema": { "type": "object", "properties": { "app": { "type": "string" } }, "required": ["app"] }
+        },
+        {
+            "name": "wallpaper_set",
+            "title": "Cambiar el fondo",
+            "description": "Cambia el estilo del fondo dinámico y/o el color de acento.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "style": { "type": "string", "enum": ["aurora", "constellation", "waves", "grid", "terrain", "static", "image"] },
+                    "accent": { "type": "string", "enum": ["lumen", "amber", "violet", "coral", "ice"] }
+                }
+            }
+        }
+    ])
+}
+
+fn initialize_result(params: &Value) -> Value {
+    let requested = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
+    let version = if PROTOCOL_VERSIONS.contains(&requested) { requested } else { PROTOCOL_VERSIONS[0] };
+    json!({
+        "protocolVersion": version,
+        "capabilities": { "tools": { "listChanged": false } },
+        "serverInfo": { "name": "lightdesktop", "title": "LightDesktop", "version": env!("CARGO_PKG_VERSION") },
+        "instructions": "LightDesktop es el escritorio del usuario. Usa widget_set para que vea el progreso de tareas largas, notify para avisarle al terminar y apps_list/app_set_category para ordenar sus aplicaciones."
+    })
+}
+
+/// Parte del protocolo que no necesita la app en marcha (la usa también el puente stdio).
+/// Devuelve None si el mensaje requiere estado (tools/call) o no se reconoce.
+pub fn static_response(msg: &Value) -> Option<Option<Value>> {
+    let method = msg.get("method").and_then(Value::as_str)?;
+    let id = msg.get("id");
+    let Some(id) = id else {
+        // Notificación: nunca se responde.
+        return Some(None);
+    };
+    let empty = json!({});
+    let params = msg.get("params").unwrap_or(&empty);
+    match method {
+        "initialize" => Some(Some(rpc_result(id, initialize_result(params)))),
+        "ping" => Some(Some(rpc_result(id, json!({})))),
+        "tools/list" => Some(Some(rpc_result(id, json!({ "tools": tool_definitions() })))),
+        _ => None,
+    }
+}
+
+/// Procesa un mensaje JSON-RPC. None = no hay nada que responder (notificación).
+pub fn handle_message(shared: &Arc<Shared>, msg: &Value) -> Option<Value> {
+    if !msg.is_object() || msg.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return Some(rpc_error(&Value::Null, -32600, "Petición JSON-RPC no válida"));
+    }
+    if let Some(response) = static_response(msg) {
+        return response;
+    }
+    let Some(id) = msg.get("id") else { return None };
+    let Some(method) = msg.get("method").and_then(Value::as_str) else {
+        // Respuesta de un cliente a algo que nunca pedimos: se ignora.
+        return None;
+    };
+    let empty = json!({});
+    let params = msg.get("params").unwrap_or(&empty);
+    match method {
+        "tools/call" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").unwrap_or(&empty);
+            if !tool_definitions().as_array().map_or(false, |t| t.iter().any(|d| d["name"] == name)) {
+                return Some(rpc_error(id, -32602, &format!("Herramienta desconocida: {name}")));
+            }
+            let result = match call_tool(shared, name, args) {
+                Ok(text) => text_result(text, false),
+                Err(text) => text_result(text, true),
+            };
+            Some(rpc_result(id, result))
+        }
+        _ => Some(rpc_error(id, -32601, &format!("Método no soportado: {method}"))),
+    }
+}
+
+/// Cuerpo HTTP -> respuesta (None = 202 sin cuerpo). Admite lotes.
+pub fn handle_payload(shared: &Arc<Shared>, body: &str) -> Option<String> {
+    let parsed: Value = match serde_json::from_str(body) {
+        Ok(v) => v,
+        Err(_) => return Some(rpc_error(&Value::Null, -32700, "JSON mal formado").to_string()),
+    };
+    match parsed {
+        Value::Array(items) => {
+            if items.is_empty() {
+                return Some(rpc_error(&Value::Null, -32600, "Lote vacío").to_string());
+            }
+            let responses: Vec<Value> = items.iter().filter_map(|m| handle_message(shared, m)).collect();
+            if responses.is_empty() {
+                None
+            } else {
+                Some(Value::Array(responses).to_string())
+            }
+        }
+        other => handle_message(shared, &other).map(|v| v.to_string()),
+    }
+}
+
+fn arg_str<'a>(args: &'a Value, key: &str) -> &'a str {
+    args.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+pub fn system_status_json(shared: &Arc<Shared>) -> Value {
+    let m = shared.metrics.read().clone();
+    let probe = shared.probe.read().clone();
+    let report = health::evaluate(&m, &probe);
+    let today = crate::system::usage::today_key();
+    let (active, top) = {
+        let usage = shared.usage.lock();
+        (usage.day(&today).active_secs, usage.top_apps(&today, 5))
+    };
+    json!({
+        "host": m.host,
+        "os": m.os,
+        "cpu": { "name": m.cpu_name, "cores": m.cores, "usage_percent": (m.cpu * 10.0).round() / 10.0 },
+        "memory": { "used": fmt_bytes(m.mem_used), "total": fmt_bytes(m.mem_total), "used_percent": (m.mem_fraction() * 100.0).round() },
+        "gpu": m.gpu.as_ref().map(|g| json!({
+            "name": g.name, "usage_percent": (g.usage * 10.0).round() / 10.0,
+            "memory_used": fmt_bytes(g.mem_used), "memory_total": if g.mem_total > 0 { json!(fmt_bytes(g.mem_total)) } else { Value::Null },
+        })),
+        "sampling": match m.sampling {
+            crate::system::Sampling::Live => json!({ "mode": "live", "every_secs": 1 }),
+            crate::system::Sampling::Slow(secs) => json!({ "mode": "slow", "every_secs": secs }),
+            crate::system::Sampling::Paused => json!({ "mode": "paused" }),
+        },
+        "game": shared.game.read().as_ref().map(|g| json!({ "name": g.name, "foreground": g.foreground })),
+        "disks": m.disks.iter().map(|d| json!({
+            "mount": d.mount, "kind": d.kind, "free": fmt_bytes(d.free), "total": fmt_bytes(d.total),
+            "used_percent": (d.used_fraction() * 100.0).round(), "removable": d.removable,
+        })).collect::<Vec<_>>(),
+        "battery": m.battery.map(|b| json!({ "percent": b.percent, "charging": b.charging, "plugged": b.plugged })),
+        "uptime": crate::system::fmt_duration(m.uptime_secs),
+        "health": {
+            "score": report.score,
+            "verdict": report.verdict(),
+            "checks": report.checks.iter().map(|c| json!({
+                "label": c.label, "detail": c.detail,
+                "level": match c.level { health::Level::Ok => "ok", health::Level::Warn => "warning", health::Level::Bad => "critical", health::Level::Unknown => "unknown" },
+            })).collect::<Vec<_>>(),
+        },
+        "usage_today": {
+            "active": crate::system::fmt_duration(active as u64),
+            "top_apps": top.iter().map(|(name, secs)| json!({ "app": name, "time": crate::system::fmt_duration(*secs as u64) })).collect::<Vec<_>>(),
+        },
+    })
+}
+
+fn call_tool(shared: &Arc<Shared>, name: &str, args: &Value) -> Result<String, String> {
+    match name {
+        "widget_set" => {
+            let id = shared.widgets.write().upsert_from_json(args)?;
+            shared.repaint_all();
+            Ok(format!("Widget '{id}' publicado en el escritorio."))
+        }
+        "widget_remove" => {
+            let id = arg_str(args, "id");
+            if id.is_empty() {
+                return Err("falta 'id'".into());
+            }
+            let removed = shared.widgets.write().remove(id);
+            shared.repaint_all();
+            if removed {
+                Ok(format!("Widget '{id}' eliminado."))
+            } else {
+                Err(format!("No existe ningún widget con id '{id}'."))
+            }
+        }
+        "widget_list" => {
+            let state = shared.widgets.read().to_json();
+            serde_json::to_string_pretty(&state).map_err(|e| e.to_string())
+        }
+        "notify" => {
+            let title = arg_str(args, "title");
+            if title.trim().is_empty() {
+                return Err("falta 'title'".into());
+            }
+            let seconds = args.get("seconds").and_then(Value::as_u64).unwrap_or(8);
+            shared.widgets.write().toast(title, arg_str(args, "message"), ToastLevel::parse(arg_str(args, "level")), seconds);
+            shared.repaint_all();
+            Ok("Aviso mostrado.".into())
+        }
+        "system_status" => serde_json::to_string_pretty(&system_status_json(shared)).map_err(|e| e.to_string()),
+        "apps_list" => {
+            let cfg = shared.config.read().apps.clone();
+            let catalog = shared.catalog.read();
+            let category = arg_str(args, "category");
+            let wanted = if category.is_empty() {
+                None
+            } else {
+                Some(apps::resolve_category(category).ok_or_else(|| format!("Categoría desconocida: {category}"))?.id)
+            };
+            let query = normalize(arg_str(args, "query"));
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200).clamp(1, 1000) as usize;
+            let list: Vec<Value> = catalog
+                .apps
+                .iter()
+                .filter(|a| a.visible(&cfg))
+                .filter(|a| wanted.map_or(true, |c| a.category(&cfg) == c))
+                .filter(|a| match_score(a, &query) > 0)
+                .take(limit)
+                .map(|a| json!({ "id": a.id, "name": a.name, "category": a.category(&cfg), "source": a.source }))
+                .collect();
+            let summary = json!({
+                "total_visible": catalog.visible_count(&cfg),
+                "returned": list.len(),
+                "scanning": catalog.scanning,
+                "apps": list,
+            });
+            serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())
+        }
+        "app_set_category" => {
+            let category = apps::resolve_category(arg_str(args, "category"))
+                .ok_or_else(|| format!("Categoría desconocida: {}", arg_str(args, "category")))?;
+            let (id, app_name) = {
+                let catalog = shared.catalog.read();
+                let app = catalog.find(arg_str(args, "app")).ok_or_else(|| format!("No encuentro la app '{}'", arg_str(args, "app")))?;
+                (app.id.clone(), app.name.clone())
+            };
+            shared.update_config(|cfg| {
+                cfg.apps.overrides.insert(id, category.id.to_string());
+            });
+            Ok(format!("'{app_name}' ahora está en {}.", category.name))
+        }
+        "app_launch" => {
+            if !shared.config.read().mcp.allow_launch {
+                return Err("El usuario no ha permitido abrir aplicaciones por MCP. Se activa en LightDesktop > Ajustes > MCP.".into());
+            }
+            let id = {
+                let catalog = shared.catalog.read();
+                catalog.find(arg_str(args, "app")).map(|a| a.id.clone()).ok_or_else(|| format!("No encuentro la app '{}'", arg_str(args, "app")))?
+            };
+            let app_name = shared.launch_app(&id).unwrap_or_default();
+            Ok(format!("Abriendo {app_name}."))
+        }
+        "wallpaper_set" => {
+            let style = arg_str(args, "style");
+            let accent = arg_str(args, "accent");
+            if style.is_empty() && accent.is_empty() {
+                return Err("indica 'style' y/o 'accent'".into());
+            }
+            let style = if style.is_empty() {
+                None
+            } else {
+                Some(WallpaperStyle::from_id(style).ok_or_else(|| format!("Estilo desconocido: {style}"))?)
+            };
+            let accent = if accent.is_empty() {
+                None
+            } else {
+                Some(Accent::from_id(accent).ok_or_else(|| format!("Acento desconocido: {accent}"))?)
+            };
+            shared.update_config(|cfg| {
+                if let Some(s) = style {
+                    cfg.desktop.wallpaper = s;
+                }
+                if let Some(a) = accent {
+                    cfg.accent = a;
+                }
+            });
+            Ok("Fondo actualizado.".into())
+        }
+        other => Err(format!("Herramienta desconocida: {other}")),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Servidor HTTP
+// ---------------------------------------------------------------------------
+
+/// Solo aceptamos navegadores si la página es local: evita que una web cualquiera
+/// hable con el servidor mediante DNS rebinding.
+fn origin_allowed(origin: Option<&str>) -> bool {
+    let Some(origin) = origin else { return true };
+    let rest = origin.strip_prefix("http://").or_else(|| origin.strip_prefix("https://")).unwrap_or(origin);
+    let host = rest.split('/').next().unwrap_or("");
+    let host = if let Some(stripped) = host.strip_prefix('[') {
+        stripped.split(']').next().unwrap_or("")
+    } else {
+        host.rsplit_once(':').map_or(host, |(h, _)| h)
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "::1")
+}
+
+fn header<'a>(request: &'a tiny_http::Request, name: &str) -> Option<&'a str> {
+    request.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str())
+}
+
+fn respond(request: tiny_http::Request, status: u16, body: String) {
+    let mut response = tiny_http::Response::from_string(body).with_status_code(status);
+    if let Ok(h) = tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json; charset=utf-8"[..]) {
+        response = response.with_header(h);
+    }
+    let _ = request.respond(response);
+}
+
+fn respond_empty(request: tiny_http::Request, status: u16) {
+    let _ = request.respond(tiny_http::Response::empty(status));
+}
+
+fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
+    if !origin_allowed(header(&request, "Origin")) {
+        return respond(request, 403, json!({ "error": "origen no permitido" }).to_string());
+    }
+    let path = request.url().split('?').next().unwrap_or("").trim_end_matches('/').to_string();
+    let method = request.method().clone();
+
+    if method == tiny_http::Method::Get && (path == "/health" || path.is_empty()) {
+        return respond(request, 200, json!({ "name": "LightDesktop", "version": env!("CARGO_PKG_VERSION"), "mcp": "/mcp" }).to_string());
+    }
+
+    let token = shared.config.read().mcp.token.clone();
+    if !token.is_empty() {
+        let expected = format!("Bearer {token}");
+        if header(&request, "Authorization").map(str::trim) != Some(expected.as_str()) {
+            return respond(request, 401, json!({ "error": "falta el token o no coincide" }).to_string());
+        }
+    }
+
+    let mut body = String::new();
+    if method == tiny_http::Method::Post {
+        let mut limited = request.as_reader().take(MAX_BODY + 1);
+        if limited.read_to_string(&mut body).is_err() {
+            return respond(request, 400, json!({ "error": "cuerpo ilegible (se espera UTF-8)" }).to_string());
+        }
+        if body.len() as u64 > MAX_BODY {
+            return respond(request, 413, json!({ "error": "cuerpo demasiado grande" }).to_string());
+        }
+    }
+
+    match (&method, path.as_str()) {
+        (tiny_http::Method::Post, "/mcp") => match handle_payload(shared, &body) {
+            Some(response) => respond(request, 200, response),
+            None => respond_empty(request, 202),
+        },
+        // No ofrecemos flujo SSE iniciado por el servidor ni sesiones.
+        (tiny_http::Method::Get, "/mcp") | (tiny_http::Method::Delete, "/mcp") => {
+            let mut response = tiny_http::Response::empty(405);
+            if let Ok(h) = tiny_http::Header::from_bytes(&b"Allow"[..], &b"POST"[..]) {
+                response = response.with_header(h);
+            }
+            let _ = request.respond(response);
+        }
+        (tiny_http::Method::Post, "/api/hook") => {
+            if let Ok(event) = serde_json::from_str::<Value>(&body) {
+                let show_prompts = shared.config.read().mcp.show_prompts;
+                shared.widgets.write().apply_hook(&event, show_prompts);
+                shared.repaint_all();
+            }
+            respond_empty(request, 204)
+        }
+        (tiny_http::Method::Post, "/api/widget") => match serde_json::from_str::<Value>(&body) {
+            Ok(args) => {
+                let result = shared.widgets.write().upsert_from_json(&args);
+                shared.repaint_all();
+                match result {
+                    Ok(id) => respond(request, 200, json!({ "ok": true, "id": id }).to_string()),
+                    Err(error) => respond(request, 400, json!({ "ok": false, "error": error }).to_string()),
+                }
+            }
+            Err(_) => respond(request, 400, json!({ "ok": false, "error": "JSON mal formado" }).to_string()),
+        },
+        (tiny_http::Method::Post, "/api/notify") => match serde_json::from_str::<Value>(&body) {
+            Ok(args) => match call_tool(shared, "notify", &args) {
+                Ok(_) => respond(request, 200, json!({ "ok": true }).to_string()),
+                Err(error) => respond(request, 400, json!({ "ok": false, "error": error }).to_string()),
+            },
+            Err(_) => respond(request, 400, json!({ "ok": false, "error": "JSON mal formado" }).to_string()),
+        },
+        // Lo usa una segunda instancia para traer al frente la que ya está abierta.
+        (tiny_http::Method::Post, "/api/open") => {
+            // Cuerpo opcional: {"tab": "library" | "agents" | "device" | "settings" | "director"}, o
+            // "windows" para el selector de ventanas.
+            let tab = serde_json::from_str::<Value>(&body).ok().and_then(|v| v.get("tab").and_then(Value::as_str).map(str::to_string));
+            if tab.as_deref() == Some("windows") {
+                shared.switcher_show(crate::platform::cursor_monitor());
+            } else {
+                shared.open_launcher(tab.as_deref().and_then(crate::state::Tab::parse));
+            }
+            respond_empty(request, 204)
+        }
+        (tiny_http::Method::Post, "/api/close") => {
+            shared.close_launcher();
+            respond_empty(request, 204)
+        }
+        // Actualización: {"action": "check" | "install" | "restart"}.
+        (tiny_http::Method::Post, "/api/update") => {
+            use crate::update::{Command, Phase};
+            let action = serde_json::from_str::<Value>(&body).ok().and_then(|v| v.get("action").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| "check".into());
+            let result = match action.as_str() {
+                "check" | "install" => {
+                    let command = if action == "install" { Command::Install } else { Command::Check };
+                    if shared.request_update(command) { Ok(()) } else { Err("las actualizaciones no están en marcha".to_string()) }
+                }
+                // Solo si hay una versión instalada esperando.
+                "restart" if shared.update.read().phase == Phase::Ready => crate::update::restart(shared),
+                "restart" => Err("no hay ninguna versión instalada pendiente de reiniciar".to_string()),
+                _ => Err("acción desconocida".to_string()),
+            };
+            match result {
+                Ok(()) => respond(request, 200, json!({ "ok": true }).to_string()),
+                Err(error) => respond(request, 400, json!({ "ok": false, "error": error }).to_string()),
+            }
+        }
+        (tiny_http::Method::Get, "/api/state") => {
+            let mut state = shared.widgets.read().to_json();
+            state["system"] = system_status_json(shared);
+            state["shell"] = crate::shell::status_json();
+            state["shell"]["switcher"] = json!({ "open": shared.switcher.lock().as_ref().map(|s| json!({ "windows": s.windows.len(), "index": s.index, "title": s.windows[s.index].title })), "previews": crate::platform::preview_count(), "closed": shared.switcher_closed.lock().map(|(why, ms)| json!({ "why": why, "after_ms": ms })) });
+            state["shell"]["hotkeys"] = crate::platform::hotkey_report()
+                .iter()
+                .map(|(hotkey, keys, registered)| json!({ "keys": keys, "action": hotkey.what(), "registered": registered }))
+                .collect();
+            {
+                let (win_down, win_taps, win_broken_by, tasklist) = crate::platform::key_stats();
+                let (hook_events, hook_flashes) = crate::platform::hook_stats();
+                state["shell"]["keys"] = json!({ "win_down": win_down, "win_taps": win_taps, "win_broken_by": win_broken_by, "tasklist": tasklist, "hook_events": hook_events, "hook_flashes": hook_flashes, "hook_codes": format!("{:#x}", crate::platform::hook_codes()), "task_manager": crate::platform::is_task_manager() });
+            }
+            {
+                use std::sync::atomic::Ordering::Relaxed;
+                let beat = &shared.ui_beat;
+                state["ui"] = json!({
+                    "frames": beat.frames.load(Relaxed),
+                    "logic": beat.logic.load(Relaxed),
+                    "idle_ms": beat.last_frame.lock().elapsed().as_millis() as u64,
+                    "minimized": beat.minimized.load(Relaxed),
+                    "director_open": shared.ui.lock().launcher_open,
+                    "director_frames": beat.director_frames.load(Relaxed),
+                    "software_drawing": crate::theme::software_drawing(),
+                    "director_ms": beat.director_ms.load(Relaxed),
+                    "turns_given": beat.turns_given.load(Relaxed),
+                });
+            }
+            state["shell"]["work_areas"] = json!(crate::platform::work_areas());
+            state["shell"]["power"] = crate::platform::power_available().iter().map(|action| action.id()).collect();
+            {
+                let quick = *shared.quick.read();
+                state["shell"]["quick"] = json!({
+                    "volume": quick.volume.map(|v| json!({ "percent": (v.level * 100.0).round() as u32, "muted": v.muted })),
+                    "network": quick.network.id(),
+                });
+            }
+            {
+                let items = shared.desktop_items.read();
+                state["shell"]["desktop"] = json!({ "items": items.len(), "names": items.iter().take(60).map(|item| item.name.clone()).collect::<Vec<_>>() });
+            }
+            state["startup"] = shared.startup.read().to_json();
+            {
+                // Sin títulos: solo cuántas ventanas hay y qué programas piden atención.
+                let shell = shared.shell.read();
+                state["shell"]["windows"] = json!({
+                    "count": shell.windows.len(),
+                    "attention": shell.windows.iter().filter(|w| w.attention).map(|w| w.exe.rsplit(['\\', '/']).next().unwrap_or_default().to_string()).collect::<Vec<_>>(),
+                });
+            }
+            state["update"] = shared.update.read().to_json();
+            state["tray"] = json!({
+                "active": crate::platform::tray_active(),
+                "icons": crate::platform::tray_icons().iter().map(|i| json!({ "tip": i.tip, "has_image": i.image != 0 })).collect::<Vec<_>>(),
+            });
+            respond(request, 200, state.to_string())
+        }
+        _ => respond(request, 404, json!({ "error": "ruta desconocida" }).to_string()),
+    }
+}
+
+/// Arranca el servidor en 127.0.0.1. Si el puerto está ocupado prueba los 9 siguientes.
+pub fn spawn_server(shared: Arc<Shared>) {
+    let (enabled, base) = {
+        let cfg = shared.config.read();
+        (cfg.mcp.enabled, cfg.mcp.port)
+    };
+    if !enabled {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("ld-mcp".into()).spawn(move || {
+        let mut server = None;
+        for port in base..base.saturating_add(10) {
+            if let Ok(s) = tiny_http::Server::http(("127.0.0.1", port)) {
+                server = Some((s, port));
+                break;
+            }
+        }
+        let Some((server, port)) = server else {
+            eprintln!("MCP: no hay ningún puerto libre entre {base} y {}", base.saturating_add(9));
+            shared.widgets.write().toast(
+                "MCP sin puerto libre",
+                &format!("No se pudo abrir ningún puerto entre {base} y {}.", base.saturating_add(9)),
+                ToastLevel::Warning,
+                12,
+            );
+            return;
+        };
+        shared.mcp_port.store(port, Ordering::Relaxed);
+        let _ = write_atomic(&runtime_file(), json!({ "port": port, "pid": std::process::id() }).to_string().as_bytes());
+
+        loop {
+            match server.recv_timeout(std::time::Duration::from_millis(500)) {
+                Ok(Some(request)) => serve(&shared, request),
+                Ok(None) => {
+                    if shared.quitting() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = std::fs::remove_file(runtime_file());
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+
+    fn shared() -> Arc<Shared> {
+        let dir = std::env::temp_dir().join(format!("ld-mcp-test-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::env::set_var("LIGHTDESKTOP_DATA_DIR", &dir);
+        let shared = Shared::new(Config::default(), false);
+        shared.catalog.write().replace(apps::build_catalog(apps::demo_apps()));
+        Arc::new(shared)
+    }
+
+    fn call(shared: &Arc<Shared>, name: &str, args: Value) -> Value {
+        let msg = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": name, "arguments": args } });
+        handle_message(shared, &msg).unwrap()["result"].clone()
+    }
+
+    #[test]
+    fn initialize_negotiates_version() {
+        let s = shared();
+        let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-03-26" } });
+        let r = handle_message(&s, &msg).unwrap();
+        assert_eq!(r["id"], 1);
+        assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(r["result"]["serverInfo"]["name"], "lightdesktop");
+
+        let msg = json!({ "jsonrpc": "2.0", "id": 2, "method": "initialize", "params": { "protocolVersion": "1999-01-01" } });
+        assert_eq!(handle_message(&s, &msg).unwrap()["result"]["protocolVersion"], PROTOCOL_VERSIONS[0]);
+    }
+
+    #[test]
+    fn notifications_get_no_response_and_unknown_methods_error() {
+        let s = shared();
+        assert!(handle_message(&s, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
+        assert!(handle_payload(&s, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).is_none());
+        let r = handle_message(&s, &json!({ "jsonrpc": "2.0", "id": 3, "method": "resources/list" })).unwrap();
+        assert_eq!(r["error"]["code"], -32601);
+        let r: Value = serde_json::from_str(&handle_payload(&s, "{no es json").unwrap()).unwrap();
+        assert_eq!(r["error"]["code"], -32700);
+        let r = handle_message(&s, &json!({ "id": 3, "method": "ping" })).unwrap();
+        assert_eq!(r["error"]["code"], -32600);
+    }
+
+    #[test]
+    fn tools_list_has_valid_schemas() {
+        let s = shared();
+        let r = handle_message(&s, &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).unwrap();
+        let tools = r["result"]["tools"].as_array().unwrap();
+        assert!(tools.len() >= 8);
+        for tool in tools {
+            assert!(tool["name"].is_string());
+            assert!(tool["description"].as_str().unwrap().len() > 10);
+            assert_eq!(tool["inputSchema"]["type"], "object");
+        }
+    }
+
+    #[test]
+    fn widget_tools_roundtrip() {
+        let s = shared();
+        let r = call(&s, "widget_set", json!({ "id": "deploy", "title": "Despliegue", "progress": 0.5 }));
+        assert_eq!(r["isError"], false);
+        assert_eq!(s.widgets.read().widgets.len(), 1);
+
+        let listed = call(&s, "widget_list", json!({}));
+        assert!(listed["content"][0]["text"].as_str().unwrap().contains("Despliegue"));
+
+        assert_eq!(call(&s, "widget_set", json!({ "title": "sin id" }))["isError"], true);
+        assert_eq!(call(&s, "widget_remove", json!({ "id": "deploy" }))["isError"], false);
+        assert_eq!(call(&s, "widget_remove", json!({ "id": "deploy" }))["isError"], true);
+    }
+
+    #[test]
+    fn unknown_tool_is_a_protocol_error() {
+        let s = shared();
+        let msg = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "rm_rf", "arguments": {} } });
+        assert_eq!(handle_message(&s, &msg).unwrap()["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn apps_can_be_listed_and_recategorized() {
+        let s = shared();
+        let r = call(&s, "apps_list", json!({ "category": "Juegos" }));
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("Steam"), "{text}");
+        assert!(!text.contains("Excel"));
+
+        let r = call(&s, "app_set_category", json!({ "app": "Gestor Interno ACME", "category": "work" }));
+        assert_eq!(r["isError"], false, "{r}");
+        let cfg = s.config.read().apps.clone();
+        let catalog = s.catalog.read();
+        assert_eq!(catalog.find("gestor interno acme").unwrap().category(&cfg), "work");
+
+        drop(catalog);
+        assert_eq!(call(&s, "app_set_category", json!({ "app": "Steam", "category": "inventada" }))["isError"], true);
+        assert_eq!(call(&s, "app_set_category", json!({ "app": "no-existe-xyz", "category": "work" }))["isError"], true);
+    }
+
+    #[test]
+    fn launch_is_refused_unless_enabled() {
+        let s = shared();
+        let r = call(&s, "app_launch", json!({ "app": "Steam" }));
+        assert_eq!(r["isError"], true);
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("Ajustes"));
+    }
+
+    #[test]
+    fn wallpaper_and_notify() {
+        let s = shared();
+        assert_eq!(call(&s, "wallpaper_set", json!({ "style": "waves", "accent": "amber" }))["isError"], false);
+        assert_eq!(s.config.read().desktop.wallpaper, WallpaperStyle::Waves);
+        assert_eq!(s.config.read().accent, Accent::Amber);
+        assert_eq!(call(&s, "wallpaper_set", json!({ "style": "plasma" }))["isError"], true);
+        assert_eq!(call(&s, "wallpaper_set", json!({}))["isError"], true);
+
+        assert_eq!(call(&s, "notify", json!({ "title": "Hecho", "level": "success" }))["isError"], false);
+        assert_eq!(s.widgets.read().toasts.len(), 1);
+        assert_eq!(call(&s, "notify", json!({ "message": "sin título" }))["isError"], true);
+    }
+
+    #[test]
+    fn batches_mix_requests_and_notifications() {
+        let s = shared();
+        let body = r#"[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"}]"#;
+        let r: Value = serde_json::from_str(&handle_payload(&s, body).unwrap()).unwrap();
+        assert_eq!(r.as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn origin_check_blocks_foreign_sites() {
+        assert!(origin_allowed(None));
+        assert!(origin_allowed(Some("http://localhost:3000")));
+        assert!(origin_allowed(Some("http://127.0.0.1")));
+        assert!(origin_allowed(Some("http://[::1]:8080")));
+        assert!(!origin_allowed(Some("https://evil.example")));
+        assert!(!origin_allowed(Some("http://localhost.evil.example")));
+        assert!(!origin_allowed(Some("null")));
+    }
+}

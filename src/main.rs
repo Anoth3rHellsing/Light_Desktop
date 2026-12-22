@@ -1,0 +1,345 @@
+//! LightDesktop: barra, fondo dinámico, lanzador y widgets MCP para Windows.
+
+// En release no abrimos consola: somos una aplicación de escritorio.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod app;
+mod apps;
+mod config;
+mod mcp;
+mod optimize;
+mod platform;
+mod search;
+mod selftest;
+mod shell;
+mod startup;
+mod state;
+mod system;
+mod theme;
+mod toolkit;
+mod ui;
+mod update;
+mod widgets;
+mod workers;
+
+use eframe::egui;
+use std::sync::Arc;
+
+const HELP: &str = "\
+LightDesktop — barra, fondo dinámico, lanzador y widgets MCP para Windows
+
+Uso: LightDesktop.exe [opción]
+
+  (sin opciones)   Inicia LightDesktop
+  --demo           Inicia con datos de ejemplo (agentes y widgets ficticios)
+  --open <pestaña> Abre el Director en director, biblioteca, agentes, dispositivo o ajustes
+  --no-shell       No oculta la barra de Windows ni reserva espacio en pantalla
+  --shell          Arranca como shell de Windows, en lugar de Explorer (experimental).
+                   Solo tiene efecto si Explorer no está en marcha en la sesión
+  --shell-install  Apunta LightDesktop como shell de este usuario (próximo inicio de sesión)
+  --shell-uninstall  Deja de ser el shell de este usuario: vuelve Explorer
+  --restore        Devuelve la barra de tareas de Windows a su estado original
+  --install        Copia el programa a tu perfil, crea el acceso directo y lo inicia con Windows
+  --uninstall      Quita el inicio automático y el acceso directo
+  --startup-list   Lista los programas de inicio de Windows y cuáles lanzaría (JSON)
+  --scan           Lista las aplicaciones detectadas y su categoría (JSON)
+  --selftest       Comprueba la integración con este equipo e imprime un informe (JSON)
+  --update-check   Mira si hay una versión más nueva publicada (JSON), sin instalarla
+  --update-install Descarga e instala la última versión si es más nueva (JSON)
+  --update-token   Guarda el token de GitHub que llegue por stdin (vacío: lo borra)
+  --search <texto> Lo que encuentra el buscador además de las aplicaciones (JSON)
+  --toolkit        Abre Another's Toolbox, el mantenimiento de Windows (pide administrador)
+  --toolkit-status Dice si está instalado y si es la versión que lleva este programa (JSON)
+  --optimize-read  Dice qué hay por optimizar en este equipo, sin cambiar nada (JSON)
+  --optimize-apply Aplica un plan en JSON (pide administrador); para pruebas
+  --toolkit-remove Quita su copia de Program Files (administrador); no toca su historial
+  --version        Muestra la versión
+
+  mcp              Puente MCP por stdio hacia la instancia abierta
+  hook             Reenvía un evento de hook de Claude Code (JSON por stdin)
+";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+
+    // Subcomandos que hablan por stdin/stdout: nada de consola ni de ventanas.
+    match args.first().map(String::as_str) {
+        Some("mcp") => std::process::exit(mcp::client::run_stdio_bridge()),
+        Some("hook") => std::process::exit(mcp::client::run_hook()),
+        // El guardián del modo shell: solo espera. Va antes de cargar nada más.
+        Some("--shell-guard") => {
+            let code = args.get(1).and_then(|pid| pid.parse().ok()).map_or(2, shell::run_guard);
+            std::process::exit(code);
+        }
+        _ => {}
+    }
+
+    // Antes de nada: tras una actualización el fichero en marcha cambia de nombre.
+    let _ = update::exe_path();
+
+    if has("--update-check") || has("--update-install") || has("--update-token") {
+        platform::attach_console();
+        platform::init();
+        std::process::exit(update_command(has("--update-token"), has("--update-install")));
+    }
+
+    if has("--toolkit") {
+        // Suele llegar elevado y sin terminal: si algo falla, se dice en un cuadro.
+        platform::init();
+        if let Err(err) = toolkit::open() {
+            platform::show_error(&format!("No se pudo abrir {}: {err}.", toolkit::NAME));
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if let Some(at) = args.iter().position(|a| a == "--optimize") {
+        // Llega elevado y sin ventana desde la pestaña «Optimizar».
+        platform::init();
+        if let Err(err) = optimize::run_elevated(args.get(at + 1).map_or("", |s| s)) {
+            platform::show_error(&format!("No se pudo optimizar: {err}."));
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if has("--optimize-read") || has("--optimize-apply") {
+        platform::attach_console();
+        let at = args.iter().position(|a| a == "--optimize-apply");
+        let report = at.map_or_else(optimize::report, |at| optimize::apply_report(args.get(at + 1).map_or("", |s| s)));
+        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+        std::process::exit((report["ok"] != true) as i32);
+    }
+
+    if let Some(at) = args.iter().position(|a| a == "--search") {
+        platform::attach_console();
+        println!("{}", serde_json::to_string_pretty(&search::report(&args[at + 1..].join(" "))).unwrap_or_default());
+        return;
+    }
+
+    if has("--toolkit-status") || has("--toolkit-install") || has("--toolkit-remove") {
+        platform::attach_console();
+        let result = if has("--toolkit-install") {
+            toolkit::install().map(|_| ())
+        } else if has("--toolkit-remove") {
+            toolkit::remove()
+        } else {
+            Ok(())
+        };
+        println!("{}", serde_json::to_string_pretty(&toolkit::status_json()).unwrap_or_default());
+        if let Err(err) = &result {
+            eprintln!("{err}");
+        }
+        std::process::exit(result.is_err() as i32);
+    }
+
+    if has("--help") || has("-h") || has("--version") || has("--scan") || has("--selftest") || has("--bench") || has("--restore") || has("--install") || has("--uninstall") || has("--shell-install") || has("--shell-uninstall") || has("--startup-list") {
+        platform::attach_console();
+        platform::init();
+        let code = if has("--help") || has("-h") {
+            println!("{HELP}");
+            0
+        } else if has("--version") {
+            println!("LightDesktop {}", env!("CARGO_PKG_VERSION"));
+            0
+        } else if has("--scan") {
+            selftest::scan()
+        } else if has("--startup-list") {
+            println!("{}", serde_json::to_string_pretty(&startup::list_json()).unwrap_or_default());
+            0
+        } else if has("--selftest") {
+            selftest::run()
+        } else if has("--bench") {
+            selftest::bench()
+        } else if has("--restore") {
+            platform::restore_native_taskbar();
+            println!("Barra de tareas de Windows restaurada.");
+            0
+        } else if has("--shell-install") {
+            match platform::shell_install() {
+                Ok(command) => {
+                    println!("LightDesktop será el shell de este usuario desde el próximo inicio de sesión.");
+                    println!("Orden apuntada: {command}");
+                    println!("Para deshacerlo: LightDesktop.exe --shell-uninstall");
+                    println!("Si algo va mal dentro de la sesión: Ctrl+Alt+Mayús+E, o Ctrl+Mayús+Esc > Ejecutar nueva tarea > explorer.exe");
+                    0
+                }
+                Err(err) => {
+                    eprintln!("No se pudo apuntar como shell: {err}");
+                    1
+                }
+            }
+        } else if has("--shell-uninstall") {
+            match platform::shell_uninstall() {
+                Ok(true) => {
+                    println!("LightDesktop ya no es el shell de este usuario. El próximo inicio de sesión será con el shell anterior (Explorer, salvo que hubiera otro).");
+                    0
+                }
+                Ok(false) => {
+                    println!("LightDesktop no estaba apuntado como shell de este usuario; no se ha cambiado nada.");
+                    0
+                }
+                Err(err) => {
+                    eprintln!("No se pudo deshacer: {err}");
+                    1
+                }
+            }
+        } else if has("--install") {
+            match platform::install_self().and_then(|path| platform::set_autostart(true).map(|_| path)) {
+                Ok(path) => {
+                    let mut cfg = config::Config::load();
+                    cfg.autostart = true;
+                    cfg.save();
+                    println!("Instalado en {path}. Se iniciará con Windows.");
+                    0
+                }
+                Err(err) => {
+                    eprintln!("No se pudo instalar: {err}");
+                    1
+                }
+            }
+        } else {
+            match platform::uninstall_self() {
+                Ok(()) => {
+                    println!("Inicio automático y acceso directo eliminados.");
+                    0
+                }
+                Err(err) => {
+                    eprintln!("No se pudo desinstalar: {err}");
+                    1
+                }
+            }
+        };
+        std::process::exit(code);
+    }
+
+    platform::init();
+    // Recién actualizado: la versión anterior aún se está cerrando.
+    if let Some(pid) = args.iter().position(|a| a == update::AFTER_UPDATE).and_then(|i| args.get(i + 1)).and_then(|pid| pid.parse::<u32>().ok()) {
+        platform::wait_for_exit(pid, std::time::Duration::from_secs(20));
+    }
+    if !platform::acquire_single_instance() {
+        if has("--shell") {
+            // Windows y el guardián pueden relanzar el shell a la vez: el que llega segundo se
+            // retira sin hacer ruido y sin el código 0, que haría arrancar el shell de la máquina.
+            std::process::exit(shell::EXIT_CODE);
+        }
+        // Ya hay una instancia: le pedimos que abra el Director y salimos.
+        mcp::client::ask_running_instance_to_open();
+        return;
+    }
+
+    let demo = has("--demo");
+    let touch_shell = !has("--no-shell");
+
+    // Ser el shell hay que pedirlo (`--shell`, que es lo que se apunta en el registro) y solo
+    // vale si la sesión no tiene ya uno: con Explorer en marcha se sigue como siempre, encima.
+    let shell_mode = has("--shell") && touch_shell && !platform::shell_window_exists();
+    platform::set_shell_mode(shell_mode);
+    if shell_mode && !shell::begin() {
+        // Los arranques anteriores no aguantaron: Explorer ya tiene el mando.
+        std::process::exit(shell::EXIT_CODE);
+    }
+    if shell_mode {
+        platform::hide_minimized_windows();
+    }
+
+    // Si algo revienta, la barra de Windows no puede quedarse escondida.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if touch_shell {
+            platform::release_bar();
+            platform::restore_native_taskbar();
+        }
+        default_hook(info);
+    }));
+
+    // Un escritorio pasa el día encendido: preferimos la gráfica integrada.
+    if std::env::var_os("WGPU_POWER_PREF").is_none() {
+        std::env::set_var("WGPU_POWER_PREF", "low");
+    }
+
+    let cfg = config::Config::load();
+    let bar_height = cfg.bar.height;
+    let bar_bottom = cfg.bar.position == config::BarPosition::Bottom;
+    let shared = Arc::new(state::Shared::new(cfg, demo));
+    if demo {
+        workers::seed_demo(&shared);
+    }
+    workers::spawn_all(&shared);
+    // `--open <pestaña>`: arranca con el Director abierto (capturas y accesos directos).
+    if let Some(name) = args.iter().position(|a| a == "--open").and_then(|i| args.get(i + 1)) {
+        let tab = state::Tab::parse(&name.to_lowercase()).unwrap_or(state::Tab::Director);
+        shared.open_launcher(Some(tab));
+    }
+
+    let screen = platform::primary_screen();
+    let y = if bar_bottom { screen.height - bar_height } else { 0.0 };
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(platform::BAR_TITLE)
+            .with_decorations(false)
+            .with_taskbar(false)
+            .with_resizable(false)
+            .with_active(false)
+            .with_always_on_top()
+            .with_position([0.0, y])
+            .with_inner_size([screen.width, bar_height]),
+        ..Default::default()
+    };
+
+    let app_shared = shared.clone();
+    let result = eframe::run_native(
+        "LightDesktop",
+        options,
+        Box::new(move |cc| Ok(Box::new(app::LightDesktopApp::new(cc, app_shared, touch_shell)))),
+    );
+
+    // Pase lo que pase al salir, Windows recupera su barra.
+    if touch_shell {
+        platform::release_bar();
+        platform::restore_native_taskbar();
+    }
+    shared.request_quit();
+    if let Err(err) = result {
+        // En modo shell no se bloquea aquí con un cuadro de diálogo: el guardián ya está relanzando.
+        if !shell_mode {
+            platform::show_error(&format!("LightDesktop no pudo iniciar la interfaz gráfica:\n{err}"));
+        }
+        std::process::exit(1);
+    }
+    if shell_mode {
+        shell::on_exit();
+        // Nunca 0 (ver `shell::EXIT_CODE`); qué pasa ahora lo decide el guardián.
+        std::process::exit(shell::EXIT_CODE);
+    }
+}
+
+/// `--update-check`, `--update-install` y `--update-token`: lo mismo que hace el hilo de
+/// actualizaciones, pero a mano y contando el resultado por la salida.
+fn update_command(save_token: bool, install: bool) -> i32 {
+    if save_token {
+        let mut token = String::new();
+        let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut token);
+        let token = token.trim();
+        return match platform::set_update_token(Some(token)) {
+            Ok(()) => {
+                println!("{}", if token.is_empty() { "Token borrado." } else { "Token guardado en el Administrador de credenciales." });
+                0
+            }
+            Err(err) => {
+                eprintln!("No se pudo guardar el token: {err}");
+                1
+            }
+        };
+    }
+    let Some(exe) = update::exe_path() else {
+        eprintln!("No se sabe dónde está el programa.");
+        return 1;
+    };
+    let source = update::Source::from_system();
+    let status = update::run(&source, &update::Version::current(), install, &exe, &|url, headers, max| platform::http_get(url, headers, max), &|_| {});
+    println!("{}", serde_json::to_string_pretty(&status.to_json()).unwrap_or_default());
+    i32::from(status.phase == update::Phase::Failed)
+}

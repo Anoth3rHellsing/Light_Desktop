@@ -1,0 +1,485 @@
+//! AJUSTES: una lista de secciones a la izquierda y una sola a la vista.
+
+use super::launcher::LauncherUi;
+use super::{components, wallpaper};
+use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, UiStyle, WallpaperStyle};
+use crate::state::Shared;
+use crate::theme;
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, UiBuilder};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    Look,
+    Bar,
+    Desktop,
+    Performance,
+    Agents,
+    Startup,
+    Shell,
+    Quit,
+}
+
+impl Section {
+    const ALL: [Section; 8] = [Section::Look, Section::Bar, Section::Desktop, Section::Performance, Section::Agents, Section::Startup, Section::Shell, Section::Quit];
+
+    fn label(self) -> &'static str {
+        match self {
+            Section::Look => "Apariencia",
+            Section::Bar => "Barra",
+            Section::Desktop => "Escritorio",
+            Section::Performance => "Rendimiento",
+            Section::Agents => "Agentes y MCP",
+            Section::Startup => "Inicio y actualizaciones",
+            Section::Shell => "Modo shell",
+            Section::Quit => "Salir",
+        }
+    }
+}
+
+/// Una miniatura con marco y nombre debajo. Devuelve dónde dibujar y si se ha pulsado.
+fn card(ui: &mut egui::Ui, id: &str, label: &str, size: egui::Vec2, selected: bool, accent: Color32) -> (Rect, bool) {
+    let (rect, resp) = ui.allocate_exact_size(vec2(size.x, size.y + 26.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, format!("{id}: {label}")));
+    let picture = Rect::from_min_size(rect.min, size);
+    let edge = if selected { Stroke::new(2.0, accent) } else { Stroke::new(1.0, if resp.hovered() { theme::text_dim() } else { theme::line_hi() }) };
+    ui.painter().rect_stroke(picture.expand(2.0), 4.0, edge, StrokeKind::Outside);
+    let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
+    ui.painter().text(pos2(picture.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, label, theme::body(13.0), color);
+    (picture, resp.clicked())
+}
+
+/// El Director en pequeño, con los colores y las esquinas de ese estilo.
+fn style_card(ui: &mut egui::Ui, style: UiStyle, selected: bool, accent: Color32) -> bool {
+    let (rect, clicked) = card(ui, "Estilo", style.label(), vec2(168.0, 96.0), selected, accent);
+    let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let colors = theme::palette_of(style);
+    let (radius, opacity) = match style {
+        UiStyle::Lumen => (4.0, 0.9),
+        UiStyle::Glass => (6.0, 0.55),
+        UiStyle::Graphite => (0.0, 1.0),
+    };
+    p.rect_filled(rect, 0.0, colors.bg0);
+    if style != UiStyle::Graphite {
+        let glow = if style == UiStyle::Glass { 0.55 } else { 0.22 };
+        super::solid::halo(&p, rect.left_top() + vec2(120.0, 26.0), 90.0, 0.8, accent, glow);
+    }
+    let panel = |r: Rect| {
+        p.rect(r, radius, theme::alpha(colors.panel, opacity), Stroke::new(1.0, theme::white(colors.line)), StrokeKind::Inside);
+        if style == UiStyle::Glass {
+            p.rect_filled(Rect::from_min_max(r.min + vec2(1.0, 1.0), pos2(r.right() - 1.0, r.top() + r.height() * 0.4)), radius, theme::white(0.13));
+        }
+    };
+    panel(Rect::from_min_size(rect.min + vec2(10.0, 22.0), vec2(44.0, 62.0)));
+    for i in 0..4 {
+        let at = rect.min + vec2(62.0 + (i % 2) as f32 * 50.0, 22.0 + (i / 2) as f32 * 33.0);
+        panel(Rect::from_min_size(at, vec2(44.0, 28.0)));
+        p.rect_filled(Rect::from_min_size(at + vec2(8.0, 12.0), vec2(26.0, 3.0)), 1.0, colors.text_dim);
+    }
+    p.rect_filled(Rect::from_min_size(rect.min + vec2(10.0, 9.0), vec2(34.0, 4.0)), 1.0, colors.text);
+    p.rect_filled(Rect::from_min_size(rect.min + vec2(62.0, 9.0), vec2(22.0, 4.0)), 1.0, accent);
+    clicked
+}
+
+/// El fondo de verdad, en pequeño y quieto.
+fn wallpaper_card(ui: &mut egui::Ui, style: WallpaperStyle, selected: bool, accent: Color32) -> bool {
+    let (rect, clicked) = card(ui, "Fondo", style.label(), vec2(124.0, 70.0), selected, accent);
+    let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    // A tamaño real los dibujos finos no se reconocerían: se enseña un trozo.
+    let zoom = if matches!(style, WallpaperStyle::Constellation | WallpaperStyle::Grid) { 2.2 } else { 1.0 };
+    wallpaper::paint(&p, Rect::from_center_size(rect.center(), rect.size() * zoom), &wallpaper::Scene { style, accent, time: 8.0, energy: 0.4, dim: 0.0, image: None });
+    clicked
+}
+
+/// Actualizaciones, dentro de «Inicio y actualizaciones».
+fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, edit: &mut Config) {
+    use crate::config::UpdateMode;
+    use crate::update::{Command, Phase};
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new("Actualizaciones").font(theme::bold(12.5)).color(theme::text()));
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(&mut edit.update.mode, UpdateMode::Auto, "Automáticas");
+        ui.selectable_value(&mut edit.update.mode, UpdateMode::Notify, "Solo avisar");
+        ui.selectable_value(&mut edit.update.mode, UpdateMode::Off, "No buscar");
+    });
+    let status = shared.update.read().clone();
+    let busy = matches!(status.phase, Phase::Checking | Phase::Downloading);
+    ui.horizontal_wrapped(|ui| {
+        if ui.add_enabled(!busy, egui::Button::new("Buscar ahora")).clicked() {
+            shared.request_update(Command::Check);
+        }
+        match status.phase {
+            Phase::Available => {
+                if ui.button(format!("Instalar la {}", status.latest.as_deref().unwrap_or("nueva"))).clicked() {
+                    shared.request_update(Command::Install);
+                }
+            }
+            Phase::Ready => {
+                if ui.button("Reiniciar para usarla").clicked() {
+                    if let Err(err) = crate::update::restart(shared) {
+                        state.system_message = Some((err, true));
+                    }
+                }
+            }
+            _ => {}
+        }
+        if !status.needs_token && ui.small_button(if state.token_open { "Ocultar token" } else { "Token…" }).clicked() {
+            state.token_open = !state.token_open;
+        }
+    });
+    let color = match status.phase {
+        Phase::Failed => theme::BAD,
+        Phase::Ready | Phase::Available => theme::OK,
+        _ => theme::text_faint(),
+    };
+    ui.label(egui::RichText::new(format!("Versión {} · {}", env!("CARGO_PKG_VERSION"), status.summary())).font(theme::body(11.5)).color(color));
+    if status.needs_token || state.token_open {
+        ui.horizontal(|ui| {
+            let saved = ui.button("Guardar").clicked();
+            ui.add(egui::TextEdit::singleline(&mut state.token_input).password(true).hint_text("token de GitHub, solo lectura").desired_width(f32::INFINITY));
+            if saved {
+                match crate::platform::set_update_token(Some(&state.token_input)) {
+                    Ok(()) => {
+                        state.system_message = Some((if state.token_input.trim().is_empty() { "Token borrado".into() } else { "Token guardado".into() }, false));
+                        state.token_input.clear();
+                        state.token_open = false;
+                        shared.request_update(Command::Check);
+                    }
+                    Err(err) => state.system_message = Some((format!("No se pudo guardar el token: {err}"), true)),
+                }
+            }
+        });
+        note(ui, "Con el repositorio privado hace falta un token de GitHub con permiso de lectura. Se guarda cifrado en el Administrador de credenciales de Windows, no en la configuración.");
+    }
+}
+
+pub fn note(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).font(theme::body(12.5)).color(theme::text_faint()));
+}
+
+pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg: &Config, content: Rect, accent: Color32) {
+    let mut edit = cfg.clone();
+    let monitor_count = shared.monitor_count();
+    edit.desktop.content_monitor = edit.desktop.content_monitor.min(monitor_count - 1);
+
+    // Modo shell: no se ofrece activarlo desde aquí (todavía es experimental, va por
+    // `--shell-install`), pero sí se ve el estado y se puede deshacer.
+    if state.shell_status.as_ref().map_or(true, |(at, _)| at.elapsed() > Duration::from_secs(3)) {
+        state.shell_status = Some((Instant::now(), crate::shell::status()));
+    }
+    let shell = state.shell_status.as_ref().map(|(_, s)| s.clone()).unwrap_or_default();
+    let shellish = shell.active || shell.installed;
+
+    // --- Secciones ---
+    let rail = Rect::from_min_size(content.min, vec2(236.0, content.height()));
+    components::panel(ui.painter(), rail, 0.55);
+    let mut y = rail.top() + 12.0;
+    for section in Section::ALL {
+        if section == Section::Shell && !shellish {
+            continue;
+        }
+        let mut row = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail.width() - 16.0, 40.0));
+        if section == Section::Quit {
+            row = Rect::from_min_size(pos2(rail.left() + 8.0, rail.bottom() - 52.0), row.size());
+        }
+        let resp = ui.interact(row, ui.scope_id().with(("ajustes", section.label())), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, state.settings == section, section.label()));
+        let selected = state.settings == section;
+        let p = ui.painter();
+        if selected {
+            p.rect(row, theme::radius(8.0), theme::alpha(accent, 0.16), Stroke::new(1.0, theme::alpha(accent, 0.5)), StrokeKind::Inside);
+        } else if resp.hovered() {
+            p.rect_filled(row, theme::radius(8.0), theme::white(0.06));
+        }
+        let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
+        p.text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, section.label(), if selected { theme::bold(14.0) } else { theme::body(14.0) }, color);
+        if resp.clicked() {
+            state.settings = section;
+            state.system_message = None;
+        }
+        y += 44.0;
+    }
+    if state.settings == Section::Shell && !shellish {
+        state.settings = Section::Startup;
+    }
+
+    let rect = Rect::from_min_max(pos2(rail.right() + 20.0, content.top()), content.max);
+    let rect = rect.with_max_x(rect.right().min(rect.left() + 960.0));
+    components::panel(ui.painter(), rect, 0.60);
+    ui.painter().text(rect.min + vec2(28.0, 34.0), Align2::LEFT_CENTER, state.settings.label(), theme::display(26.0), theme::text());
+    let inner = Rect::from_min_max(rect.min + vec2(28.0, 66.0), rect.max - vec2(16.0, 16.0));
+    ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
+        egui::ScrollArea::vertical().id_salt(("ajustes", state.settings.label())).auto_shrink(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(12.0, 11.0);
+            ui.set_max_width(720.0);
+            section(ui, shared, state, cfg, &mut edit, monitor_count, &shell, accent);
+            if let Some((message, is_error)) = &state.system_message {
+                ui.label(egui::RichText::new(message).font(theme::body(12.0)).color(if *is_error { theme::BAD } else { theme::OK }));
+            }
+        });
+    });
+
+    if !cfg.with_settings(&edit).same_as(cfg) {
+        let update_mode = edit.update.mode;
+        shared.update_config(|c| *c = c.with_settings(&edit));
+        // Al encenderlas no se espera a la siguiente ronda.
+        if update_mode != cfg.update.mode && update_mode != crate::config::UpdateMode::Off {
+            shared.request_update(crate::update::Command::Check);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg: &Config, edit: &mut Config, monitor_count: usize, shell: &crate::shell::Status, accent: Color32) {
+    let _ = cfg;
+    match state.settings {
+        Section::Look => {
+            ui.label("Estilo");
+            ui.horizontal_wrapped(|ui| {
+                for style in UiStyle::ALL {
+                    if style_card(ui, style, edit.style == style, theme::accent(edit.accent)) {
+                        edit.style = style;
+                    }
+                }
+            });
+            note(
+                ui,
+                match edit.style {
+                    UiStyle::Lumen => "El original: oscuro, plano y sobrio.",
+                    UiStyle::Glass => "Paneles de vidrio con brillo que dejan ver el fondo, al estilo Aero.",
+                    UiStyle::Graphite => "Gris neutro, opaco y de esquinas rectas.",
+                },
+            );
+            ui.add_space(2.0);
+            ui.label("Color de acento");
+            ui.horizontal(|ui| {
+                for option in Accent::ALL {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+                    let color = theme::accent(option);
+                    ui.painter().circle_filled(rect.center(), 11.0, color);
+                    if edit.accent == option {
+                        ui.painter().circle_stroke(rect.center(), 15.0, Stroke::new(1.5, color));
+                    } else if resp.hovered() {
+                        ui.painter().circle_stroke(rect.center(), 15.0, Stroke::new(1.0, theme::line_hi()));
+                    }
+                    if resp.clicked() {
+                        edit.accent = option;
+                    }
+                }
+                ui.label(egui::RichText::new(edit.accent.label()).color(theme::text_dim()));
+            });
+            ui.add_space(6.0);
+            ui.label("Fondo dinámico");
+            ui.horizontal_wrapped(|ui| {
+                for style in WallpaperStyle::ALL {
+                    if wallpaper_card(ui, style, edit.desktop.wallpaper == style, accent) {
+                        edit.desktop.wallpaper = style;
+                    }
+                }
+            });
+            if edit.desktop.wallpaper == WallpaperStyle::Image {
+                ui.add(egui::TextEdit::singleline(&mut edit.desktop.image_path).hint_text("Ruta de la imagen (PNG o JPG)").desired_width(f32::INFINITY));
+            }
+            ui.add_space(6.0);
+            ui.checkbox(&mut edit.motion, "Movimiento y giros en 3D");
+            note(ui, "Sin marcar, los sólidos del Director se quedan quietos. También se paran solos si Windows tiene las animaciones apagadas o si el equipo no llega a dibujarlos con soltura.");
+        }
+        Section::Performance => {
+            ui.checkbox(&mut edit.performance.gpu, "Medir también la GPU");
+            ui.add_space(2.0);
+            ui.label("Con un juego abierto");
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut edit.performance.game_mode, GameMode::Off, "Medir igual");
+                ui.selectable_value(&mut edit.performance.game_mode, GameMode::Slow, "Medir despacio");
+                ui.selectable_value(&mut edit.performance.game_mode, GameMode::Pause, "No medir");
+            });
+            if edit.performance.game_mode == GameMode::Slow {
+                ui.add(egui::Slider::new(&mut edit.performance.game_interval_secs, 2..=120).logarithmic(true).text("s entre medidas"));
+            }
+            let game = shared.game.read().clone();
+            note(
+                ui,
+                &match (&game, edit.performance.game_mode) {
+                    (Some(g), GameMode::Off) => format!("Ahora: {} abierto, midiendo como siempre.", g.name),
+                    (Some(g), GameMode::Slow) => format!("Ahora: {} abierto, una medida cada {} s.", g.name, edit.performance.game_interval_secs),
+                    (Some(g), GameMode::Pause) => format!("Ahora: {} abierto, medición en pausa.", g.name),
+                    (None, GameMode::Off) => "Se mide una vez por segundo, haya juego o no.".to_string(),
+                    (None, _) => "Ahora no hay ningún juego abierto: una medida por segundo.".to_string(),
+                },
+            );
+            note(ui, "Cuenta como juego todo lo que esté en la categoría Juegos de la Biblioteca. Con el juego delante también se paran el fondo animado y el repaso de aplicaciones.");
+        }
+        Section::Bar => {
+            ui.horizontal(|ui| {
+                ui.label("Posición");
+                ui.selectable_value(&mut edit.bar.position, BarPosition::Top, "Arriba");
+                ui.selectable_value(&mut edit.bar.position, BarPosition::Bottom, "Abajo");
+            });
+            ui.add(egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0).text("alto"));
+            ui.label("Con una aplicación a pantalla completa").on_hover_text("Qué hace la barra cuando un juego, un vídeo u otra aplicación ocupa toda la pantalla.");
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::Reveal, "Aparece con el ratón")
+                    .on_hover_text("Se esconde y sale al llevar el ratón al borde de la pantalla donde está la barra.");
+                ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::OnTop, "Siempre encima")
+                    .on_hover_text("No se esconde nunca: tapa esa franja de la aplicación.");
+                ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::Yield, "Se aparta")
+                    .on_hover_text("Se queda detrás hasta que la aplicación deja la pantalla completa.");
+            });
+            if edit.bar.on_fullscreen == FullscreenBar::Reveal {
+                ui.add(egui::Slider::new(&mut edit.bar.reveal_delay_ms, 0..=1000).step_by(50.0).suffix(" ms").text("de espera"))
+                    .on_hover_text("Tiempo que el ratón tiene que quedarse en el borde antes de que salga la barra. Súbelo si te aparece sin querer.");
+            }
+            if crate::platform::is_shell() {
+                // Sin Explorer no hay barra de Windows que esconder ni otra bandeja que elegir.
+                note(ui, "Como shell, los iconos de segundo plano y sus avisos van siempre en esta barra.");
+            } else {
+                ui.checkbox(&mut edit.bar.hide_native_taskbar, "Ocultar la barra de tareas de Windows");
+                ui.add_enabled(edit.bar.hide_native_taskbar, egui::Checkbox::new(&mut edit.bar.tray, "Bandeja en la barra (experimental)"));
+                note(
+                    ui,
+                    if edit.bar.tray && edit.bar.hide_native_taskbar {
+                        "Los iconos de segundo plano se dibujan aquí. Red, volumen y batería siguen en Ajustes rápidos."
+                    } else {
+                        "La barra de Windows vuelve sola al salir. Sus iconos de segundo plano siguen a mano con la flecha."
+                    },
+                );
+            }
+            ui.checkbox(&mut edit.bar.show_metrics, "Mostrar CPU, GPU, RAM y batería");
+            if monitor_count > 1 {
+                ui.checkbox(&mut edit.bar.all_monitors, "Una barra en cada pantalla");
+                ui.add_enabled(edit.bar.all_monitors, egui::Checkbox::new(&mut edit.bar.windows_per_monitor, "Cada barra muestra las ventanas de su pantalla"));
+            }
+        }
+        Section::Desktop => {
+            ui.checkbox(&mut edit.desktop.enabled, "Capa de escritorio (fondo y widgets)");
+            ui.checkbox(&mut edit.desktop.show_icons, "Iconos del Escritorio agrupados por tipo");
+            if monitor_count > 1 {
+                ui.checkbox(&mut edit.desktop.all_monitors, "Fondo en todas las pantallas");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Iconos y widgets en la pantalla");
+                    for index in 0..monitor_count {
+                        let label = if index == 0 { "1 · principal".to_string() } else { (index + 1).to_string() };
+                        ui.selectable_value(&mut edit.desktop.content_monitor, index, label);
+                    }
+                });
+            }
+            ui.add_space(4.0);
+            ui.label("Widgets");
+            ui.columns(2, |cols| {
+                cols[0].checkbox(&mut edit.desktop.widgets.clock, "Reloj");
+                cols[0].checkbox(&mut edit.desktop.widgets.agents, "Agentes");
+                cols[0].checkbox(&mut edit.desktop.widgets.system, "Sistema");
+                cols[1].checkbox(&mut edit.desktop.widgets.health, "Salud");
+                cols[1].checkbox(&mut edit.desktop.widgets.storage, "Espacio");
+                cols[1].checkbox(&mut edit.desktop.widgets.usage, "Uso de hoy");
+            });
+            ui.add_space(6.0);
+            ui.label("Fondo dinámico");
+            ui.add(egui::Slider::new(&mut edit.desktop.fps, 5..=60).text("fps"));
+            note(ui, "Fotogramas por segundo del fondo. Menos fotogramas, menos consumo; 30 es fluido de sobra.");
+            ui.checkbox(&mut edit.desktop.reactive, "El fondo reacciona a la carga y a los agentes");
+            ui.checkbox(&mut edit.desktop.pause_when_covered, "Pausar si una ventana maximizada lo tapa");
+            ui.checkbox(&mut edit.desktop.pause_on_battery, "Pausar con batería");
+        }
+        Section::Startup => {
+            if ui.checkbox(&mut edit.autostart, "Iniciar LightDesktop con Windows").changed() {
+                match crate::platform::set_autostart(edit.autostart) {
+                    Ok(()) => state.system_message = None,
+                    Err(err) => {
+                        state.system_message = Some((format!("No se pudo cambiar el inicio automático: {err}"), true));
+                        edit.autostart = !edit.autostart;
+                    }
+                }
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Instalar en este equipo").clicked() {
+                    state.system_message = Some(match crate::platform::install_self() {
+                        Ok(path) => (format!("Instalado en {path}"), false),
+                        Err(err) => (format!("No se pudo instalar: {err}"), true),
+                    });
+                }
+                if ui.button("Volver a escanear apps").clicked() {
+                    shared.rescan.store(true, Ordering::Relaxed);
+                }
+            });
+            let (count, ms, scanning) = {
+                let c = shared.catalog.read();
+                (c.apps.len(), c.last_scan_ms, c.scanning)
+            };
+            note(ui, &if scanning { "Escaneando…".to_string() } else { format!("{count} entradas detectadas · último escaneo en {ms} ms · se repite cada 3 minutos") });
+            update_settings(ui, shared, state, edit);
+        }
+        Section::Shell => {
+            ui.label(match (shell.active, shell.installed) {
+                (true, true) => "LightDesktop es el shell de este usuario (experimental).",
+                (true, false) => "LightDesktop es el shell solo en esta sesión (experimental).",
+                _ => "LightDesktop será el shell de este usuario al iniciar sesión (experimental).",
+            });
+            if shell.active {
+                note(ui, "Salida de emergencia: Ctrl+Alt+Mayús+E abre Explorer. Si LightDesktop se cae, se relanza solo; si se cae dos veces seguidas al arrancar, vuelve Explorer.");
+            }
+            ui.checkbox(&mut edit.shell.startup_apps, "Lanzar los programas de inicio de Windows")
+                .on_hover_text("Lo que está apuntado para arrancar con Windows (Discord, Steam, OneDrive…). Sin Explorer, si no los lanza LightDesktop no los lanza nadie. Respeta lo que tengas desactivado en el Administrador de tareas.");
+            if shell.active {
+                note(ui, &format!("En esta sesión: {}.", shared.startup.read().summary().to_lowercase()));
+            }
+            ui.checkbox(&mut edit.shell.win_keys, "Tecla Windows y sus atajos")
+                .on_hover_text("La tecla Windows abre el Director. Win+R ejecutar, Win+E archivos, Win+D escritorio, Win+M minimizar todo, Win+flechas acoplar, Win+I panel de control, Win+Pausa dispositivo. Se aplica al reiniciar LightDesktop.");
+            if shell.active {
+                let taken: Vec<&str> = crate::platform::hotkey_report().iter().filter(|(hotkey, _, ok)| !ok && *hotkey != crate::platform::Hotkey::Lock).map(|(_, keys, _)| *keys).collect();
+                if !taken.is_empty() {
+                    ui.label(egui::RichText::new(format!("En uso por otro programa: {}.", taken.join(", "))).font(theme::body(11.5)).color(theme::WARN));
+                }
+            }
+            if shell.installed && ui.button("Dejar de ser el shell").on_hover_text("El próximo inicio de sesión será con Explorer.").clicked() {
+                state.system_message = Some(match crate::platform::shell_uninstall() {
+                    Ok(_) => ("El próximo inicio de sesión será con Explorer.".to_string(), false),
+                    Err(err) => (format!("No se pudo deshacer: {err}"), true),
+                });
+                state.shell_status = None;
+            }
+        }
+        Section::Agents => {
+            ui.checkbox(&mut edit.mcp.enabled, "Servidor MCP local (solo 127.0.0.1)");
+            ui.horizontal(|ui| {
+                ui.label("Puerto");
+                ui.add(egui::DragValue::new(&mut edit.mcp.port).range(1024..=65000));
+                ui.label("Token");
+                ui.add(egui::TextEdit::singleline(&mut edit.mcp.token).hint_text("opcional").desired_width(f32::INFINITY));
+            });
+            note(ui, "Activar, puerto y token se aplican al reiniciar LightDesktop.");
+            ui.checkbox(&mut edit.mcp.allow_launch, "Permitir que los agentes abran aplicaciones");
+            ui.checkbox(&mut edit.mcp.show_prompts, "Mostrar el inicio del prompt en las tarjetas");
+        }
+        Section::Quit => {
+            let as_shell = crate::platform::is_shell();
+            note(ui, if as_shell { "Cierra LightDesktop y arranca Explorer en su lugar." } else { "Cierra LightDesktop y devuelve la barra de tareas de Windows." });
+            // Mantener pulsado: salir sin querer dejaría el escritorio "desnudo" de golpe.
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click_and_drag());
+            let dt = ui.input(|i| i.stable_dt).min(0.1);
+            if resp.is_pointer_button_down_on() {
+                state.quit_hold += dt;
+                ui.ctx().request_repaint();
+            } else {
+                state.quit_hold = 0.0;
+            }
+            let progress = (state.quit_hold / 0.9).clamp(0.0, 1.0);
+            let p = ui.painter();
+            p.rect(rect, theme::radius(7.0), theme::alpha(theme::BAD, 0.10), Stroke::new(1.0, theme::alpha(theme::BAD, if resp.hovered() { 0.8 } else { 0.45 })), StrokeKind::Inside);
+            if progress > 0.0 {
+                p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height())), 7.0, theme::alpha(theme::BAD, 0.35));
+            }
+            p.text(rect.center(), Align2::CENTER_CENTER, if as_shell { "Mantén pulsado para volver a Explorer" } else { "Mantén pulsado para salir" }, theme::bold(13.0), theme::text());
+            if progress >= 1.0 {
+                // Como shell, salir es pasarle el relevo a Explorer: lo arranca el guardián.
+                if as_shell {
+                    crate::shell::request_exit_to_explorer();
+                }
+                shared.request_quit();
+            }
+        }
+    }
+}

@@ -1,0 +1,720 @@
+//! Widgets que llegan desde fuera: herramientas MCP, la API local y los hooks de Claude Code.
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+
+const MAX_WIDGETS: usize = 24;
+const MAX_TASKS: usize = 40;
+const MAX_TEXT: usize = 600;
+const SESSION_TTL: Duration = Duration::from_secs(6 * 3600);
+const ENDED_TTL: Duration = Duration::from_secs(90);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    Pending,
+    InProgress,
+    Completed,
+    Failed,
+}
+
+impl TaskStatus {
+    pub fn parse(text: &str) -> TaskStatus {
+        match text.trim().to_lowercase().replace(['-', ' '], "_").as_str() {
+            "in_progress" | "running" | "active" | "doing" | "working" | "en_curso" => TaskStatus::InProgress,
+            "completed" | "complete" | "done" | "success" | "ok" | "hecho" | "completada" => TaskStatus::Completed,
+            "failed" | "error" | "blocked" | "cancelled" | "canceled" | "fallida" => TaskStatus::Failed,
+            _ => TaskStatus::Pending,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TaskItem {
+    pub id: String,
+    pub title: String,
+    pub status: TaskStatus,
+    pub detail: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetKind {
+    Tasks,
+    Progress,
+    Metric,
+    Text,
+}
+
+impl WidgetKind {
+    pub fn parse(text: &str) -> Option<WidgetKind> {
+        match text.trim().to_lowercase().as_str() {
+            "tasks" | "list" | "todo" | "todos" => Some(WidgetKind::Tasks),
+            "progress" => Some(WidgetKind::Progress),
+            "metric" | "value" | "stat" => Some(WidgetKind::Metric),
+            "text" | "note" | "markdown" => Some(WidgetKind::Text),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Widget {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub kind: WidgetKind,
+    pub tasks: Vec<TaskItem>,
+    pub progress: Option<f32>,
+    pub text: String,
+    pub value: String,
+    pub unit: String,
+    pub updated: Instant,
+    pub expires: Option<Instant>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentStatus {
+    Working,
+    /// El agente espera algo del usuario (permiso, respuesta…).
+    Attention,
+    /// Ha terminado el turno y espera el siguiente mensaje.
+    Idle,
+    Ended,
+}
+
+impl AgentStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            AgentStatus::Working => "Trabajando",
+            AgentStatus::Attention => "Te necesita",
+            AgentStatus::Idle => "En espera",
+            AgentStatus::Ended => "Terminada",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct AgentSession {
+    pub id: String,
+    pub source: String,
+    pub project: String,
+    pub cwd: String,
+    pub status: AgentStatus,
+    pub activity: String,
+    pub prompt: String,
+    pub tasks: Vec<TaskItem>,
+    pub tools_used: u32,
+    pub started: Instant,
+    pub updated: Instant,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ToastLevel {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
+
+impl ToastLevel {
+    pub fn parse(text: &str) -> ToastLevel {
+        match text.trim().to_lowercase().as_str() {
+            "success" | "ok" | "done" => ToastLevel::Success,
+            "warning" | "warn" => ToastLevel::Warning,
+            "error" | "fail" | "failed" => ToastLevel::Error,
+            _ => ToastLevel::Info,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub title: String,
+    pub message: String,
+    pub level: ToastLevel,
+    pub created: Instant,
+    pub until: Instant,
+}
+
+#[derive(Default, Clone, Copy, Debug, PartialEq)]
+pub struct AgentSummary {
+    pub sessions: usize,
+    pub working: usize,
+    pub attention: usize,
+    pub tasks_done: usize,
+    pub tasks_total: usize,
+}
+
+#[derive(Default)]
+pub struct WidgetStore {
+    pub widgets: Vec<Widget>,
+    pub sessions: Vec<AgentSession>,
+    pub toasts: Vec<Toast>,
+    /// Instante del último evento de un agente: el fondo "late" con ello.
+    pub last_pulse: Option<Instant>,
+}
+
+fn clip(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+fn one_line(text: &str, max: usize) -> String {
+    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    clip(&flat, max)
+}
+
+fn str_of<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(path)
+}
+
+/// Convierte la lista de tareas que mandan los clientes: cadenas sueltas u objetos.
+pub fn parse_tasks(value: Option<&Value>) -> Vec<TaskItem> {
+    let Some(items) = value.and_then(Value::as_array) else { return Vec::new() };
+    items
+        .iter()
+        .take(MAX_TASKS)
+        .enumerate()
+        .filter_map(|(i, item)| match item {
+            Value::String(title) => Some(TaskItem {
+                id: (i + 1).to_string(),
+                title: one_line(title, 140),
+                status: TaskStatus::Pending,
+                detail: String::new(),
+            }),
+            Value::Object(_) => {
+                let title = ["title", "content", "subject", "name", "text"]
+                    .iter()
+                    .map(|k| str_of(item, k))
+                    .find(|s| !s.is_empty())?;
+                let id = match item.get("id") {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(Value::Number(n)) => n.to_string(),
+                    _ => (i + 1).to_string(),
+                };
+                Some(TaskItem {
+                    id,
+                    title: one_line(title, 140),
+                    status: TaskStatus::parse(str_of(item, "status")),
+                    detail: one_line(str_of(item, "detail"), 140),
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+impl WidgetStore {
+    /// Crea o actualiza un widget a partir de los argumentos de `widget_set`.
+    pub fn upsert_from_json(&mut self, args: &Value) -> Result<String, String> {
+        let id = one_line(str_of(args, "id"), 64);
+        if id.is_empty() {
+            return Err("falta 'id'".into());
+        }
+        let tasks = parse_tasks(args.get("tasks"));
+        let progress = args.get("progress").and_then(Value::as_f64).map(|p| {
+            // Aceptamos 0..1 y también 0..100.
+            let p = if p > 1.0 { p / 100.0 } else { p };
+            p.clamp(0.0, 1.0) as f32
+        });
+        let value = match args.get("value") {
+            Some(Value::String(s)) => one_line(s, 24),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        let text = clip(str_of(args, "text"), MAX_TEXT);
+
+        let kind = WidgetKind::parse(str_of(args, "kind")).unwrap_or(if !tasks.is_empty() {
+            WidgetKind::Tasks
+        } else if !value.is_empty() {
+            WidgetKind::Metric
+        } else if progress.is_some() {
+            WidgetKind::Progress
+        } else {
+            WidgetKind::Text
+        });
+
+        let now = Instant::now();
+        let expires = args
+            .get("ttl_seconds")
+            .and_then(Value::as_u64)
+            .filter(|s| *s > 0)
+            .map(|s| now + Duration::from_secs(s.min(7 * 24 * 3600)));
+
+        let title = one_line(str_of(args, "title"), 80);
+        let widget = Widget {
+            title: if title.is_empty() { id.clone() } else { title },
+            source: one_line(str_of(args, "source"), 40),
+            id: id.clone(),
+            kind,
+            tasks,
+            progress,
+            text,
+            value,
+            unit: one_line(str_of(args, "unit"), 12),
+            updated: now,
+            expires,
+        };
+
+        if let Some(existing) = self.widgets.iter_mut().find(|w| w.id == id) {
+            *existing = widget;
+        } else {
+            if self.widgets.len() >= MAX_WIDGETS {
+                return Err(format!("demasiados widgets (máximo {MAX_WIDGETS}); elimina alguno con widget_remove"));
+            }
+            self.widgets.push(widget);
+        }
+        self.last_pulse = Some(now);
+        Ok(id)
+    }
+
+    pub fn remove(&mut self, id: &str) -> bool {
+        let before = self.widgets.len();
+        self.widgets.retain(|w| w.id != id);
+        self.widgets.len() != before
+    }
+
+    pub fn toast(&mut self, title: &str, message: &str, level: ToastLevel, seconds: u64) {
+        let now = Instant::now();
+        self.toasts.push(Toast {
+            title: one_line(title, 80),
+            message: one_line(message, 240),
+            level,
+            created: now,
+            until: now + Duration::from_secs(seconds.clamp(2, 60)),
+        });
+        if self.toasts.len() > 5 {
+            self.toasts.remove(0);
+        }
+    }
+
+    /// Elimina lo caducado. Devuelve true si cambió algo (hay que repintar).
+    pub fn prune(&mut self) -> bool {
+        let now = Instant::now();
+        let before = (self.widgets.len(), self.sessions.len(), self.toasts.len());
+        self.widgets.retain(|w| w.expires.map_or(true, |t| t > now));
+        self.toasts.retain(|t| t.until > now);
+        self.sessions.retain(|s| {
+            let age = now.duration_since(s.updated);
+            if s.status == AgentStatus::Ended {
+                age < ENDED_TTL
+            } else {
+                age < SESSION_TTL
+            }
+        });
+        before != (self.widgets.len(), self.sessions.len(), self.toasts.len())
+    }
+
+    pub fn summary(&self) -> AgentSummary {
+        let mut s = AgentSummary::default();
+        for session in self.sessions.iter().filter(|s| s.status != AgentStatus::Ended) {
+            s.sessions += 1;
+            match session.status {
+                AgentStatus::Working => s.working += 1,
+                AgentStatus::Attention => s.attention += 1,
+                _ => {}
+            }
+            s.tasks_total += session.tasks.len();
+            s.tasks_done += session.tasks.iter().filter(|t| t.status == TaskStatus::Completed).count();
+        }
+        for widget in self.widgets.iter().filter(|w| w.kind == WidgetKind::Tasks) {
+            s.tasks_total += widget.tasks.len();
+            s.tasks_done += widget.tasks.iter().filter(|t| t.status == TaskStatus::Completed).count();
+        }
+        s
+    }
+
+    /// Procesa el JSON que Claude Code entrega a sus hooks (`LightDesktop.exe hook`).
+    /// Devuelve false si el evento no traía sesión y se ignoró.
+    pub fn apply_hook(&mut self, event: &Value, show_prompts: bool) -> bool {
+        let session_id = str_of(event, "session_id");
+        if session_id.is_empty() {
+            return false;
+        }
+        let name = str_of(event, "hook_event_name");
+        let cwd = str_of(event, "cwd");
+        let now = Instant::now();
+
+        if name == "SessionEnd" {
+            if let Some(s) = self.sessions.iter_mut().find(|s| s.id == session_id) {
+                s.status = AgentStatus::Ended;
+                s.activity = "Sesión cerrada".into();
+                s.updated = now;
+            }
+            return true;
+        }
+
+        let idx = match self.sessions.iter().position(|s| s.id == session_id) {
+            Some(i) => i,
+            None => {
+                if self.sessions.len() >= 12 {
+                    // Sale la más antigua.
+                    if let Some((oldest, _)) = self.sessions.iter().enumerate().min_by_key(|(_, s)| s.updated) {
+                        self.sessions.remove(oldest);
+                    }
+                }
+                self.sessions.push(AgentSession {
+                    id: session_id.to_string(),
+                    source: "Claude Code".into(),
+                    project: String::new(),
+                    cwd: String::new(),
+                    status: AgentStatus::Idle,
+                    activity: "Sesión iniciada".into(),
+                    prompt: String::new(),
+                    tasks: Vec::new(),
+                    tools_used: 0,
+                    started: now,
+                    updated: now,
+                });
+                self.sessions.len() - 1
+            }
+        };
+        let s = &mut self.sessions[idx];
+        s.updated = now;
+        if !cwd.is_empty() {
+            s.cwd = cwd.to_string();
+            s.project = file_name(cwd).to_string();
+        }
+
+        let tool = str_of(event, "tool_name");
+        let empty = json!({});
+        let input = event.get("tool_input").unwrap_or(&empty);
+
+        match name {
+            "SessionStart" => {
+                s.status = AgentStatus::Idle;
+                s.activity = "Sesión iniciada".into();
+            }
+            "UserPromptSubmit" => {
+                s.status = AgentStatus::Working;
+                s.activity = "Pensando…".into();
+                s.prompt = if show_prompts { one_line(str_of(event, "prompt"), 120) } else { String::new() };
+            }
+            "PreToolUse" => {
+                s.status = AgentStatus::Working;
+                s.activity = describe_tool(tool, input);
+            }
+            "PostToolUse" => {
+                s.status = AgentStatus::Working;
+                s.tools_used += 1;
+                match tool {
+                    "TodoWrite" => {
+                        let todos = parse_tasks(input.get("todos"));
+                        if !todos.is_empty() || input.get("todos").is_some() {
+                            s.tasks = todos;
+                        }
+                    }
+                    "TaskCreate" => {
+                        let title = ["subject", "title", "description"]
+                            .iter()
+                            .map(|k| str_of(input, k))
+                            .find(|t| !t.is_empty())
+                            .unwrap_or("");
+                        let title = one_line(title, 140);
+                        // El evento TaskCreated puede haber registrado ya esta misma tarea.
+                        let known = s.tasks.iter().any(|t| t.title == title);
+                        if !title.is_empty() && !known && s.tasks.len() < MAX_TASKS {
+                            let id = task_id_from_response(event.get("tool_response"))
+                                .unwrap_or_else(|| (s.tasks.len() + 1).to_string());
+                            s.tasks.push(TaskItem { id, title, status: TaskStatus::Pending, detail: String::new() });
+                        }
+                    }
+                    "TaskUpdate" => {
+                        let id = match input.get("taskId").or_else(|| input.get("task_id")).or_else(|| input.get("id")) {
+                            Some(Value::String(v)) => v.clone(),
+                            Some(Value::Number(n)) => n.to_string(),
+                            _ => String::new(),
+                        };
+                        let status = str_of(input, "status");
+                        if status == "deleted" {
+                            s.tasks.retain(|t| t.id != id);
+                        } else if let Some(task) = s.tasks.iter_mut().find(|t| t.id == id) {
+                            if !status.is_empty() {
+                                task.status = TaskStatus::parse(status);
+                            }
+                            let subject = str_of(input, "subject");
+                            if !subject.is_empty() {
+                                task.title = one_line(subject, 140);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "Notification" => {
+                s.status = AgentStatus::Attention;
+                let message = one_line(str_of(event, "message"), 120);
+                s.activity = if message.is_empty() { "Necesita tu atención".into() } else { message };
+            }
+            "Stop" => {
+                s.status = AgentStatus::Idle;
+                s.activity = "Turno terminado".into();
+            }
+            // Eventos documentados de la lista de tareas: `task_id` y `task_subject`.
+            "TaskCreated" | "TaskCompleted" => {
+                let id = match event.get("task_id") {
+                    Some(Value::String(v)) => v.clone(),
+                    Some(Value::Number(n)) => n.to_string(),
+                    _ => String::new(),
+                };
+                let subject = one_line(str_of(event, "task_subject"), 140);
+                let status = if name == "TaskCompleted" { TaskStatus::Completed } else { TaskStatus::Pending };
+                let found = s.tasks.iter().position(|t| (!id.is_empty() && t.id == id) || (!subject.is_empty() && t.title == subject));
+                match found {
+                    Some(i) => {
+                        if !id.is_empty() {
+                            s.tasks[i].id = id;
+                        }
+                        if name == "TaskCompleted" {
+                            s.tasks[i].status = status;
+                        }
+                    }
+                    None if !subject.is_empty() && s.tasks.len() < MAX_TASKS => {
+                        let id = if id.is_empty() { (s.tasks.len() + 1).to_string() } else { id };
+                        s.tasks.push(TaskItem { id, title: subject, status, detail: String::new() });
+                    }
+                    None => {}
+                }
+                if s.status != AgentStatus::Attention {
+                    s.status = AgentStatus::Working;
+                }
+            }
+            "SubagentStop" | "PreCompact" | "PostCompact" => {}
+            _ => {}
+        }
+        self.last_pulse = Some(now);
+        true
+    }
+
+    pub fn to_json(&self) -> Value {
+        let now = Instant::now();
+        json!({
+            "widgets": self.widgets.iter().map(|w| json!({
+                "id": w.id,
+                "title": w.title,
+                "source": w.source,
+                "kind": w.kind,
+                "tasks": w.tasks,
+                "progress": w.progress,
+                "text": w.text,
+                "value": w.value,
+                "unit": w.unit,
+                "age_seconds": now.duration_since(w.updated).as_secs(),
+            })).collect::<Vec<_>>(),
+            "sessions": self.sessions.iter().map(|s| json!({
+                "id": s.id,
+                "source": s.source,
+                "project": s.project,
+                "status": s.status,
+                "activity": s.activity,
+                "tasks": s.tasks,
+                "tools_used": s.tools_used,
+                "age_seconds": now.duration_since(s.updated).as_secs(),
+            })).collect::<Vec<_>>(),
+            "toasts": self.toasts.iter().filter(|t| t.until > now).map(|t| json!({ "title": t.title, "message": t.message })).collect::<Vec<_>>(),
+        })
+    }
+}
+
+fn task_id_from_response(response: Option<&Value>) -> Option<String> {
+    let r = response?;
+    let candidate = r
+        .get("task")
+        .and_then(|t| t.get("id"))
+        .or_else(|| r.get("id"))
+        .or_else(|| r.get("taskId"))?;
+    match candidate {
+        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// Texto corto y legible de lo que está haciendo el agente.
+fn describe_tool(tool: &str, input: &Value) -> String {
+    let path = ["file_path", "path", "notebook_path"].iter().map(|k| str_of(input, k)).find(|s| !s.is_empty());
+    let text = match tool {
+        "Bash" | "PowerShell" => {
+            let desc = str_of(input, "description");
+            let what = if desc.is_empty() { str_of(input, "command") } else { desc };
+            format!("Terminal · {what}")
+        }
+        "Read" => format!("Leyendo {}", file_name(path.unwrap_or("archivo"))),
+        "Edit" | "MultiEdit" | "NotebookEdit" => format!("Editando {}", file_name(path.unwrap_or("archivo"))),
+        "Write" => format!("Escribiendo {}", file_name(path.unwrap_or("archivo"))),
+        "Grep" | "Glob" => format!("Buscando {}", str_of(input, "pattern")),
+        "WebFetch" => format!("Web · {}", str_of(input, "url")),
+        "WebSearch" => format!("Buscando en la web · {}", str_of(input, "query")),
+        "Task" | "Agent" => format!("Subagente · {}", str_of(input, "description")),
+        "TodoWrite" | "TaskCreate" | "TaskUpdate" => "Actualizando el plan".to_string(),
+        "" => "Usando una herramienta".to_string(),
+        other if other.starts_with("mcp__") => {
+            let mut parts = other.splitn(3, "__").skip(1);
+            let server = parts.next().unwrap_or("mcp");
+            let name = parts.next().unwrap_or("");
+            format!("MCP {server} · {name}")
+        }
+        other => other.to_string(),
+    };
+    one_line(&text, 110)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn widget_upsert_infers_kind_and_normalizes_progress() {
+        let mut store = WidgetStore::default();
+        store.upsert_from_json(&json!({"id": "build", "title": "Compilación", "progress": 45})).unwrap();
+        assert_eq!(store.widgets[0].kind, WidgetKind::Progress);
+        assert!((store.widgets[0].progress.unwrap() - 0.45).abs() < 1e-6);
+
+        store
+            .upsert_from_json(&json!({"id": "build", "tasks": ["uno", {"title": "dos", "status": "in-progress"}]}))
+            .unwrap();
+        assert_eq!(store.widgets.len(), 1, "mismo id = se actualiza");
+        assert_eq!(store.widgets[0].kind, WidgetKind::Tasks);
+        assert_eq!(store.widgets[0].tasks[1].status, TaskStatus::InProgress);
+        assert_eq!(store.widgets[0].title, "build", "sin título se usa el id");
+
+        assert!(store.upsert_from_json(&json!({"title": "sin id"})).is_err());
+        assert!(store.remove("build"));
+        assert!(!store.remove("build"));
+    }
+
+    #[test]
+    fn widget_limit_is_enforced() {
+        let mut store = WidgetStore::default();
+        for i in 0..MAX_WIDGETS {
+            store.upsert_from_json(&json!({"id": format!("w{i}"), "text": "x"})).unwrap();
+        }
+        assert!(store.upsert_from_json(&json!({"id": "uno-mas", "text": "x"})).is_err());
+        // Actualizar uno existente sigue funcionando aunque esté lleno.
+        assert!(store.upsert_from_json(&json!({"id": "w0", "text": "y"})).is_ok());
+    }
+
+    #[test]
+    fn ttl_expires_widgets() {
+        let mut store = WidgetStore::default();
+        store.upsert_from_json(&json!({"id": "a", "text": "x", "ttl_seconds": 3600})).unwrap();
+        assert!(!store.prune());
+        store.widgets[0].expires = Some(Instant::now() - Duration::from_secs(1));
+        assert!(store.prune());
+        assert!(store.widgets.is_empty());
+    }
+
+    #[test]
+    fn claude_code_hook_lifecycle() {
+        let mut store = WidgetStore::default();
+        let base = |event: &str| json!({"session_id": "s1", "cwd": "C:\\dev\\mi-proyecto", "hook_event_name": event});
+
+        assert!(store.apply_hook(&base("SessionStart"), true));
+        assert_eq!(store.sessions[0].project, "mi-proyecto");
+        assert_eq!(store.sessions[0].status, AgentStatus::Idle);
+
+        let mut prompt = base("UserPromptSubmit");
+        prompt["prompt"] = json!("Arregla el test que falla\nen el módulo de pagos");
+        store.apply_hook(&prompt, true);
+        assert_eq!(store.sessions[0].status, AgentStatus::Working);
+        assert_eq!(store.sessions[0].prompt, "Arregla el test que falla en el módulo de pagos");
+
+        let mut pre = base("PreToolUse");
+        pre["tool_name"] = json!("Edit");
+        pre["tool_input"] = json!({"file_path": "C:\\dev\\mi-proyecto\\src\\pagos.rs"});
+        store.apply_hook(&pre, true);
+        assert_eq!(store.sessions[0].activity, "Editando pagos.rs");
+
+        let mut todo = base("PostToolUse");
+        todo["tool_name"] = json!("TodoWrite");
+        todo["tool_input"] = json!({"todos": [
+            {"content": "Reproducir", "status": "completed", "activeForm": "Reproduciendo"},
+            {"content": "Arreglar", "status": "in_progress", "activeForm": "Arreglando"},
+            {"content": "Verificar", "status": "pending", "activeForm": "Verificando"}
+        ]});
+        store.apply_hook(&todo, true);
+        assert_eq!(store.sessions[0].tasks.len(), 3);
+        let summary = store.summary();
+        assert_eq!((summary.sessions, summary.working, summary.tasks_done, summary.tasks_total), (1, 1, 1, 3));
+
+        let mut notif = base("Notification");
+        notif["message"] = json!("Claude needs your permission to use Bash");
+        store.apply_hook(&notif, true);
+        assert_eq!(store.summary().attention, 1);
+
+        store.apply_hook(&base("Stop"), true);
+        assert_eq!(store.sessions[0].status, AgentStatus::Idle);
+
+        store.apply_hook(&base("SessionEnd"), true);
+        assert_eq!(store.sessions[0].status, AgentStatus::Ended);
+        assert_eq!(store.summary().sessions, 0);
+    }
+
+    #[test]
+    fn task_tools_create_and_update() {
+        let mut store = WidgetStore::default();
+        let mut create = json!({"session_id": "s", "hook_event_name": "PostToolUse", "tool_name": "TaskCreate"});
+        create["tool_input"] = json!({"subject": "Escribir tests"});
+        create["tool_response"] = json!({"task": {"id": "7"}});
+        store.apply_hook(&create, true);
+        assert_eq!(store.sessions[0].tasks[0].id, "7");
+
+        let mut update = json!({"session_id": "s", "hook_event_name": "PostToolUse", "tool_name": "TaskUpdate"});
+        update["tool_input"] = json!({"taskId": "7", "status": "completed"});
+        store.apply_hook(&update, true);
+        assert_eq!(store.sessions[0].tasks[0].status, TaskStatus::Completed);
+
+        update["tool_input"] = json!({"taskId": "7", "status": "deleted"});
+        store.apply_hook(&update, true);
+        assert!(store.sessions[0].tasks.is_empty());
+    }
+
+    #[test]
+    fn task_events_do_not_duplicate_tool_tasks() {
+        let mut store = WidgetStore::default();
+        // Primero llega el evento, luego el PostToolUse de la misma tarea.
+        store.apply_hook(&json!({"session_id": "s", "hook_event_name": "TaskCreated", "task_id": "3", "task_subject": "Revisar el instalador"}), true);
+        let mut create = json!({"session_id": "s", "hook_event_name": "PostToolUse", "tool_name": "TaskCreate"});
+        create["tool_input"] = json!({"subject": "Revisar el instalador"});
+        store.apply_hook(&create, true);
+        assert_eq!(store.sessions[0].tasks.len(), 1);
+        assert_eq!(store.sessions[0].tasks[0].id, "3");
+
+        store.apply_hook(&json!({"session_id": "s", "hook_event_name": "TaskCompleted", "task_id": "3", "task_subject": "Revisar el instalador"}), true);
+        assert_eq!(store.sessions[0].tasks[0].status, TaskStatus::Completed);
+
+        // Una tarea completada que no habíamos visto crear también aparece.
+        store.apply_hook(&json!({"session_id": "s", "hook_event_name": "TaskCompleted", "task_id": 9, "task_subject": "Publicar"}), true);
+        assert_eq!(store.sessions[0].tasks.len(), 2);
+        assert_eq!(store.sessions[0].tasks[1].id, "9");
+    }
+
+    #[test]
+    fn prompts_can_be_hidden_and_events_without_session_are_ignored() {
+        let mut store = WidgetStore::default();
+        assert!(!store.apply_hook(&json!({"hook_event_name": "Stop"}), true));
+        store.apply_hook(&json!({"session_id": "s", "hook_event_name": "UserPromptSubmit", "prompt": "secreto"}), false);
+        assert_eq!(store.sessions[0].prompt, "");
+    }
+
+    #[test]
+    fn describe_mcp_and_bash_tools() {
+        assert_eq!(describe_tool("mcp__github__create_issue", &json!({})), "MCP github · create_issue");
+        assert_eq!(
+            describe_tool("Bash", &json!({"command": "cargo test", "description": "Ejecuta los tests"})),
+            "Terminal · Ejecuta los tests"
+        );
+    }
+}

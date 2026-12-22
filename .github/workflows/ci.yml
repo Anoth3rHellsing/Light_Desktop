@@ -1,0 +1,165 @@
+name: CI
+
+# Compila LightDesktop.exe en Windows real, pasa los tests y hace una prueba de humo
+# (arranca la app, habla con su servidor MCP y guarda capturas de pantalla).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      solo:
+        description: "«comparativa»: en vez de las pruebas, mide Explorer frente a LightDesktop"
+        default: ""
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ inputs.solo }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # main publica en `ci-latest` / `ci-results`; cualquier otra rama (lanzada a mano), en `ci-dev` / `ci-results-dev`.
+  RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && 'ci-latest' || 'ci-dev' }}
+  RESULTS_BRANCH: ${{ inputs.solo == 'comparativa' && 'ci-comparativa' || github.ref == 'refs/heads/main' && 'ci-results' || 'ci-results-dev' }}
+
+jobs:
+  windows:
+    name: Windows · compilar y probar
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # para publicar la rama ci-results y la prerelease ci-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Rust estable
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version && cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # La compilación tarda; que se guarde aunque luego falle la prueba de humo.
+          cache-on-failure: true
+
+      # `0.2.0` en Cargo.toml se compila como `0.2.<número de ejecución>`: cada compilación tiene un
+      # número mayor que la anterior, y así los LightDesktop instalados saben cuál es más nueva.
+      # Ojo: el contador es de este fichero. Si se renombra, vuelve a 1: sube entonces la versión
+      # de Cargo.toml (0.2.0 -> 0.3.0) para que las nuevas sigan siendo mayores.
+      - name: Numerar esta compilación
+        shell: bash
+        run: |
+          base=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([0-9]+\.[0-9]+)\..*/\1/')
+          version="$base.$GITHUB_RUN_NUMBER"
+          sed -i -E "0,/^version = .*/s//version = \"$version\"/" Cargo.toml
+          sed -i -E "/^name = \"lightdesktop\"/,/^version/s/^version = .*/version = \"$version\"/" Cargo.lock
+          git diff --unified=0 -- Cargo.toml Cargo.lock
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Tests
+        if: inputs.solo == ''
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          set -o pipefail
+          cargo test --locked 2>&1 | tee ci-out/test.log
+
+      - name: Compilar LightDesktop.exe (release)
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          set -o pipefail
+          cargo build --release --locked 2>&1 | tee ci-out/build.log
+          ls -la target/release/LightDesktop.exe
+
+      - name: Comparar con Explorer
+        if: inputs.solo == 'comparativa'
+        shell: pwsh
+        run: ./.github/scripts/comparativa.ps1 -Exe target\release\LightDesktop.exe -Out ci-out
+
+      - name: Prueba de humo
+        if: inputs.solo == ''
+        shell: pwsh
+        env:
+          # Para que la prueba de actualización pueda consultar las releases de este repositorio.
+          LIGHTDESKTOP_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./.github/scripts/smoke.ps1 -Exe target\release\LightDesktop.exe -Out ci-out
+
+      # Los artefactos dependen de la cuota de almacenamiento de la cuenta: si está llena,
+      # que no tumben la ejecución. El .exe queda también en la prerelease `ci-latest`.
+      - name: Subir LightDesktop.exe
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: LightDesktop-${{ github.sha }}
+          path: target/release/LightDesktop.exe
+          if-no-files-found: warn
+
+      - name: Subir informe y capturas
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: informe-ci
+          path: ci-out
+          if-no-files-found: warn
+
+      # La última compilación, siempre en el mismo sitio: Releases › ci-latest (main) o ci-dev (otras ramas).
+      - name: Publicar LightDesktop.exe en la prerelease
+        if: always() && inputs.solo == '' && github.event_name != 'pull_request' && hashFiles('target/release/LightDesktop.exe') != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          gh release delete "$RELEASE_TAG" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$RELEASE_TAG" target/release/LightDesktop.exe \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Última compilación de ${GITHUB_REF_NAME} (${GITHUB_SHA::7})" \
+            --notes "Compilación automática del commit ${GITHUB_SHA} (rama ${GITHUB_REF_NAME}). Resultado de las pruebas: ${JOB_STATUS}. No es una versión estable: las versiones están en las releases \`v*\`. Informe y capturas: rama \`${RESULTS_BRANCH}\`."
+
+      # Lo que llega a los LightDesktop instalados: cada commit de `main` que pasa todas las pruebas
+      # sale como release `vX.Y.Z`. Si algo ha fallado antes, este paso no se ejecuta.
+      - name: Publicar la versión (solo main, con todo en verde)
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v$APP_VERSION"
+          if gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null | grep -q false; then
+            echo "$tag ya está publicada"
+            exit 0
+          fi
+          mkdir -p dist
+          cp target/release/LightDesktop.exe dist/
+          (cd dist && sha256sum LightDesktop.exe | tee SHA256SUMS.txt)
+          # Las notas, desde la versión anterior (y no desde `ci-latest`, que es este mismo commit).
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          gh release create "$tag" dist/LightDesktop.exe dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --latest --title "LightDesktop $tag" \
+            --generate-notes ${previous:+--notes-start-tag "$previous"}
+
+      # Deja el último informe (logs, selftest y capturas) en la rama `ci-results` (o `ci-results-dev`),
+      # para poder verlo desde el propio repositorio sin descargar artefactos.
+      - name: Publicar informe en la rama de resultados
+        if: always() && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          mkdir -p ci-out && cd ci-out
+          printf 'commit: %s\nbranch: %s\nrun: %s/%s/actions/runs/%s\nstatus: %s\n' \
+            "$GITHUB_SHA" "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$JOB_STATUS" > run.txt
+          rm -rf .git
+          git init -q -b "$RESULTS_BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Informe de CI para ${GITHUB_SHA::7}"
+          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$RESULTS_BRANCH"

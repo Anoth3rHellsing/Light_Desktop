@@ -1,0 +1,667 @@
+//! Implementación de relleno para compilar y previsualizar fuera de Windows.
+//! Los datos de ejemplo solo existen aquí: en Windows todo sale del sistema real.
+
+use super::{IconImage, Monitor, TrayButton, TrayIcon};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use crate::apps::{Launch, RawApp};
+use crate::config::BarPosition;
+use crate::state::{desktop_group, DesktopItem, ShellSnapshot, WinInfo};
+use crate::system::health::{PhysicalDisk, Probe};
+use crate::system::Battery;
+
+pub fn init() {}
+
+fn preview_instance_file() -> std::path::PathBuf {
+    crate::config::data_dir().join("preview-instance.pid")
+}
+
+/// En la vista previa no hay candado de verdad: solo se apunta el proceso, para ensayar al
+/// guardián del modo shell.
+pub fn acquire_single_instance() -> bool {
+    if instance_running() && std::env::var("LD_PREVIEW_SINGLE").is_ok() {
+        return false;
+    }
+    let _ = std::fs::create_dir_all(crate::config::data_dir());
+    let _ = std::fs::write(preview_instance_file(), std::process::id().to_string());
+    true
+}
+
+pub fn instance_running() -> bool {
+    std::fs::read_to_string(preview_instance_file())
+        .ok()
+        .and_then(|t| t.trim().parse::<u32>().ok())
+        .map_or(false, |pid| pid != std::process::id() && std::path::Path::new(&format!("/proc/{pid}")).exists())
+}
+
+/// Monitores simulados, uno al lado del otro: `LD_PREVIEW_SIZE=1600x900 LD_PREVIEW_MONITORS=2`.
+pub fn monitors() -> Vec<Monitor> {
+    let parse = |v: String| {
+        let (w, h) = v.split_once('x')?;
+        Some((w.trim().parse::<i32>().ok()?, h.trim().parse::<i32>().ok()?))
+    };
+    let (width, height) = std::env::var("LD_PREVIEW_SIZE").ok().and_then(parse).unwrap_or((1600, 900));
+    let count = std::env::var("LD_PREVIEW_MONITORS").ok().and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(1).clamp(1, 4);
+    (0..count)
+        .map(|i| Monitor { name: format!("PREVIEW{}", i + 1), primary: i == 0, x: i * width, y: 0, width, height, scale: 1.0 })
+        .collect()
+}
+
+pub fn cursor_monitor() -> usize {
+    std::env::var("LD_PREVIEW_CURSOR").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
+pub fn snapshot() -> ShellSnapshot {
+    let monitors = monitors();
+    let second = monitors.len().min(2) - 1;
+    let win = |hwnd: isize, title: &str, exe: &str, minimized: bool, monitor: usize| WinInfo {
+        hwnd,
+        title: title.to_string(),
+        exe: exe.to_string(),
+        minimized,
+        // LD_PREVIEW_ATTENTION: una ventana pide atención, para ver cómo queda en la barra.
+        attention: hwnd == 3 && std::env::var("LD_PREVIEW_ATTENTION").is_ok(),
+        monitor,
+    };
+    let mut windows = vec![
+        win(1, "lightdesktop — Visual Studio Code", "Code.exe", false, 0),
+        win(2, "Claude", "claude.exe", false, 0),
+        win(3, "Presupuesto Q1.xlsx — Excel", "EXCEL.EXE", true, 0),
+        win(4, "Terminal", "WindowsTerminal.exe", false, second),
+        win(5, "Spotify", "Spotify.exe", true, second),
+    ];
+    // LD_PREVIEW_WINDOWS=n añade ventanas, para ver la barra y el selector llenos.
+    let extra = std::env::var("LD_PREVIEW_WINDOWS").ok().and_then(|n| n.parse::<isize>().ok()).unwrap_or(0);
+    windows.extend((0..extra).map(|n| win(100 + n, &format!("Documento {} — Word", n + 1), "WINWORD.EXE", false, 0)));
+    // LD_PREVIEW_GAME=front|back simula un juego del catálogo de ejemplo abierto.
+    let game = std::env::var("LD_PREVIEW_GAME").unwrap_or_default();
+    let game_exe = format!("{}\\Game\\eldenring.exe", crate::apps::DEMO_GAME_DIR);
+    if !game.is_empty() {
+        windows.push(win(6, "ELDEN RING", &game_exe, game != "front", 0));
+    }
+    let front = game == "front";
+    ShellSnapshot {
+        windows,
+        foreground: if front { 6 } else { 1 },
+        foreground_exe: if front { game_exe } else { "Code.exe".into() },
+        covered: vec![false; monitors.len()],
+        monitors,
+        fullscreen_monitor: None,
+        idle_secs: 0,
+    }
+}
+
+pub fn activate_window(_hwnd: isize) {}
+pub fn bring_window(_hwnd: isize) {}
+pub fn preview_count() -> usize {
+    0
+}
+pub fn eject(_mount: &str) -> Result<(), String> {
+    Err("solo en Windows".into())
+}
+pub fn close_window(_hwnd: isize) {}
+pub fn set_native_taskbar_hidden(_hidden: bool) {}
+pub fn restore_native_taskbar() {}
+pub fn peek_native_taskbar(_show: bool) {}
+pub fn send_win_combo(_key: char) {}
+
+// Bandeja de ejemplo para la vista previa: iconos generados, sin programas detrás.
+static TRAY_ACTIVE: AtomicBool = AtomicBool::new(false);
+const DEMO_TRAY: [(&str, [u8; 3]); 8] = [
+    ("Sincronización al día\nNube personal", [62, 146, 255]),
+    ("Discord", [114, 137, 218]),
+    ("Steam · 2 descargas", [102, 192, 244]),
+    ("Gestor de contraseñas", [86, 196, 132]),
+    ("Copia de seguridad: hace 2 h", [236, 172, 78]),
+    ("Auriculares · 80 %", [226, 104, 122]),
+    ("VPN desconectada", [160, 160, 172]),
+    ("Docker Desktop", [36, 150, 237]),
+];
+
+/// GPU de mentira para la vista previa: una curva suave en vez de contadores del sistema.
+pub struct GpuProbe {
+    started: std::time::Instant,
+}
+
+impl GpuProbe {
+    pub fn new() -> Option<Self> {
+        (std::env::var("LD_PREVIEW_NO_GPU").is_err()).then(|| Self { started: std::time::Instant::now() })
+    }
+
+    pub fn sample(&mut self) -> Option<crate::system::gpu::GpuSample> {
+        let t = self.started.elapsed().as_secs_f32();
+        let usage = 34.0 + 22.0 * (t * 0.35).sin() + 9.0 * (t * 1.3).sin();
+        Some(crate::system::gpu::GpuSample {
+            usage: usage.clamp(0.0, 100.0),
+            mem_used: (2.4 * 1024.0 * 1024.0 * 1024.0) as u64,
+            mem_total: 8 * 1024 * 1024 * 1024,
+            name: "GPU de ejemplo".into(),
+        })
+    }
+}
+
+pub fn tray_start(_on_change: impl Fn() + Send + Sync + 'static) {
+    TRAY_ACTIVE.store(true, Ordering::Relaxed);
+}
+pub fn tray_stop() {
+    TRAY_ACTIVE.store(false, Ordering::Relaxed);
+}
+pub fn tray_active() -> bool {
+    TRAY_ACTIVE.load(Ordering::Relaxed)
+}
+pub fn tray_icons() -> Vec<TrayIcon> {
+    if !tray_active() {
+        return Vec::new();
+    }
+    // El último no trae imagen: así se ve también el icono de reserva.
+    DEMO_TRAY
+        .iter()
+        .enumerate()
+        .map(|(i, (tip, _))| TrayIcon { id: i as u64 + 1, tip: tip.to_string(), image: (i + 1 < DEMO_TRAY.len()) as u64 })
+        .collect()
+}
+pub fn tray_icon_image(id: u64) -> Option<Arc<IconImage>> {
+    let [r, g, b] = DEMO_TRAY.get((id as usize).checked_sub(1)?)?.1;
+    let side = 32u32;
+    let mut rgba = vec![0u8; (side * side * 4) as usize];
+    for y in 0..side {
+        for x in 0..side {
+            let (dx, dy) = (x as f32 - 15.5, y as f32 - 15.5);
+            let distance = (dx * dx + dy * dy).sqrt();
+            let alpha = (14.5 - distance).clamp(0.0, 1.0);
+            let light = if distance < 6.0 { 1.0 } else { 0.72 };
+            let i = ((y * side + x) * 4) as usize;
+            rgba[i] = (r as f32 * light * alpha) as u8;
+            rgba[i + 1] = (g as f32 * light * alpha) as u8;
+            rgba[i + 2] = (b as f32 * light * alpha) as u8;
+            rgba[i + 3] = (255.0 * alpha) as u8;
+        }
+    }
+    Some(Arc::new(IconImage { width: side, height: side, rgba }))
+}
+pub fn tray_click(id: u64, button: TrayButton, double: bool) {
+    eprintln!("[vista previa] bandeja: icono {id}, {button:?}{}", if double { " doble" } else { "" });
+}
+pub fn tray_hover(_id: u64) {}
+pub fn tray_set_rects(_bar: [i32; 4], _rects: Vec<(u64, [i32; 4])>) {}
+pub fn tray_prune() {}
+pub fn tray_take_balloons() -> Vec<(String, String)> {
+    Vec::new()
+}
+
+pub fn place_bar(_index: usize, _monitor: &Monitor, _position: BarPosition, _height_pts: f32, _layer: super::BarLayer) -> bool {
+    true
+}
+pub fn keep_bars_on_top() -> usize {
+    0
+}
+pub fn reveal_active() -> bool {
+    false
+}
+pub fn reveal_tick(_delay: std::time::Duration) -> bool {
+    false
+}
+pub fn release_bar() {}
+pub fn release_bar_at(_index: usize) {}
+pub fn place_desktop(_index: usize, _monitor: &Monitor) -> bool {
+    true
+}
+pub fn hide_launcher() {}
+pub fn give_bar_a_turn() {}
+
+pub fn place_launcher(_monitor: &Monitor) -> bool {
+    true
+}
+
+pub fn launch(launch: &Launch) -> bool {
+    eprintln!("[vista previa] abrir {launch:?}");
+    true
+}
+
+/// En la vista previa se busca en la carpeta que diga LIGHTDESKTOP_SEARCH_DIR.
+pub fn user_folders() -> Vec<std::path::PathBuf> {
+    std::env::var_os("LIGHTDESKTOP_SEARCH_DIR").map(Into::into).into_iter().collect()
+}
+
+pub fn recent_folder() -> Option<std::path::PathBuf> {
+    None
+}
+
+pub fn search_index(_words: &[String], _limit: usize) -> Result<Vec<(String, bool)>, String> {
+    Err("el índice de Windows no existe aquí".into())
+}
+
+pub fn open_with_args(target: &str, args: &str) -> bool {
+    eprintln!("[vista previa] abrir {target} {args}");
+    true
+}
+
+pub fn open_path(path: &str) -> bool {
+    eprintln!("[vista previa] abrir {path}");
+    true
+}
+
+pub fn extract_icon(_key: &str, _size: u32) -> Option<IconImage> {
+    None
+}
+
+pub fn scan_apps() -> Vec<RawApp> {
+    crate::apps::demo_apps()
+}
+
+pub fn desktop_items() -> Vec<DesktopItem> {
+    let item = |name: &str, file: &str, is_dir: bool| DesktopItem {
+        name: name.to_string(),
+        path: format!("/demo/Desktop/{file}"),
+        is_dir,
+        group: desktop_group(file, is_dir),
+    };
+    vec![
+        item("Visual Studio Code", "Visual Studio Code.lnk", false),
+        item("Steam", "Steam.lnk", false),
+        item("Claude", "Claude.lnk", false),
+        item("Proyectos", "Proyectos", true),
+        item("Facturas 2026", "Facturas 2026", true),
+        item("Presupuesto Q1.xlsx", "Presupuesto Q1.xlsx", false),
+        item("Contrato.pdf", "Contrato.pdf", false),
+        item("Notas reunión.md", "Notas reunión.md", false),
+        item("captura-panel.png", "captura-panel.png", false),
+        item("logo-final.svg", "logo-final.svg", false),
+        item("backup-web.zip", "backup-web.zip", false),
+        item("deploy.ps1", "deploy.ps1", false),
+    ]
+}
+
+pub fn battery() -> Option<Battery> {
+    Some(Battery { percent: 82, charging: false, plugged: true, saver: false })
+}
+
+pub fn health_probe() -> Probe {
+    Probe {
+        done: true,
+        physical_disks: vec![PhysicalDisk {
+            name: "NVMe (vista previa)".into(),
+            media: "SSD".into(),
+            health: "Healthy".into(),
+            size: 1_000_204_886_016,
+        }],
+        battery_wear: Some(0.08),
+        pending_reboot: false,
+    }
+}
+
+pub fn set_autostart(_enabled: bool) -> Result<(), String> {
+    Err("solo disponible en Windows".into())
+}
+
+pub fn install_self() -> Result<String, String> {
+    Err("solo disponible en Windows".into())
+}
+
+pub fn uninstall_self() -> Result<(), String> {
+    Err("solo disponible en Windows".into())
+}
+
+// --- Lo que hace el shell en lugar de Explorer, simulado ------------------------------------
+// No hay teclado global ni registro: lo que "se lanza" o "se apaga" queda apuntado en ficheros
+// de la carpeta de datos, para poder ensayar la lógica fuera de Windows.
+
+fn preview_note(file: &str, line: &str) -> bool {
+    use std::io::Write;
+    let _ = std::fs::create_dir_all(crate::config::data_dir());
+    std::fs::OpenOptions::new().create(true).append(true).open(crate::config::data_dir().join(file)).and_then(|mut f| writeln!(f, "{line}")).is_ok()
+}
+
+pub fn spawn_hotkey_listener(_shell: bool, _win_keys: bool, _on: impl Fn(super::Hotkey) + Send + Sync + 'static) {}
+
+pub fn key_stats() -> (u32, u32, u32, u32) {
+    (0, 0, 0, 0)
+}
+
+pub fn hook_stats() -> (u32, u32) {
+    (0, 0)
+}
+pub fn hook_codes() -> u32 {
+    0
+}
+pub fn is_task_manager() -> bool {
+    false
+}
+
+pub fn window_order() -> Vec<isize> {
+    Vec::new()
+}
+
+pub fn place_switcher(_at: [i32; 4], _focus: bool) -> bool {
+    true
+}
+
+pub fn hide_switcher() {}
+pub fn switcher_has_focus() -> Option<bool> {
+    Some(true)
+}
+
+pub fn place_peek(_at: [i32; 4]) -> bool {
+    true
+}
+
+pub fn show_previews(_host: &'static str, _items: &[(isize, [i32; 4])]) {}
+
+pub fn snap_window(_arrow: super::Arrow) {}
+
+pub fn hotkey_report() -> Vec<(super::Hotkey, &'static str, bool)> {
+    use super::Hotkey::*;
+    let mut table = vec![(Director, "Ctrl+Alt+Espacio", true)];
+    if super::is_shell() {
+        table.extend([
+            (Emergency, "Ctrl+Alt+Mayús+E", true),
+            (Director, "Ctrl+Esc", true),
+            (Director, "Win", true),
+            (Director, "Win (derecha)", true),
+            (Run, "Win+R", true),
+            (Files, "Win+E", true),
+            (ShowDesktop, "Win+D", true),
+            (MinimizeAll, "Win+M", true),
+            (Settings, "Win+I", true),
+            (System, "Win+Pausa", true),
+            (Lock, "Win+L", false),
+            (Switch(1), "Alt+Tab", true),
+            (Windows, "Win+Tab", true),
+            (Snap(super::Arrow::Left), "Win+flechas", true),
+        ]);
+    }
+    table
+}
+
+pub fn hide_minimized_windows() -> bool {
+    true
+}
+pub fn animations_enabled() -> bool {
+    true
+}
+
+pub fn work_areas() -> Vec<[i32; 4]> {
+    monitors().iter().map(|m| [m.x, m.y, m.x + m.width, m.y + m.height]).collect()
+}
+pub fn run_dialog() {
+    preview_note("preview-actions.log", "run");
+}
+pub fn open_files() -> bool {
+    preview_note("preview-actions.log", "files")
+}
+pub fn open_windows_settings() -> bool {
+    preview_note("preview-actions.log", "settings")
+}
+pub fn minimize_all() -> Vec<isize> {
+    preview_note("preview-actions.log", "minimize-all");
+    Vec::new()
+}
+pub fn toggle_show_desktop() {
+    preview_note("preview-actions.log", "show-desktop");
+}
+
+// Volumen y red de mentira: el volumen se guarda en memoria para poder probar la rueda.
+static PREVIEW_VOLUME: std::sync::Mutex<(f32, bool)> = std::sync::Mutex::new((0.62, false));
+
+pub fn volume() -> Option<super::Volume> {
+    if std::env::var("LD_PREVIEW_NO_AUDIO").is_ok() {
+        return None;
+    }
+    let (level, muted) = *PREVIEW_VOLUME.lock().unwrap();
+    Some(super::Volume { level, muted })
+}
+pub fn set_volume(level: f32) -> bool {
+    PREVIEW_VOLUME.lock().unwrap().0 = level.clamp(0.0, 1.0);
+    true
+}
+pub fn set_muted(muted: bool) -> bool {
+    PREVIEW_VOLUME.lock().unwrap().1 = muted;
+    true
+}
+pub fn network() -> super::Network {
+    match std::env::var("LD_PREVIEW_NETWORK").as_deref() {
+        Ok("offline") => super::Network::Offline,
+        Ok("local") => super::Network::Local,
+        _ => super::Network::Internet,
+    }
+}
+pub fn open_sound_settings() -> bool {
+    preview_note("preview-actions.log", "sound-settings")
+}
+pub fn open_network_settings() -> bool {
+    preview_note("preview-actions.log", "network-settings")
+}
+
+pub fn power_available() -> Vec<super::PowerAction> {
+    super::PowerAction::ALL.to_vec()
+}
+pub fn power(action: super::PowerAction) -> Result<(), String> {
+    if std::env::var("LD_PREVIEW_POWER_FAILS").is_ok() {
+        return Err("la vista previa no puede".into());
+    }
+    preview_note("preview-actions.log", &format!("power {}", action.id()));
+    Ok(())
+}
+
+/// Entradas de inicio de mentira: una por línea en `preview-startup.txt`, como
+/// `nombre|orden` o `nombre|orden|off` (desactivada) o `nombre|orden|once` (RunOnce).
+pub fn startup_entries() -> Vec<crate::startup::Entry> {
+    use crate::startup::{Entry, Origin};
+    let text = std::fs::read_to_string(crate::config::data_dir().join("preview-startup.txt")).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.split('|');
+            let (name, command, flag) = (parts.next()?, parts.next()?, parts.next().unwrap_or(""));
+            Some(Entry {
+                name: name.to_string(),
+                command: command.to_string(),
+                origin: if flag == "once" { Origin::RunOnce } else { Origin::Run },
+                machine: false,
+                wow64: false,
+                disabled: flag == "off",
+            })
+        })
+        .collect()
+}
+pub fn startup_already_run() -> Option<String> {
+    if std::env::var("LD_PREVIEW_EXPLORER_STARTED").is_ok() {
+        return Some("explorer".into());
+    }
+    crate::config::data_dir().join("preview-startup-run").exists().then(|| "lightdesktop".to_string())
+}
+pub fn startup_mark_run() {
+    preview_note("preview-startup-run", "1");
+}
+pub fn startup_launch(entry: &crate::startup::Entry) -> bool {
+    preview_note("preview-startup.log", &format!("{}|{}", entry.name, entry.command)) && !entry.command.contains("no-existe")
+}
+
+// --- Modo shell, simulado: lo justo para ensayar al guardián fuera de Windows ---------------
+// El "registro" es un fichero y "arrancar Explorer" deja una línea en otro.
+
+fn preview_shell_file() -> std::path::PathBuf {
+    crate::config::data_dir().join("preview-shell-command")
+}
+
+pub fn shell_window_exists() -> bool {
+    std::env::var("LD_PREVIEW_EXPLORER").is_ok()
+}
+pub fn claim_shell_window() -> bool {
+    true
+}
+pub fn signal_shell_ready() {}
+pub fn session_ending() -> bool {
+    false
+}
+pub fn shell_command() -> Option<String> {
+    std::fs::read_to_string(preview_shell_file()).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+}
+pub fn shell_install() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let command = format!("\"{}\" --shell", exe.display());
+    let _ = std::fs::create_dir_all(crate::config::data_dir());
+    std::fs::write(preview_shell_file(), &command).map_err(|e| e.to_string())?;
+    Ok(command)
+}
+pub fn shell_uninstall() -> Result<bool, String> {
+    if !shell_command().as_deref().map_or(false, crate::shell::is_ours) {
+        return Ok(false);
+    }
+    std::fs::remove_file(preview_shell_file()).map(|_| true).map_err(|e| e.to_string())
+}
+pub fn wait_process_exit(pid: u32) {
+    while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+pub fn start_explorer() -> bool {
+    use std::io::Write;
+    let path = crate::config::data_dir().join("preview-explorer.log");
+    std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| writeln!(f, "explorer")).is_ok()
+}
+pub fn show_info(message: &str) {
+    eprintln!("{message}");
+}
+
+pub fn load_ui_fonts() -> Vec<(String, Vec<u8>)> {
+    Vec::new()
+}
+
+pub fn attach_console() {}
+
+/// Cliente HTTP mínimo para la vista previa: solo habla con este mismo equipo (el servidor de
+/// pruebas de la actualización automática). En Windows se usa WinHTTP.
+pub fn http_get(url: &str, headers: &[(&str, String)], max: usize) -> Result<crate::update::Response, String> {
+    use std::io::{Read, Write};
+    let (secure, host, port, path) = crate::update::split_url(url).ok_or("dirección no válida")?;
+    if secure || !(host == "127.0.0.1" || host == "localhost") {
+        return Err("la vista previa no sale a internet".into());
+    }
+    let mut stream = std::net::TcpStream::connect((host.as_str(), port)).map_err(|e| format!("sin conexión con {host}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+    let mut request = format!("GET {path} HTTP/1.0\r\nHost: {host}:{port}\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
+    request.push_str("\r\n");
+    stream.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    stream.take(max as u64 + 65536).read_to_end(&mut raw).map_err(|e| e.to_string())?;
+    let cut = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("respuesta sin cabeceras")?;
+    let head = String::from_utf8_lossy(&raw[..cut]).to_string();
+    let status = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).ok_or("respuesta sin código")?;
+    let location = head.lines().find_map(|line| line.split_once(':').filter(|(name, _)| name.eq_ignore_ascii_case("location")).map(|(_, value)| value.trim().to_string()));
+    let body = raw[cut + 4..].to_vec();
+    if body.len() > max {
+        return Err("la respuesta es más grande de lo esperado".into());
+    }
+    Ok(crate::update::Response { status, body, location })
+}
+
+static PREVIEW_TOKEN: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+
+pub fn update_token() -> Option<String> {
+    PREVIEW_TOKEN.lock().clone()
+}
+
+pub fn set_update_token(token: Option<&str>) -> Result<(), String> {
+    *PREVIEW_TOKEN.lock() = token.map(str::trim).filter(|token| !token.is_empty()).map(str::to_string);
+    Ok(())
+}
+
+pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) {
+    let started = std::time::Instant::now();
+    while std::path::Path::new(&format!("/proc/{pid}")).exists() && started.elapsed() < timeout {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+pub fn show_error(message: &str) {
+    eprintln!("{message}");
+}
+
+// --- Permisos de administrador (solo Windows) --------------------------------------------------
+
+/// `LIGHTDESKTOP_TOOLKIT_DIR` solo existe en la vista previa, para probar sin Program Files.
+pub fn toolkit_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("LIGHTDESKTOP_TOOLKIT_DIR").map(Into::into)
+}
+
+pub fn is_elevated() -> bool {
+    false
+}
+
+pub fn run_admin(_exe: &std::path::Path, _params: &str, _visible: bool) -> Result<(), String> {
+    Err("solo funciona en Windows".into())
+}
+
+pub fn run_powershell_admin(_script: &std::path::Path) -> Result<(), String> {
+    Err("solo funciona en Windows".into())
+}
+
+/// Carpeta con `lectura.jsonl` y `ultimo.jsonl` de ejemplo, para ver la pestaña «Optimizar».
+fn optimize_demo() -> Option<std::path::PathBuf> {
+    std::env::var_os("LIGHTDESKTOP_OPTIMIZE_DEMO").map(Into::into)
+}
+
+pub fn powershell_reader(_script: &std::path::Path, _args: &str) -> Result<std::process::Child, String> {
+    let demo = optimize_demo().ok_or("solo funciona en Windows")?;
+    std::process::Command::new("cat").arg(demo.join("lectura.jsonl")).stdout(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())
+}
+
+/// Va escribiendo el resultado de ejemplo línea a línea, como haría el proceso elevado.
+pub struct AdminJob(std::thread::JoinHandle<()>);
+
+impl AdminJob {
+    pub fn running(&self) -> bool {
+        !self.0.is_finished()
+    }
+}
+
+pub fn run_admin_job(_exe: &std::path::Path, _params: &str) -> Result<AdminJob, String> {
+    let demo = optimize_demo().ok_or("solo funciona en Windows")?;
+    let out = toolkit_dir().and_then(|d| Some(d.parent()?.join("Estado"))).ok_or("falta LIGHTDESKTOP_TOOLKIT_DIR")?;
+    let lines = std::fs::read_to_string(demo.join("ultimo.jsonl")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    std::fs::write(out.join("ultimo.jsonl"), "").map_err(|e| e.to_string())?;
+    Ok(AdminJob(std::thread::spawn(move || {
+        let mut text = String::new();
+        for line in lines.lines() {
+            text.push_str(line);
+            text.push('\n');
+            let _ = std::fs::write(out.join("ultimo.jsonl"), &text);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+    })))
+}
+
+pub fn run_script_admin(script: &std::path::Path, args: &str) -> Result<AdminJob, String> {
+    run_admin_job(script, args)
+}
+
+pub fn user_sid() -> Option<String> {
+    Some("S-1-5-21-0-0-0-1001".into())
+}
+
+pub struct Signal;
+
+impl Signal {
+    pub fn new(_name: &str) -> Option<Self> {
+        Some(Self)
+    }
+
+    pub fn set(&self) {}
+}
+
+/// El resultado de ejemplo está grabado: no puede llevar el número de esta tanda.
+pub fn is_own_run(text: &str, _run: &str) -> bool {
+    !text.is_empty()
+}
+
+pub fn create_admin_dir(path: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir(path).map_err(|e| e.to_string())
+}
+
+pub fn own_by_admins(_path: &std::path::Path) -> Result<(), String> {
+    Ok(())
+}

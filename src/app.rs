@@ -1,0 +1,386 @@
+//! Ventana raíz (la barra del monitor principal) y las secundarias: las barras de los demás
+//! monitores, una capa de escritorio por monitor y el Director.
+
+use crate::config::FullscreenBar;
+use crate::platform::{self, BarLayer, Monitor};
+use crate::state::{bar_viewport, desktop_viewport, launcher_viewport, peek_viewport, switcher_viewport, Shared};
+use crate::theme;
+use crate::ui::{bar, desktop, launcher, switcher};
+use eframe::egui;
+use parking_lot::Mutex;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub struct LightDesktopApp {
+    shared: Arc<Shared>,
+    /// Estado de cada barra y de cada capa de escritorio, por índice de monitor.
+    bars: Vec<Arc<Mutex<bar::BarUi>>>,
+    desktops: Vec<Arc<Mutex<desktop::DesktopUi>>>,
+    launcher: Arc<Mutex<launcher::LauncherUi>>,
+    switcher: Arc<Mutex<switcher::SwitcherUi>>,
+    peek_placed: Arc<Mutex<Option<[i32; 4]>>>,
+    last_maintenance: Instant,
+    styled: Option<(crate::config::Accent, crate::config::UiStyle)>,
+    bar_hidden: bool,
+    /// Barras secundarias que tienen hueco reservado en pantalla.
+    placed_bars: usize,
+    tray_prune_tick: u32,
+    tray_retry_at: Instant,
+    /// Unidades extraíbles que ya se han visto (`None`: aún no se ha mirado).
+    removable: Option<Vec<String>>,
+    /// `--no-shell`: no toca la barra de Windows ni reserva espacio (pruebas).
+    touch_shell: bool,
+    /// Modo shell: la capa de escritorio ya es la ventana de shell de la sesión.
+    shell_claimed: bool,
+    /// Modo shell: ya se avisó a Winlogon de que el escritorio está listo.
+    shell_ready: bool,
+}
+
+impl LightDesktopApp {
+    pub fn new(cc: &eframe::CreationContext<'_>, shared: Arc<Shared>, touch_shell: bool) -> Self {
+        shared.set_ctx(cc.egui_ctx.clone());
+        theme::install_fonts(&cc.egui_ctx);
+        if let Some(render) = &cc.wgpu_render_state {
+            theme::set_software_drawing(render.adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu);
+        }
+        Self {
+            shared,
+            bars: Vec::new(),
+            desktops: Vec::new(),
+            launcher: Arc::new(Mutex::new(launcher::LauncherUi::default())),
+            switcher: Default::default(),
+            peek_placed: Default::default(),
+            last_maintenance: Instant::now() - Duration::from_secs(10),
+            styled: None,
+            bar_hidden: false,
+            placed_bars: 0,
+            tray_prune_tick: 0,
+            tray_retry_at: Instant::now(),
+            removable: None,
+            touch_shell,
+            shell_claimed: false,
+            shell_ready: false,
+        }
+    }
+
+    fn monitors(&self) -> Vec<Monitor> {
+        let monitors = self.shared.shell.read().monitors.clone();
+        if monitors.is_empty() {
+            vec![Monitor::fallback()]
+        } else {
+            monitors
+        }
+    }
+
+    /// Mantiene cada barra en su monitor y la de Windows fuera de la vista.
+    fn maintain(&mut self, ctx: &egui::Context, monitors: &[Monitor]) {
+        if self.last_maintenance.elapsed() < Duration::from_millis(400) {
+            return;
+        }
+        self.last_maintenance = Instant::now();
+        let bar_cfg = self.shared.config.read().bar.clone();
+
+        let bars = if !bar_cfg.enabled {
+            0
+        } else if bar_cfg.all_monitors {
+            monitors.len()
+        } else {
+            1
+        };
+        if bar_cfg.enabled {
+            if self.bar_hidden {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                self.bar_hidden = false;
+            }
+        } else if !self.bar_hidden {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.bar_hidden = true;
+        }
+
+        if self.touch_shell {
+            // Con un juego o un vídeo a pantalla completa, la barra de ese monitor cambia de capa.
+            let fullscreen = self.shared.shell.read().fullscreen_monitor;
+            for (index, monitor) in monitors.iter().enumerate().take(bars) {
+                // Qué hace entonces lo decide Ajustes › Barra.
+                let layer = match (bar_cfg.on_fullscreen, fullscreen == Some(index)) {
+                    (FullscreenBar::OnTop, _) => BarLayer::Insist,
+                    (_, false) => BarLayer::Top,
+                    (FullscreenBar::Yield, true) => BarLayer::Bottom,
+                    (FullscreenBar::Reveal, true) => BarLayer::Reveal,
+                };
+                platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height, layer);
+            }
+            // Monitores desconectados o barras desactivadas: devuelven su hueco.
+            for index in bars..self.placed_bars.max(bars) {
+                platform::release_bar_at(index);
+            }
+            self.placed_bars = bars;
+            // Como shell no hay barra de Windows que esconder.
+            if !platform::is_shell() {
+                platform::set_native_taskbar_hidden(bar_cfg.enabled && bar_cfg.hide_native_taskbar);
+            }
+        }
+        if platform::is_shell() {
+            if !self.shell_claimed {
+                self.shell_claimed = platform::claim_shell_window();
+            }
+            // "Listo" es con la barra ya en pantalla (o, si está desactivada, con el escritorio).
+            if !self.shell_ready && (self.placed_bars > 0 || self.shell_claimed) {
+                platform::signal_shell_ready();
+                self.shell_ready = true;
+            }
+        }
+
+        // Un USB recién conectado: con Explorer avisa él.
+        if platform::is_shell() {
+            let now: Vec<String> = {
+                let metrics = self.shared.metrics.read();
+                metrics.disks.iter().filter(|d| d.removable).map(|d| d.mount.trim_end_matches(['\\', '/']).to_string()).collect()
+            };
+            if self.removable.as_ref() != Some(&now) {
+                for name in self.removable.iter().flat_map(|before| now.iter().filter(|name| !before.contains(name))) {
+                    self.shared.widgets.write().toast(&format!("Se ha conectado {name}"), "Ábrelo desde el Explorador de archivos; se expulsa en Director › Dispositivo.", crate::widgets::ToastLevel::Info, 8);
+                }
+                // Hasta la primera lectura de discos no se sabe qué estaba ya puesto.
+                if !self.shared.metrics.read().disks.is_empty() {
+                    self.removable = Some(now);
+                }
+            }
+        }
+
+        // Bandeja propia: solo tiene sentido si la barra de Windows está oculta (si no, habría dos).
+        // Como shell no hay otra bandeja: la propia va siempre.
+        let want_tray = bar_cfg.enabled
+            && if platform::is_shell() {
+                true
+            } else {
+                bar_cfg.tray && if cfg!(windows) { self.touch_shell && bar_cfg.hide_native_taskbar } else { true }
+            };
+        if want_tray != platform::tray_active() {
+            if !want_tray {
+                platform::tray_stop();
+                self.tray_retry_at = Instant::now();
+            } else if Instant::now() >= self.tray_retry_at {
+                // Si no consigue arrancar no se insiste en cada vuelta.
+                self.tray_retry_at = Instant::now() + Duration::from_secs(30);
+                let shared = self.shared.clone();
+                platform::tray_start(move || shared.repaint_bar());
+            }
+            self.shared.repaint_bar();
+        } else if want_tray {
+            self.tray_prune_tick = self.tray_prune_tick.wrapping_add(1);
+            if self.tray_prune_tick % 12 == 0 {
+                platform::tray_prune();
+            }
+            // Los globos de aviso de los programas salen como avisos de LightDesktop.
+            let balloons = platform::tray_take_balloons();
+            if !balloons.is_empty() {
+                let mut widgets = self.shared.widgets.write();
+                for (title, text) in balloons {
+                    let title = if title.trim().is_empty() { "Aviso" } else { title.as_str() };
+                    widgets.toast(title, &text, crate::widgets::ToastLevel::Info, 8);
+                }
+                drop(widgets);
+                self.shared.repaint_all();
+            }
+        }
+    }
+}
+
+/// Posición y tamaño de una ventana que ocupa un monitor entero, en puntos lógicos.
+fn monitor_geometry(monitor: &Monitor) -> (egui::Pos2, egui::Vec2) {
+    let [x, y] = monitor.logical_pos();
+    let [w, h] = monitor.logical_size();
+    (egui::pos2(x, y), egui::vec2(w, h))
+}
+
+impl eframe::App for LightDesktopApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let beat = &self.shared.ui_beat;
+        beat.logic.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        beat.minimized.store(ctx.input(|i| i.viewport().minimized) == Some(true), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.shared.ui_beat.frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.shared.ui_beat.bar_wanted.store(false, std::sync::atomic::Ordering::Relaxed);
+        *self.shared.ui_beat.last_frame.lock() = Instant::now();
+        if self.shared.quitting() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        // El estilo visual se fija antes de dibujar nada: todas las ventanas leen la misma paleta.
+        let look = {
+            let cfg = self.shared.config.read();
+            (cfg.accent, cfg.style)
+        };
+        theme::set_style(look.1);
+        if self.styled != Some(look) {
+            theme::install_style(&ctx, theme::accent(look.0));
+            self.styled = Some(look);
+            self.shared.repaint_all();
+        }
+        let monitors = self.monitors();
+        self.maintain(&ctx, &monitors);
+        while self.bars.len() < monitors.len() {
+            self.bars.push(Arc::new(Mutex::new(bar::BarUi::default())));
+            self.desktops.push(Arc::new(Mutex::new(desktop::DesktopUi::default())));
+        }
+
+        // La barra del monitor principal es esta misma ventana.
+        bar::draw(ui, &self.shared, &mut self.bars[0].lock(), 0);
+
+        let cfg = self.shared.config.read().clone();
+        let bar_height = if cfg.bar.enabled { cfg.bar.height } else { 0.0 };
+        let bar_top = cfg.bar.position == crate::config::BarPosition::Top;
+
+        // Barras de los demás monitores.
+        if cfg.bar.enabled && cfg.bar.all_monitors {
+            for (index, monitor) in monitors.iter().enumerate().skip(1) {
+                let (pos, size) = monitor_geometry(monitor);
+                let y = if bar_top { pos.y } else { pos.y + size.y - bar_height };
+                let shared = self.shared.clone();
+                let state = self.bars[index].clone();
+                ctx.show_viewport_deferred(
+                    bar_viewport(index),
+                    egui::ViewportBuilder::default()
+                        .with_title(platform::bar_title(index))
+                        .with_decorations(false)
+                        .with_taskbar(false)
+                        .with_resizable(false)
+                        .with_active(false)
+                        .with_always_on_top()
+                        .with_position([pos.x, y])
+                        .with_inner_size([size.x, bar_height]),
+                    move |ui, _class| {
+                        bar::draw(ui, &shared, &mut state.lock(), index);
+                    },
+                );
+            }
+        }
+
+        // Capa de escritorio: en todos los monitores o solo en el de los widgets.
+        if cfg.desktop.enabled {
+            let content = cfg.desktop.content_monitor.min(monitors.len() - 1);
+            for (index, monitor) in monitors.iter().enumerate() {
+                if !cfg.desktop.all_monitors && index != content {
+                    continue;
+                }
+                let (mut pos, mut size) = monitor_geometry(monitor);
+                // Vista previa fuera de Windows: el escritorio se coloca junto a la barra, no debajo.
+                let has_bar = cfg.bar.enabled && (index == 0 || cfg.bar.all_monitors);
+                if !platform::DESKTOP_UNDER_BAR && has_bar {
+                    size.y -= bar_height;
+                    if bar_top {
+                        pos.y += bar_height;
+                    }
+                }
+                let shared = self.shared.clone();
+                let state = self.desktops[index].clone();
+                ctx.show_viewport_deferred(
+                    desktop_viewport(index),
+                    egui::ViewportBuilder::default()
+                        .with_title(platform::desktop_title(index))
+                        .with_decorations(false)
+                        .with_taskbar(false)
+                        .with_resizable(false)
+                        .with_active(false)
+                        .with_position(pos)
+                        .with_inner_size(size),
+                    move |ui, _class| {
+                        desktop::draw(ui, &shared, &mut state.lock(), index);
+                    },
+                );
+            }
+        }
+
+        let switching = self.shared.switcher.lock().as_ref().map(|s| (s.windows.len(), s.monitor.min(monitors.len() - 1), s.pinned, s.quiet()));
+        if let Some((_, _, _, Some(quiet))) = switching {
+            ctx.request_repaint_after(quiet);
+        } else if let Some((count, monitor, pinned, None)) = switching {
+            let rect = switcher::geometry(count, &monitors[monitor]);
+            let shared = self.shared.clone();
+            let state = self.switcher.clone();
+            ctx.show_viewport_deferred(
+                switcher_viewport(),
+                egui::ViewportBuilder::default()
+                    .with_title(platform::SWITCHER_TITLE)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_resizable(false)
+                    .with_active(pinned)
+                    .with_always_on_top()
+                    .with_position(rect.min)
+                    .with_inner_size(rect.size()),
+                move |ui, _class| switcher::draw(ui, &shared, &mut state.lock()),
+            );
+        } else {
+            platform::show_previews(platform::SWITCHER_TITLE, &[]);
+        }
+
+        // La miniatura del botón que tiene el ratón encima.
+        let peek = self.shared.peek.lock().clone().filter(|p| cfg.bar.enabled && p.monitor < monitors.len());
+        if let Some(peek) = peek {
+            let monitor = &monitors[peek.monitor];
+            let (rect, scale) = (switcher::peek_geometry(&peek, monitor, bar_height, bar_top), monitor.scale);
+            let shared = self.shared.clone();
+            let placed = self.peek_placed.clone();
+            ctx.show_viewport_deferred(
+                peek_viewport(),
+                egui::ViewportBuilder::default()
+                    .with_title(platform::PEEK_TITLE)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_resizable(false)
+                    .with_active(false)
+                    .with_mouse_passthrough(true)
+                    .with_always_on_top()
+                    .with_position(rect.min)
+                    .with_inner_size(rect.size()),
+                move |ui, _class| switcher::draw_peek(ui, &shared, &mut placed.lock(), &peek, rect, scale),
+            );
+        } else {
+            *self.peek_placed.lock() = None;
+            platform::show_previews(platform::PEEK_TITLE, &[]);
+        }
+
+        let (launcher_open, launcher_monitor) = {
+            let ui_state = self.shared.ui.lock();
+            (ui_state.launcher_open, ui_state.launcher_monitor.min(monitors.len() - 1))
+        };
+        if launcher_open {
+            let (pos, size) = monitor_geometry(&monitors[launcher_monitor]);
+            let shared = self.shared.clone();
+            let state = self.launcher.clone();
+            ctx.show_viewport_deferred(
+                launcher_viewport(),
+                egui::ViewportBuilder::default()
+                    .with_title(platform::LAUNCHER_TITLE)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_resizable(false)
+                    .with_always_on_top()
+                    .with_position(pos)
+                    .with_inner_size(size),
+                move |ui, _class| {
+                    launcher::draw(ui, &shared, &mut state.lock());
+                },
+            );
+        }
+    }
+
+    fn on_exit(&mut self) {
+        if self.touch_shell {
+            platform::release_bar();
+            platform::restore_native_taskbar();
+        }
+        self.shared.request_quit();
+        self.shared.usage.lock().save_if_dirty();
+        self.shared.save_config();
+    }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        theme::bg1().to_normalized_gamma_f32()
+    }
+}

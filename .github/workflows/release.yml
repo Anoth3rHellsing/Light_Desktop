@@ -1,0 +1,66 @@
+name: Release
+
+# Al subir una etiqueta vX.Y.Z se compila LightDesktop.exe y se publica como release:
+# el histórico de versiones queda en la pestaña Releases del repositorio.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publicar ${{ github.ref_name }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: La etiqueta coincide con Cargo.toml
+        shell: bash
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con la versión $version de Cargo.toml"
+            exit 1
+          fi
+
+      - name: Rust estable
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        shell: bash
+        run: cargo test --locked
+
+      - name: Compilar LightDesktop.exe (release)
+        shell: bash
+        run: cargo build --release --locked
+
+      - name: Empaquetar
+        shell: bash
+        run: |
+          mkdir dist
+          cp target/release/LightDesktop.exe dist/LightDesktop.exe
+          cp README.md LICENSE dist/
+          (cd dist && 7z a -tzip "LightDesktop-${GITHUB_REF_NAME}-windows-x64.zip" LightDesktop.exe README.md LICENSE > /dev/null)
+          (cd dist && sha256sum LightDesktop.exe "LightDesktop-${GITHUB_REF_NAME}-windows-x64.zip" > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Crear la release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" \
+            dist/LightDesktop.exe \
+            "dist/LightDesktop-${GITHUB_REF_NAME}-windows-x64.zip" \
+            dist/SHA256SUMS.txt \
+            --title "LightDesktop ${GITHUB_REF_NAME}" \
+            --generate-notes $prerelease
