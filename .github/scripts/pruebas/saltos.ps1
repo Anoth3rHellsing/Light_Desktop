@@ -163,8 +163,13 @@ function OpenMenu([string]$shot) {
     Start-Sleep -Seconds 3
     [T]::Click(1650, 38)
     [System.Windows.Forms.SendKeys]::SendWait('Saltarina'); Start-Sleep -Seconds 3
-    [T]::RightClick(386, 240); Start-Sleep -Seconds 2
-    if ($shot) { Shot $shot; Picture $shot }
+    $frames = (State).ui.director_frames
+    [T]::RightClick(386, 240); $clicked = [Diagnostics.Stopwatch]::StartNew()
+    # Se da por dibujado cuando el Director lleva medio segundo sin fotogramas nuevos: sin gráfica, tarda.
+    $last = -1; $ui = $null
+    while ($clicked.Elapsed.TotalSeconds -lt 8) { $ui = (State).ui; if ($ui.director_frames -eq $last -and $ui.director_frames -gt $frames + 1) { break }; $last = $ui.director_frames; Start-Sleep -Milliseconds 500 }
+    & Data "dibujar $shot" @{ fotogramas = $ui.director_frames - $frames; ultimo_ms = $ui.director_ms; espera_ms = $clicked.ElapsedMilliseconds; sin_grafica = $ui.software_drawing }
+    Shot $shot; Picture $shot
 }
 # El trozo de la captura donde está el menú, pequeño y dentro del log: los artefactos no siempre se pueden bajar.
 function Picture([string]$name) {
