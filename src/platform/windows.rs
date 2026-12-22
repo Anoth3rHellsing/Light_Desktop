@@ -37,7 +37,7 @@ mod quick;
 mod shellmode;
 mod tray;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
-pub use drag::{TRACE as DRAG_TRACE, drag_over, watch_drags};
+pub use drag::{drag_over, watch_drags};
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
@@ -1189,6 +1189,13 @@ pub fn place_switcher(at: [i32; 4], focus: bool) -> bool {
         }
         true
     }
+}
+
+/// ¿Está el ratón ahora mismo dentro de ese rectángulo de la pantalla?
+pub fn cursor_in([left, top, right, bottom]: [i32; 4]) -> Option<bool> {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.ok()?;
+    Some(at.x >= left && at.x < right && at.y >= top && at.y < bottom)
 }
 
 /// La miniatura de un botón de la barra: encima de todo y sin tomar el foco.

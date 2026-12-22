@@ -22,11 +22,11 @@ const ROOMY: f32 = 124.0;
 
 /// Lo que hay que esperar sobre un botón para ver su miniatura.
 const PEEK_AFTER: Duration = Duration::from_millis(400);
-/// Con una ya a la vista, para pasar a la de otro botón. No es cero: camino de las miniaturas se
-/// puede rozar el botón de al lado.
+/// Con una ya a la vista, para pasar a la de otro botón, y solo si no se va camino de ella: en
+/// diagonal se cruzan los botones de al lado.
 const PEEK_SWITCH: Duration = Duration::from_millis(120);
 /// Lo que aguanta la miniatura desde que el ratón deja el botón: el rato de llegar hasta ella.
-const PEEK_LINGER: Duration = Duration::from_millis(350);
+const PEEK_LINGER: Duration = Duration::from_millis(400);
 /// Con algo a cuestas, lo que hay que pararse para que la ventana venga al frente.
 pub const DROP_AFTER: Duration = Duration::from_millis(500);
 /// Por debajo de esto es un clic con mal pulso, no un arrastre.
@@ -217,8 +217,9 @@ struct Hover {
 
 impl Hover {
     /// `over`: botón con el ratón encima. `shown`: el de la miniatura a la vista. `inside`: el ratón
-    /// está en la propia miniatura. Devuelve cuál toca enseñar y cuándo volver a mirar.
-    fn step(&mut self, now: Instant, over: Option<isize>, shown: Option<isize>, inside: bool) -> (Option<isize>, Option<Duration>) {
+    /// está en la propia miniatura; `toward`: va hacia ella. Devuelve cuál toca enseñar y cuándo
+    /// volver a mirar.
+    fn step(&mut self, now: Instant, over: Option<isize>, shown: Option<isize>, inside: bool, toward: bool) -> (Option<isize>, Option<Duration>) {
         let left_of = |total: Duration, since: Instant| total.checked_sub(now.saturating_duration_since(since)).filter(|d| !d.is_zero());
         let result = match over {
             None => {
@@ -240,7 +241,7 @@ impl Hover {
                     self.muted = None;
                 }
                 let since = match self.over {
-                    Some((before, since)) if before == key => since,
+                    Some((before, since)) if before == key && !(toward && shown.is_some()) => since,
                     _ => now,
                 };
                 self.over = Some((key, since));
@@ -317,7 +318,8 @@ pub struct Taskbar {
     /// Lo que hay dibujado, en píxeles de pantalla (para las pruebas).
     pub buttons: Vec<Shown>,
     pub cards: Vec<(isize, [i32; 4])>,
-    pub trace: Vec<String>,
+    /// Dónde está la ventana de las miniaturas.
+    pub peek: Option<[i32; 4]>,
 }
 
 pub struct Shown {
@@ -340,6 +342,8 @@ pub struct WindowsUi {
     hover: Hover,
     drop: Dwell,
     drag: Option<Drag>,
+    /// Altura del ratón en el fotograma anterior.
+    last_y: Option<f32>,
     /// Insignias ya subidas a la GPU, con su versión.
     badges: HashMap<isize, (u64, egui::TextureHandle)>,
 }
@@ -462,17 +466,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         }
         (i.pointer.latest_pos(), i.pointer.primary_down(), press, release)
     });
-    let raw: Vec<String> = ui.input(|i| i.events.iter().filter_map(|e| match e {
-        egui::Event::PointerButton { pos, pressed, .. } => Some(format!("{}@{:.0},{:.0}", if *pressed { "abajo" } else { "arriba" }, pos.x, pos.y)),
-        egui::Event::PointerMoved(p) => Some(format!("{:.0}", p.x)),
-        egui::Event::PointerGone => Some("fuera".into()),
-        _ => None,
-    }).collect());
-    if !raw.is_empty() {
-        let mut t = shared.taskbar.lock();
-        t.trace.push(format!("[{}] drag={:?} izq={left:.0} ancho={:.0}", raw.join(" "), state.drag.as_ref().map(|d| (d.key, d.moved)), row.width));
-        if t.trace.len() > 60 { t.trace.remove(0); }
-    }
     if let Some(from) = press {
         let under = button_at(from.x - left, row.width, row.shown).filter(|_| bar.contains(from));
         state.drag = under.map(|i| Drag { key: row.buttons[i].key(), grab: from.x - at_slot(i).center().x, from, moved: false });
@@ -622,7 +615,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     if release {
         if moving.is_some() {
             let new: Vec<isize> = preview.iter().flat_map(|b| b.windows.iter().copied()).collect();
-            { let mut t = shared.taskbar.lock(); let o = format!("SOLTADO center={center:.0} {:?} -> {new:?}", t.order); t.trace.push(o); }
             reorder(&mut shared.taskbar.lock().order, &new);
             state.hover.muted = moving_key;
             ui.ctx().request_repaint();
@@ -640,7 +632,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     let single = carried_over.as_ref().filter(|b| b.windows.len() == 1).map(Button::key);
     let (fire, drop_wait) = state.drop.step(now, single, shell.foreground);
     if let Some(hwnd) = fire {
-        platform::DRAG_TRACE.lock().push(format!("traer {hwnd} con {}", shell.foreground));
         platform::bring_window(hwnd);
     }
 
@@ -652,8 +643,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     // La ventana que daba nombre al grupo puede haberse cerrado.
     let current = |hwnd: isize| row.buttons.iter().find(|b| b.windows.contains(&hwnd)).map(Button::key);
     let before = shared.peek.lock().as_ref().filter(|p| p.monitor == monitor).and_then(|p| p.wins.iter().find_map(|w| current(w.hwnd)));
-    let inside = shared.peek_hover.load(std::sync::atomic::Ordering::Relaxed);
-    let (key, wait) = if moving.is_some() { (None, None) } else { state.hover.step(now, over, before, inside) };
+    // Se le pregunta a Windows: el aviso de esa otra ventana puede llegar tarde.
+    let inside = shared.taskbar.lock().peek.and_then(platform::cursor_in).unwrap_or_else(|| shared.peek_hover.load(std::sync::atomic::Ordering::Relaxed));
+    let y = carried.or(pointer).map(|at| if top_bar { at.y } else { -at.y });
+    let toward = matches!((state.last_y, y), (Some(before), Some(now)) if now > before);
+    state.last_y = y;
+    let (key, wait) = if moving.is_some() { (None, None) } else { state.hover.step(now, over, before, inside, toward) };
     let peek = key.and_then(|key| {
         let slot = row.buttons.iter().take(row.shown).position(|b| b.key() == key)?;
         let wins = row.buttons[slot].windows.iter().filter_map(|h| shell.windows.iter().find(|w| w.hwnd == *h)).cloned().collect();
@@ -790,32 +785,35 @@ mod tests {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         let mut hover = Hover::default();
-        assert_eq!(hover.step(at(0), Some(1), None, false), (None, Some(PEEK_AFTER)));
-        assert_eq!(hover.step(at(400), Some(1), None, false).0, Some(1));
+        assert_eq!(hover.step(at(0), Some(1), None, false, false), (None, Some(PEEK_AFTER)));
+        assert_eq!(hover.step(at(400), Some(1), None, false, false).0, Some(1));
         // Rozar el botón de al lado camino de la miniatura no la cambia; pararse en él, sí.
-        assert_eq!(hover.step(at(450), Some(2), Some(1), false).0, Some(1));
-        assert_eq!(hover.step(at(600), Some(2), Some(1), false).0, Some(2));
+        assert_eq!(hover.step(at(450), Some(2), Some(1), false, false).0, Some(1));
+        assert_eq!(hover.step(at(600), Some(2), Some(1), false, false).0, Some(2));
+        // En diagonal hacia la miniatura se puede tardar lo que haga falta.
+        assert_eq!(hover.step(at(610), Some(3), Some(2), false, true).0, Some(2));
+        assert_eq!(hover.step(at(690), Some(3), Some(2), false, true).0, Some(2));
         // Por el hueco entre la barra y la miniatura aguanta, y dentro se queda.
-        assert_eq!(hover.step(at(700), None, Some(2), false).0, Some(2));
-        assert_eq!(hover.step(at(900), None, Some(2), true), (Some(2), None));
-        assert_eq!(hover.step(at(9000), None, Some(2), false).0, Some(2));
-        assert_eq!(hover.step(at(9000 + 350), None, Some(2), false).0, None);
+        assert_eq!(hover.step(at(700), None, Some(2), false, false).0, Some(2));
+        assert_eq!(hover.step(at(900), None, Some(2), true, false), (Some(2), None));
+        assert_eq!(hover.step(at(9000), None, Some(2), false, false).0, Some(2));
+        assert_eq!(hover.step(at(9000 + 400), None, Some(2), false, false).0, None);
     }
 
     #[test]
     fn a_click_opens_the_list_and_another_closes_it() {
         let t0 = Instant::now() + Duration::from_secs(5);
         let mut hover = Hover::default();
-        assert_eq!(hover.step(t0, Some(1), None, false).0, None);
+        assert_eq!(hover.step(t0, Some(1), None, false, false).0, None);
         hover.toggle(1, t0);
-        assert_eq!(hover.step(t0, Some(1), None, false).0, Some(1));
+        assert_eq!(hover.step(t0, Some(1), None, false, false).0, Some(1));
         hover.toggle(1, t0);
-        assert_eq!(hover.step(t0, Some(1), Some(1), false).0, None);
+        assert_eq!(hover.step(t0, Some(1), Some(1), false, false).0, None);
         // Hasta que el ratón sale y vuelve a entrar no reaparece.
-        assert_eq!(hover.step(t0 + Duration::from_secs(9), Some(1), None, false).0, None);
-        hover.step(t0 + Duration::from_secs(10), None, None, false);
-        hover.step(t0 + Duration::from_secs(11), Some(1), None, false);
-        assert_eq!(hover.step(t0 + Duration::from_secs(12), Some(1), None, false).0, Some(1));
+        assert_eq!(hover.step(t0 + Duration::from_secs(9), Some(1), None, false, false).0, None);
+        hover.step(t0 + Duration::from_secs(10), None, None, false, false);
+        hover.step(t0 + Duration::from_secs(11), Some(1), None, false, false);
+        assert_eq!(hover.step(t0 + Duration::from_secs(12), Some(1), None, false, false).0, Some(1));
     }
 
     #[test]

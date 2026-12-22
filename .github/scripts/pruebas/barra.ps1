@@ -34,17 +34,11 @@ static class P {
 $dragger = @'
 using System; using System.Drawing; using System.IO; using System.Windows.Forms;
 static class P {
-    static string last = "";
-    static string T() { return ((long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds % 1000000).ToString(); }
     [STAThread] static void Main(string[] a) {
         Form f = new Form { Text = "origen", StartPosition = FormStartPosition.Manual, Location = new Point(40, 700), Size = new Size(300, 220), BackColor = Color.DarkOrange };
-        f.GiveFeedback += (s, e) => { if (last != e.Effect.ToString()) { last = e.Effect.ToString(); File.AppendAllText(a[1] + ".log", T() + " efecto " + last + " en " + Cursor.Position + "\n"); } };
-        f.QueryContinueDrag += (s, e) => { if (e.Action != DragAction.Continue || e.KeyState == 0) File.AppendAllText(a[1] + ".log", T() + " " + e.Action + " teclas " + e.KeyState + " en " + Cursor.Position + "\n"); };
         f.MouseDown += (s, e) => {
             DataObject data = new DataObject(DataFormats.FileDrop, new string[] { a[0] });
-            File.AppendAllText(a[1] + ".log", T() + " empieza\n"); last = "";
             DragDropEffects end = f.DoDragDrop(data, DragDropEffects.Copy | DragDropEffects.Move);
-            File.AppendAllText(a[1] + ".log", T() + " acaba " + end + " en " + Cursor.Position + "\n");
             File.AppendAllText(a[1], end + "\n");
         };
         Application.Run(f);
@@ -119,7 +113,6 @@ Check 'clic-central' (WaitFor { -not [M]::IsWindow([IntPtr]$two) } 5)
 
 # --- Un archivo parado sobre un botón ---
 $home0 = @(190, 830)
-function Trace() { (State).shell.taskbar.drag | ForEach-Object { & 'Data' 'barra' $_ }; Get-Content "$ends.log" | ForEach-Object { & 'Data' 'origen' $_ }; Set-Content "$ends.log" '' -NoNewline }
 function DragTo([int[]]$button, [scriptblock]$then) {
     [T]::Move($home0[0], $home0[1]); [T]::Press($home0[0], $home0[1]); [T]::Glide($home0[0], $home0[1], $button[0], $button[1])
     & $then
@@ -133,7 +126,6 @@ DragTo $at {
     [T]::Glide($at[0], $at[1], 900, 560); Start-Sleep -Milliseconds 300; [T]::Release()
 }
 $got = WaitFor { (DropLine) -eq 'beta 1|nota.txt' } 5
-Trace
 Check 'archivo-sobre-boton' ($dragged -and $got) "al frente: $dragged ($took ms desde que llega) · recibido: $(DropLine)"
 
 # --- Soltarlo en la propia barra no es nada ---
@@ -141,7 +133,6 @@ Check 'archivo-sobre-boton' ($dragged -and $got) "al frente: $dragged ($took ms 
 DragTo $at { Start-Sleep -Milliseconds 150; [T]::Release(); [T]::Move($at[0] + 2, $at[1]) }
 [void](WaitFor { @(Get-Content $ends).Count -gt $count } 5)
 $end = @(Get-Content $ends) | Select-Object -Skip $count
-Trace
 Check 'soltar-en-la-barra' ("$end" -eq 'None' -and (Test-Path $file)) "el origen recibe: $end"
 
 # --- Muchas ventanas: la aplicación, en un botón ---
@@ -189,7 +180,6 @@ function FileToGroup([string]$title, [string]$name) {
         [T]::Glide($c[0], $c[1], 1000, 600); Start-Sleep -Milliseconds 600; [T]::Release()
     }
     $got = WaitFor { (DropLine) -eq "$title|nota.txt" } 5
-Trace
     Check $name ($dragged -and $got) "al frente: $dragged · recibido: $(DropLine)"
 }
 FileToGroup 'alfa 6' 'archivo-sobre-grupo'

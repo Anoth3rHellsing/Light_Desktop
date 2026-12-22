@@ -380,6 +380,10 @@ pub fn switcher_has_focus() -> Option<bool> {
     Some(true)
 }
 
+pub fn cursor_in(_rect: [i32; 4]) -> Option<bool> {
+    None
+}
+
 pub fn place_peek(_at: [i32; 4]) -> bool {
     true
 }
@@ -704,5 +708,3 @@ pub fn create_admin_dir(path: &std::path::Path) -> Result<(), String> {
 pub fn own_by_admins(_path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
-
-pub static DRAG_TRACE: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());

@@ -579,7 +579,9 @@ impl Shared {
         }
         if peek.is_none() {
             self.peek_hover.store(false, Ordering::Relaxed);
-            self.taskbar.lock().cards.clear();
+            let mut taskbar = self.taskbar.lock();
+            taskbar.cards.clear();
+            taskbar.peek = None;
         }
         *shown = peek;
         drop(shown);

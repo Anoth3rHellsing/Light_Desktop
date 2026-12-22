@@ -373,14 +373,15 @@ pub fn draw_peek(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut PeekUi, pe
     // Pararse encima con algo a cuestas trae esa ventana, igual que en su botón.
     let (fire, wait) = state.drop.step(Instant::now(), under, foreground);
     if let Some(hwnd) = fire {
-        platform::DRAG_TRACE.lock().push(format!("traer(mini) {hwnd} con {foreground}"));
         platform::bring_window(hwnd);
     }
     if let Some(wait) = wait {
         ui.ctx().request_repaint_after(wait);
     }
     if shared.peek.lock().is_some() {
-        shared.taskbar.lock().cards = cards;
+        let mut taskbar = shared.taskbar.lock();
+        taskbar.cards = cards;
+        taskbar.peek = Some(px);
     }
     let scale = ui.ctx().pixels_per_point();
     let previews: Vec<_> = previews.into_iter().map(|(hwnd, r)| (hwnd, [r.left(), r.top(), r.right(), r.bottom()].map(|v| (v * scale).round() as i32))).collect();
