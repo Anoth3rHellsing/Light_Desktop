@@ -1,6 +1,6 @@
 # Abre Win+Tab muchas veces con LightDesktop como shell y cuenta cuántas se queda abierto.
 # Cierra Explorer: solo para la máquina de pruebas.
-param([string]$Exe = 'target\release\LightDesktop.exe', [string]$Out = 'ci-out', [int]$Starts = 3, [int]$Times = 6)
+param([string]$Exe = 'target\release\LightDesktop.exe', [string]$Out = 'ci-out', [int]$Starts = 2, [int]$Times = 9)
 $ErrorActionPreference = 'Continue'
 if (-not $env:GITHUB_ACTIONS) { throw 'Solo en la máquina de pruebas: cierra Explorer.' }
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -29,6 +29,8 @@ $windowExe = Join-Path $Out 'VentanaCI.exe'; $source = Join-Path $Out 'ventana.c
 $windows = 1..3 | ForEach-Object { Start-Process $windowExe -ArgumentList $_ -PassThru }
 Start-Sleep -Seconds 3; $windows | ForEach-Object { $_.Refresh() }
 function Switcher() { $port = (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).port; (Invoke-RestMethod "http://127.0.0.1:$port/api/state" -TimeoutSec 10).shell.switcher }
+# Dos arranques y no más: aquí se cierra a la fuerza, y tras dos caídas seguidas LightDesktop se
+# retira y devuelve Explorer.
 $stays = 0; $keys = 0; $total = 0
 for ($s = 1; $s -le $Starts; $s++) {
     foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | Sort-Object { $_.CommandLine -notmatch '--shell-guard' })) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
