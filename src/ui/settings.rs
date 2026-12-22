@@ -2,7 +2,7 @@
 
 use super::launcher::LauncherUi;
 use super::{components, wallpaper};
-use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, UiStyle, WallpaperStyle};
+use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, SameApp, UiStyle, WallpaperStyle};
 use crate::state::Shared;
 use crate::theme;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, UiBuilder};
@@ -383,6 +383,13 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     },
                 );
             }
+            ui.label("Ventanas de una misma aplicación");
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut edit.bar.same_app, SameApp::WhenFull, "Un botón si no caben")
+                    .on_hover_text("Cada ventana tiene su botón mientras quepan con su título; si no, las de cada aplicación se juntan en uno.");
+                ui.selectable_value(&mut edit.bar.same_app, SameApp::Always, "Siempre un botón");
+                ui.selectable_value(&mut edit.bar.same_app, SameApp::Never, "Un botón por ventana");
+            });
             ui.checkbox(&mut edit.bar.show_metrics, "Mostrar CPU, GPU, RAM y batería");
             if low && edit.bar.show_metrics {
                 low_end_note(ui, &format!("sin GPU, y las cifras cambian cada {} s.", crate::state::LOW_END_SECS));

@@ -29,6 +29,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 mod admin;
+mod drag;
 mod facts;
 mod gpu;
 mod index;
@@ -39,6 +40,7 @@ mod shellmode;
 mod taskband;
 mod tray;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
+pub use drag::{drag_over, watch_drags};
 pub use facts::*;
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
@@ -783,7 +785,9 @@ pub fn reveal_tick(delay: Duration) -> bool {
                 } else {
                     let rect = bar.rect;
                     let over = point.x >= rect.left && point.x < rect.right && point.y >= rect.top - 8 && point.y < rect.bottom + 8;
-                    if over || pressed {
+                    // Las miniaturas de sus botones son parte de la barra.
+                    let in_peek = || own_window(super::PEEK_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool() && PtInRect(&window_rect(hwnd), point).as_bool());
+                    if over || pressed || in_peek() {
                         bar.away_since = None;
                     } else if now.duration_since(*bar.away_since.get_or_insert(now)) >= LINGER {
                         bar.shown = false;
@@ -1208,6 +1212,13 @@ pub fn place_switcher(at: [i32; 4], focus: bool) -> bool {
     }
 }
 
+/// Dónde está el ratón ahora mismo, en píxeles de pantalla.
+pub fn cursor_at() -> Option<[i32; 2]> {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.ok()?;
+    Some([at.x, at.y])
+}
+
 /// La miniatura de un botón de la barra: encima de todo y sin tomar el foco.
 pub fn place_peek(at: [i32; 4]) -> bool {
     unsafe {
@@ -1401,6 +1412,11 @@ pub fn activate_window(hwnd: isize) {
             SwitchToThisWindow(hwnd, true);
         }
     }
+}
+
+/// ¿Sigue existiendo esa ventana? (Aunque ahora no se vea: otro escritorio, escondida…)
+pub fn window_alive(hwnd: isize) -> bool {
+    unsafe { IsWindow(Some(hwnd_of(hwnd))).as_bool() }
 }
 
 pub fn close_window(hwnd: isize) {

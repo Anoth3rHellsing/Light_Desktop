@@ -213,7 +213,9 @@ El vidrio de Cristal está dibujado, no es transparencia real de la ventana: la 
 
 ## La barra y la pantalla completa
 
-Con el ratón quieto sobre el botón de una ventana sale su miniatura en vivo (la compone Windows: LightDesktop no copia la imagen). Si no caben todas las ventanas, un botón «+N» las enseña juntas.
+Con el ratón quieto sobre el botón de una ventana sale su miniatura en vivo (la compone Windows: LightDesktop no copia la imagen): un clic en ella trae la ventana y la aspa la cierra. Los botones de una misma aplicación van juntos y, cuando no caben con su título, se funden en uno que dice cuántas ventanas tiene y las enseña todas (en Ajustes › Barra se elige si siempre, nunca o solo entonces). Si ni así caben, un botón «+N» enseña el resto.
+
+Los botones se cambian de sitio arrastrándolos. Y al arrastrar un archivo, pararse medio segundo sobre un botón (o sobre una de las miniaturas) trae esa ventana al frente para soltarlo dentro.
 
 En el uso normal la barra está siempre fija y encima de todo: reserva su franja, las ventanas maximizadas llegan hasta ella y nada la tapa. Además, LightDesktop comprueba cuatro veces por segundo que siga ahí: si Windows le quita la condición de «siempre encima», o Explorer se reinicia y olvida su hueco, lo recupera.
 

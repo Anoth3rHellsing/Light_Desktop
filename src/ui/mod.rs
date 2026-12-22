@@ -12,6 +12,7 @@ pub mod solid;
 pub mod switcher;
 pub mod toasts;
 pub mod wallpaper;
+pub mod windows_bar;
 
 use std::time::Duration;
 

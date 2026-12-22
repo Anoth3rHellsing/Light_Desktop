@@ -8,15 +8,14 @@ use crate::state::{Shared, Tab};
 use crate::system::Sampling;
 use crate::theme;
 use crate::widgets::AgentStatus;
-use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct BarUi {
-    /// Orden estable de las ventanas (por antigüedad), no por quién está encima.
-    order: Vec<isize>,
+    windows: super::windows_bar::WindowsUi,
     /// Imágenes de los iconos de la bandeja ya subidas a la GPU, con su versión.
     tray_textures: HashMap<u64, (u64, egui::TextureHandle)>,
     tray_expanded: bool,
@@ -25,12 +24,7 @@ pub struct BarUi {
     tray_layout: ([i32; 4], Vec<(u64, [i32; 4])>),
     /// Imagen de fondo (estilo Cristal con fondo de imagen): la barra la deja ver.
     image: Option<(String, Option<egui::TextureHandle>)>,
-    /// Botón de ventana con el ratón encima, y desde cuándo.
-    hovered: Option<(isize, Instant)>,
 }
-
-/// Lo que hay que esperar sobre un botón para ver su miniatura.
-const PEEK_AFTER: Duration = Duration::from_millis(400);
 
 /// Iconos de la bandeja a la vista mientras no se despliega.
 const TRAY_COLLAPSED: usize = 6;
@@ -154,7 +148,7 @@ fn draw_tray(ui: &mut egui::Ui, state: &mut BarUi, bar: Rect, right: f32, room: 
     left - 2.0
 }
 
-fn hover_fill(ui: &egui::Ui, rect: Rect, hovered: bool, pressed: bool) {
+pub fn hover_fill(ui: &egui::Ui, rect: Rect, hovered: bool, pressed: bool) {
     if pressed {
         ui.painter().rect_filled(rect, theme::radius(6.0), theme::white(0.12));
     } else if hovered {
@@ -495,100 +489,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     }
 
     // --- Centro: ventanas abiertas ------------------------------------------------------
-    let shell = shared.shell.read().clone();
-    // Con una barra por monitor, cada una enseña las ventanas que tiene delante.
-    let per_monitor = cfg.bar.all_monitors && cfg.bar.windows_per_monitor && shell.monitors.len() > 1;
-    let mine = |w: &crate::state::WinInfo| !per_monitor || w.monitor == monitor;
-    state.order.retain(|h| shell.windows.iter().any(|w| w.hwnd == *h && mine(w)));
-    for w in shell.windows.iter().filter(|w| mine(w)) {
-        if !state.order.contains(&w.hwnd) {
-            state.order.push(w.hwnd);
-        }
-    }
-    let available = (right - x).max(0.0);
-    let count = state.order.len();
-    let mut hovered = None;
-    if count > 0 && available > 40.0 {
-        let gap = 4.0;
-        // Si ni apretadas caben todas, un botón dice cuántas faltan y las enseña.
-        let fits = ((available + gap) / (38.0 + gap)).floor() as usize;
-        let shown = if count > fits { fits.saturating_sub(1) } else { count };
-        if count > shown {
-            let r = cell(right - 38.0, 38.0);
-            let resp = ui.interact(r, ui.scope_id().with("mas-ventanas"), Sense::click());
-            hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
-            painter.text(r.center(), Align2::CENTER_CENTER, format!("+{}", count - shown), theme::bold(13.0), theme::text());
-            if resp.clicked() {
-                shared.switcher_show(monitor);
-            }
-        }
-        let width = ((available - gap * (count as f32 - 1.0)) / count as f32).clamp(38.0, 196.0);
-        let compact = width < 92.0;
-        for hwnd in state.order.clone().into_iter().take(shown) {
-            let Some(win) = shell.windows.iter().find(|w| w.hwnd == hwnd) else { continue };
-            let r = cell(x, width);
-            let resp = ui.interact(r, ui.scope_id().with(("win", hwnd)), Sense::click());
-            let active = shell.foreground == hwnd && !win.minimized;
-            if active {
-                painter.rect_filled(r, theme::radius(6.0), theme::white(0.09));
-            } else if win.attention {
-                // Pide atención: un latido ámbar, como el botón que parpadea en la barra de Windows.
-                let pulse = 0.5 + 0.5 * (ui.input(|i| i.time) * 3.2).sin() as f32;
-                painter.rect(r, theme::radius(6.0), theme::alpha(theme::WARN, 0.14 + 0.16 * pulse), Stroke::new(1.0, theme::alpha(theme::WARN, 0.55 + 0.35 * pulse)), StrokeKind::Inside);
-                ui.ctx().request_repaint_after(super::rest(Duration::from_millis(50), Duration::MAX));
-            } else {
-                hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
-            }
-            let icon_rect = if compact {
-                Rect::from_center_size(r.center(), vec2(18.0, 18.0))
-            } else {
-                Rect::from_center_size(pos2(r.left() + 17.0, cy), vec2(18.0, 18.0))
-            };
-            let tint = if win.minimized { theme::text_faint() } else { theme::text_dim() };
-            components::app_icon(&painter, shared, &win.exe, &exe_label(&win.exe), icon_rect, tint);
-            if !compact {
-                let color = if active || win.attention { theme::text() } else if win.minimized { theme::text_faint() } else { theme::text_dim() };
-                components::text_fit(&painter, pos2(r.left() + 32.0, cy), Align2::LEFT_CENTER, width - 40.0, &win.title, theme::body(12.5), color);
-            }
-            // Marca en el borde que toca la pantalla: activa = línea de acento; abierta = punto.
-            let mark_y = if top_bar { rect.bottom() - 1.5 } else { rect.top() + 1.5 };
-            if active {
-                painter.rect_filled(Rect::from_center_size(pos2(r.center().x, mark_y), vec2(22.0, 2.5)), 1.0, accent);
-            } else if win.attention {
-                painter.rect_filled(Rect::from_center_size(pos2(r.center().x, mark_y), vec2(22.0, 2.5)), 1.0, theme::WARN);
-            } else if !win.minimized {
-                painter.rect_filled(Rect::from_center_size(pos2(r.center().x, mark_y), vec2(5.0, 2.5)), 1.0, theme::white(0.28));
-            }
-            if resp.hovered() {
-                hovered = Some((win.clone(), r.center().x));
-            }
-            if resp.clicked() {
-                // Con el clic la miniatura sobra hasta que el ratón vuelva a entrar.
-                state.hovered = Some((hwnd, Instant::now() + Duration::from_secs(3600)));
-                crate::platform::activate_window(hwnd);
-            }
-            if resp.middle_clicked() {
-                crate::platform::close_window(hwnd);
-            }
-            x = r.right() + gap;
-        }
-    }
-
-    match &hovered {
-        None => state.hovered = None,
-        Some((win, _)) if state.hovered.is_none_or(|(hwnd, _)| hwnd != win.hwnd) => {
-            // Con una miniatura ya a la vista, la del botón de al lado sale sin esperar.
-            let showing = shared.peek.lock().is_some();
-            state.hovered = Some((win.hwnd, if showing { Instant::now() - PEEK_AFTER } else { Instant::now() }));
-        }
-        _ => {}
-    }
-    let waited = state.hovered.map(|(_, since)| since.elapsed());
-    let peek = hovered.filter(|_| waited.is_some_and(|w| w >= PEEK_AFTER)).map(|(win, x)| super::switcher::Peek { win, monitor, x });
-    if peek.is_none() && waited.is_some_and(|w| w < PEEK_AFTER) {
-        ui.ctx().request_repaint_after(PEEK_AFTER);
-    }
-    shared.set_peek(monitor, peek);
+    super::windows_bar::draw(ui, shared, &mut state.windows, monitor, rect, x, right, &cfg, playing);
 
     // El latido del agente necesita repintar. Lo demás la despierta al cambiar (ventanas, avisos y
     // cifras: ver `spawn_sampler`), así que sola solo repasa que siga en su sitio y da la hora.

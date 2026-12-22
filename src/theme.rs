@@ -303,6 +303,9 @@ pub fn install_style(ctx: &egui::Context, accent_color: Color32) {
     let p = palette();
     let glass = style() == UiStyle::Glass;
     ctx.set_theme(egui::Theme::Dark);
+    // Entre que se pulsa y se suelta puede caber un dibujo entero: donde cada uno tarda cerca de un
+    // segundo, con el tope de fábrica (0,8 s) se perdían clics.
+    ctx.options_mut(|o| o.input_options.max_click_duration = if still() { 4.0 } else { 0.8 });
     ctx.all_styles_mut(|style| {
         let v = &mut style.visuals;
         *v = egui::Visuals::dark();

@@ -620,6 +620,14 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "marks": shell.windows.iter().filter(|w| w.progress.is_some() || w.badge != 0).map(window_marks_json).collect::<Vec<_>>(),
                 });
             }
+            {
+                // Qué hay dibujado y dónde, para las pruebas; tampoco lleva títulos.
+                let bar = shared.taskbar.lock();
+                state["shell"]["taskbar"] = json!({
+                    "buttons": bar.buttons.iter().map(|b| json!({ "monitor": b.monitor, "exe": b.exe.rsplit(['\\', '/']).next().unwrap_or_default(), "windows": b.windows, "rect": b.rect })).collect::<Vec<_>>(),
+                    "cards": bar.cards.iter().map(|(hwnd, rect)| json!({ "window": hwnd, "rect": rect })).collect::<Vec<_>>(),
+                });
+            }
             state["update"] = shared.update.read().to_json();
             state["tray"] = json!({
                 "active": crate::platform::tray_active(),

@@ -19,6 +19,11 @@ foreach ($script in $scripts) {
     elseif ($p.ExitCode -ne 0) { $failed += $name }
     # El vigilante, el primero: si no, volvería a levantar lo que se está cerrando.
     Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | Sort-Object { $_.CommandLine -notmatch '--shell-guard' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    # La siguiente empieza de cero: con la barra de Windows a la vista y un Explorer recién abierto.
+    $restore = Start-Process $Exe -ArgumentList '--restore' -PassThru; $null = $restore.WaitForExit(15000)
+    Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+    Start-Sleep -Seconds 5
     Write-Host '::endgroup::'
 }
 if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 6 }

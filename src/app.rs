@@ -19,7 +19,7 @@ pub struct LightDesktopApp {
     desktops: Vec<Arc<Mutex<desktop::DesktopUi>>>,
     launcher: Arc<Mutex<launcher::LauncherUi>>,
     switcher: Arc<Mutex<switcher::SwitcherUi>>,
-    peek_placed: Arc<Mutex<Option<[i32; 4]>>>,
+    peek_ui: Arc<Mutex<switcher::PeekUi>>,
     toasts: Arc<Mutex<toasts::ToastsUi>>,
     last_maintenance: Instant,
     styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
@@ -51,7 +51,7 @@ impl LightDesktopApp {
             desktops: Vec::new(),
             launcher: Arc::new(Mutex::new(launcher::LauncherUi::default())),
             switcher: Default::default(),
-            peek_placed: Default::default(),
+            peek_ui: Default::default(),
             toasts: Default::default(),
             last_maintenance: Instant::now() - Duration::from_secs(10),
             styled: None,
@@ -112,6 +112,8 @@ impl LightDesktopApp {
                     (FullscreenBar::Reveal, true) => BarLayer::Reveal,
                 };
                 platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height, layer);
+                let shared = self.shared.clone();
+                platform::watch_drags(&platform::bar_title(index), move || shared.repaint_bar());
             }
             // Monitores desconectados o barras desactivadas: devuelven su hueco.
             for index in bars..self.placed_bars.max(bars) {
@@ -324,13 +326,14 @@ impl eframe::App for LightDesktopApp {
             platform::show_previews(platform::SWITCHER_TITLE, &[]);
         }
 
-        // La miniatura del botón que tiene el ratón encima.
+        // Las miniaturas del botón que tiene el ratón encima.
         let peek = self.shared.peek.lock().clone().filter(|p| cfg.bar.enabled && p.monitor < monitors.len());
         if let Some(peek) = peek {
             let monitor = &monitors[peek.monitor];
-            let (rect, scale) = (switcher::peek_geometry(&peek, monitor, bar_height, bar_top), monitor.scale);
+            let (rect, layout) = switcher::peek_geometry(&peek, monitor, bar_height, bar_top);
+            let scale = monitor.scale;
             let shared = self.shared.clone();
-            let placed = self.peek_placed.clone();
+            let state = self.peek_ui.clone();
             viewports.push(peek_viewport());
             ctx.show_viewport_deferred(
                 peek_viewport(),
@@ -340,14 +343,13 @@ impl eframe::App for LightDesktopApp {
                     .with_taskbar(false)
                     .with_resizable(false)
                     .with_active(false)
-                    .with_mouse_passthrough(true)
                     .with_always_on_top()
                     .with_position(rect.min)
                     .with_inner_size(rect.size()),
-                move |ui, _class| switcher::draw_peek(ui, &shared, &mut placed.lock(), &peek, rect, scale),
+                move |ui, _class| switcher::draw_peek(ui, &shared, &mut state.lock(), &peek, &layout, rect, scale),
             );
         } else {
-            *self.peek_placed.lock() = None;
+            self.peek_ui.lock().closed();
             platform::show_previews(platform::PEEK_TITLE, &[]);
         }
 
