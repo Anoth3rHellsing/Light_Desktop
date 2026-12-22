@@ -1,6 +1,6 @@
 //! Capa de escritorio: fondo dinámico, widgets e iconos del Escritorio agrupados por tipo.
 
-use super::components::{self, Icon};
+use super::components::{self, Icon, State};
 use super::{cards, wallpaper};
 use crate::config::{BarPosition, Config, WallpaperStyle};
 use crate::state::{DesktopItem, Shared, Tab, DESKTOP_GROUPS};
@@ -11,9 +11,9 @@ use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Painter, Pos2, Rect
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const MARGIN: f32 = 28.0;
+const MARGIN: f32 = 24.0;
 pub const WIDGET_W: f32 = 340.0;
-const GAP: f32 = 14.0;
+const GAP: f32 = 12.0;
 const PAD: f32 = 18.0;
 
 pub struct DesktopUi {
@@ -166,7 +166,7 @@ pub fn w_storage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64
             theme::body(11.5),
             theme::text_dim(),
         );
-        components::meter(p, Rect::from_min_size(pos2(o.x + PAD, y + 19.0), vec2(WIDGET_W - PAD * 2.0, 5.0)), used, components::disk_color(used, accent));
+        components::meter(p, Rect::from_min_size(pos2(o.x + PAD, y + 19.0), vec2(WIDGET_W - PAD * 2.0, 5.0)), used, if health::counts(d) { components::disk_color(used, accent) } else { accent });
         y += 40.0;
     }
     h
@@ -317,11 +317,7 @@ fn draw_stack(
         let cell = Rect::from_min_size(pos2(origin.x + 8.0 + col as f32 * CELL, origin.y + 44.0 + row as f32 * CELL), vec2(CELL, CELL)).shrink(3.0);
         let resp = ui.interact(cell, ui.scope_id().with(("desk", &item.path)), Sense::click());
         let selected = state.selected.as_deref() == Some(item.path.as_str());
-        if selected {
-            p.rect(cell, theme::radius(8.0), theme::alpha(accent, 0.14), Stroke::new(1.0, theme::alpha(accent, 0.55)), StrokeKind::Inside);
-        } else if resp.hovered() {
-            p.rect_filled(cell, theme::radius(8.0), theme::white(0.07));
-        }
+        components::surface(&p, cell, 6.0, State::of(&resp).selected(selected), accent);
         let icon_rect = Rect::from_center_size(pos2(cell.center().x, cell.top() + 30.0), vec2(40.0, 40.0));
         match shared.icons.get(&item.path) {
             Some(texture) => {
@@ -496,7 +492,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
                 let rect = Rect::from_min_size(origin, vec2(WIDGET_W, height));
                 let resp = ui.interact(rect, ui.scope_id().with(("widget", name)), Sense::click());
                 if resp.hovered() {
-                    p.rect_stroke(rect, 10.0, Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
+                    p.rect_stroke(rect, theme::radius(10.0), Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
                 }
                 if resp.clicked() {
                     shared.open_launcher(Some(tab));

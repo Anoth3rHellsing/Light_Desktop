@@ -45,6 +45,7 @@ fn hash(n: u32) -> f32 {
 
 /// Degradado vertical base con viñeta: lo comparten varios estilos.
 fn base_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+    let (top, bottom) = (theme::scenery(top), theme::scenery(bottom));
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(rect.left_top(), top);
     mesh.colored_vertex(rect.right_top(), top);
@@ -68,7 +69,7 @@ fn aurora(painter: &Painter, rect: Rect, s: &Scene) {
         (0.72 + 0.18 * (t * 0.041 + 1.7).cos(), 0.62 + 0.22 * (t * 0.031 + 0.4).sin(), 0.48, rgb_f(shift(s.accent, 0.75))),
         (0.50 + 0.30 * (t * 0.027 + 3.1).sin(), 0.15 + 0.12 * (t * 0.045 + 2.2).cos(), 0.36, rgb_f(shift(s.accent, 0.35))),
     ];
-    let base = [7.0f32, 10.0, 17.0];
+    let base = rgb_f(theme::scenery(Color32::from_rgb(7, 10, 17)));
 
     let mut mesh = egui::Mesh::default();
     for row in 0..=ROWS {
@@ -151,7 +152,7 @@ fn waves(painter: &Painter, rect: Rect, s: &Scene) {
         let base_y = rect.top() + rect.height() * (0.46 + 0.11 * layer as f32);
         let amplitude = rect.height() * (0.035 + 0.022 * depth) * (0.8 + 0.4 * s.energy);
         let speed = 0.10 + 0.07 * depth;
-        let color = theme::mix(shift(s.accent, 0.7 - 0.6 * depth), Color32::from_rgb(10, 14, 24), 0.35);
+        let color = theme::mix(shift(s.accent, 0.7 - 0.6 * depth), theme::scenery(Color32::from_rgb(10, 14, 24)), 0.35);
         let crest = theme::alpha(color, 0.20 + 0.10 * depth);
         let trough = theme::alpha(color, 0.02);
 
@@ -207,8 +208,8 @@ fn terrain(painter: &Painter, rect: Rect, s: &Scene) {
     const COLS: usize = 34;
     const ROWS: usize = 22;
     let t = s.time as f32 * 0.35;
-    let sky = theme::mix(Color32::from_rgb(5, 7, 14), shift(s.accent, 0.6), 0.05);
-    let haze = theme::mix(Color32::from_rgb(9, 13, 24), shift(s.accent, 0.35), 0.22 + 0.10 * s.energy);
+    let sky = theme::mix(theme::scenery(Color32::from_rgb(5, 7, 14)), shift(s.accent, 0.6), 0.05);
+    let haze = theme::mix(theme::scenery(Color32::from_rgb(9, 13, 24)), shift(s.accent, 0.35), 0.22 + 0.10 * s.energy);
     let horizon = rect.top() + rect.height() * 0.56;
     base_gradient(painter, Rect::from_min_max(rect.min, pos2(rect.right(), horizon)), sky, haze);
     base_gradient(painter, Rect::from_min_max(pos2(rect.left(), horizon), rect.max), haze, Color32::from_rgb(4, 6, 11));
@@ -249,7 +250,7 @@ fn terrain(painter: &Painter, rect: Rect, s: &Scene) {
         let n = (l[0] * l[0] + l[1] * l[1] + l[2] * l[2]).sqrt();
         [l[0] / n, l[1] / n, l[2] / n]
     };
-    let ground = theme::mix(Color32::from_rgb(12, 17, 30), s.accent, 0.16);
+    let ground = theme::mix(theme::scenery(Color32::from_rgb(12, 17, 30)), s.accent, 0.16);
     let lit = theme::mix(shift(s.accent, 0.12), Color32::WHITE, 0.10);
     for row in (0..ROWS).rev() {
         for col in 0..COLS {
@@ -277,7 +278,7 @@ fn terrain(painter: &Painter, rect: Rect, s: &Scene) {
 }
 
 fn still(painter: &Painter, rect: Rect, s: &Scene) {
-    let top = theme::mix(Color32::from_rgb(9, 12, 20), s.accent, 0.10);
+    let top = theme::mix(theme::scenery(Color32::from_rgb(9, 12, 20)), s.accent, 0.10);
     base_gradient(painter, rect, top, Color32::from_rgb(5, 7, 11));
 }
 
@@ -299,6 +300,9 @@ fn image(painter: &Painter, rect: Rect, s: &Scene) {
 }
 
 pub fn paint(painter: &Painter, rect: Rect, scene: &Scene) {
+    // En Grafito el fondo es el mismo dibujo, pero sin color y más apagado.
+    let neutral = Scene { accent: theme::mix(theme::scenery(scene.accent), Color32::BLACK, 0.45), ..*scene };
+    let scene = if theme::style() == crate::config::UiStyle::Graphite { &neutral } else { scene };
     match scene.style {
         WallpaperStyle::Aurora => aurora(painter, rect, scene),
         WallpaperStyle::Constellation => constellation(painter, rect, scene),
@@ -309,7 +313,7 @@ pub fn paint(painter: &Painter, rect: Rect, scene: &Scene) {
         WallpaperStyle::Image => image(painter, rect, scene),
     }
     if scene.dim > 0.0 {
-        painter.rect_filled(rect, 0.0, theme::alpha(theme::bg0(), 0.86 * scene.dim.clamp(0.0, 1.0)));
+        painter.rect_filled(rect, 0.0, theme::alpha(theme::backdrop_tint(), 0.86 * scene.dim.clamp(0.0, 1.0)));
     }
 }
 
