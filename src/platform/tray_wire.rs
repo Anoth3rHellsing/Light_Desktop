@@ -297,6 +297,84 @@ pub fn callback_params(version: u32, uid: u32, message: u32, x: i32, y: i32) -> 
     }
 }
 
+// ---------------------------------------------------------------------------
+// Mensajes de barra acoplada (`SHAppBarMessage`)
+// ---------------------------------------------------------------------------
+//
+// Llegan como `WM_COPYDATA` con `dwData = COPYDATA_APPBAR` y 64 bytes:
+//
+//   0  APPBARDATA de 40 bytes (cbSize, hWnd de 32 bits, uCallbackMessage, uEdge, rc, lParam)
+//  40  dwMessage (ABM_*)
+//  48  memoria compartida con el rectángulo de ida y vuelta, o 0 si el mensaje no devuelve nada
+//  56  proceso en el que vale esa memoria: el de la ventana `Shell_TrayWnd` que recibe
+//
+// La memoria compartida guarda otra copia del APPBARDATA de 40 bytes.
+
+const APPBAR_MESSAGE_SIZE: usize = 64;
+const APPBAR_SHARED_AT: usize = 48;
+const APPBAR_SHARED_PID_AT: usize = 56;
+
+/// Tamaño del APPBARDATA que viaja en la memoria compartida.
+pub const APPBAR_SHARED_SIZE: usize = 40;
+
+/// Memoria compartida de un mensaje de barra acoplada y el proceso en el que vale.
+/// `None` si el mensaje no tiene ese formato o no lleva memoria compartida.
+pub fn appbar_shared(bytes: &[u8]) -> Option<(u64, u32)> {
+    if bytes.len() != APPBAR_MESSAGE_SIZE {
+        return None;
+    }
+    let shared = u64::from_le_bytes(bytes[APPBAR_SHARED_AT..APPBAR_SHARED_AT + 8].try_into().ok()?);
+    let pid = u32::from_le_bytes(bytes[APPBAR_SHARED_PID_AT..APPBAR_SHARED_PID_AT + 4].try_into().ok()?);
+    (shared != 0).then_some((shared, pid))
+}
+
+/// El mismo mensaje apuntando a otra memoria compartida, válida en el proceso `pid`.
+pub fn appbar_with_shared(bytes: &[u8], shared: u64, pid: u32) -> Vec<u8> {
+    let mut message = bytes.to_vec();
+    if message.len() == APPBAR_MESSAGE_SIZE {
+        message[APPBAR_SHARED_AT..APPBAR_SHARED_AT + 8].copy_from_slice(&shared.to_le_bytes());
+        message[APPBAR_SHARED_PID_AT..APPBAR_SHARED_PID_AT + 4].copy_from_slice(&pid.to_le_bytes());
+    }
+    message
+}
+
+#[cfg(test)]
+mod appbar_tests {
+    use super::*;
+
+    /// ABM_QUERYPOS tal como lo manda shell32 (capturado en Windows 11).
+    fn sample(shared: u64, pid: u32) -> Vec<u8> {
+        let mut m = vec![0u8; 64];
+        m[0..4].copy_from_slice(&40u32.to_le_bytes());
+        m[4..8].copy_from_slice(&0x0009_001au32.to_le_bytes());
+        m[12..16].copy_from_slice(&1u32.to_le_bytes());
+        m[40..44].copy_from_slice(&2u32.to_le_bytes());
+        m[48..56].copy_from_slice(&shared.to_le_bytes());
+        m[56..60].copy_from_slice(&pid.to_le_bytes());
+        m
+    }
+
+    #[test]
+    fn reads_and_replaces_the_shared_memory() {
+        let message = sample(0x1e7_c26a_ce90, 3996);
+        assert_eq!(appbar_shared(&message), Some((0x1e7_c26a_ce90, 3996)));
+
+        let patched = appbar_with_shared(&message, 0xc0cc, 8968);
+        assert_eq!(appbar_shared(&patched), Some((0xc0cc, 8968)));
+        // El resto del mensaje no cambia.
+        assert_eq!(patched[..48], message[..48]);
+        assert_eq!(patched[60..], message[60..]);
+    }
+
+    #[test]
+    fn ignores_messages_without_shared_memory_or_of_another_size() {
+        // ABM_NEW, ABM_REMOVE, ABM_GETSTATE… no devuelven rectángulo.
+        assert_eq!(appbar_shared(&sample(0, 3996)), None);
+        assert_eq!(appbar_shared(&sample(0xc0cc, 8968)[..48]), None);
+        assert_eq!(appbar_with_shared(&[1, 2, 3], 7, 7), vec![1, 2, 3]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

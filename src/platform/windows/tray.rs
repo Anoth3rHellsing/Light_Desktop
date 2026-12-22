@@ -287,6 +287,61 @@ unsafe fn forward(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESU
     LRESULT(result as isize)
 }
 
+/// Reenvía a Explorer un mensaje de barra acoplada (`SHAppBarMessage`) hecho desde este mismo
+/// proceso, es decir, por nuestras propias barras.
+///
+/// `SHAppBarMessage` manda el mensaje a la ventana `Shell_TrayWnd` que esté más arriba, que con
+/// la bandeja propia es la nuestra, y devuelve el rectángulo por memoria compartida con el
+/// proceso de esa ventana. Si ese proceso es el que llama, la «memoria compartida» es un simple
+/// puntero local: reenviado tal cual, Explorer no puede leerlo, no corrige la posición pedida
+/// (`ABM_QUERYPOS`) y no reserva el hueco (`ABM_SETPOS`). Aquí se le da a Explorer una copia
+/// que sí puede abrir y se trae de vuelta lo que conteste.
+///
+/// Devuelve `None` si el mensaje no es de este proceso o no lleva memoria compartida: entonces
+/// vale el reenvío normal.
+unsafe fn forward_own_appbar(wparam: WPARAM, kind: usize, bytes: &[u8]) -> Option<LRESULT> {
+    let own = GetCurrentProcessId();
+    let (shared, shared_pid) = wire::appbar_shared(bytes)?;
+    if shared_pid != own || pid_of(HWND(wparam.0 as *mut c_void)) != own {
+        return None;
+    }
+    let target = forward_target()?;
+    let target_pid = pid_of(target);
+    if target_pid == 0 || target_pid == own {
+        return None;
+    }
+    let local = SHLockShared(HANDLE(shared as usize as *mut c_void), own);
+    if local.is_null() {
+        return None;
+    }
+    let size = wire::APPBAR_SHARED_SIZE;
+    let remote = SHAllocShared(Some(local as *const c_void), size as u32, target_pid);
+    if remote.0.is_null() {
+        let _ = SHUnlockShared(local);
+        return None;
+    }
+    let mut message = wire::appbar_with_shared(bytes, remote.0 as usize as u64, target_pid);
+    let copy = COPYDATASTRUCT { dwData: kind, cbData: message.len() as u32, lpData: message.as_mut_ptr() as *mut c_void };
+    let mut result = 0usize;
+    SendMessageTimeoutW(
+        target,
+        WM_COPYDATA,
+        wparam,
+        LPARAM(&copy as *const COPYDATASTRUCT as isize),
+        SMTO_ABORTIFHUNG,
+        3000,
+        Some(&mut result),
+    );
+    let answer = SHLockShared(remote, target_pid);
+    if !answer.is_null() {
+        std::ptr::copy_nonoverlapping(answer as *const u8, local as *mut u8, size);
+        let _ = SHUnlockShared(answer);
+    }
+    let _ = SHFreeShared(remote, target_pid);
+    let _ = SHUnlockShared(local);
+    Some(LRESULT(result as isize))
+}
+
 unsafe extern "system" fn notify_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
@@ -310,7 +365,11 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                             }
                         }
                         // Barras acopladas (la nuestra incluida): eso lo sigue llevando Explorer.
-                        wire::COPYDATA_APPBAR => {}
+                        wire::COPYDATA_APPBAR => {
+                            if let Some(result) = forward_own_appbar(wparam, data.dwData, bytes) {
+                                return result;
+                            }
+                        }
                         _ => {}
                     }
                 }

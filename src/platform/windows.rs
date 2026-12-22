@@ -424,6 +424,50 @@ struct BarPlacement {
     edge: u32,
     monitor: (i32, i32, i32, i32),
     height: i32,
+    /// Si la barra de Windows estaba oculta al colocarla: cambia dónde va la nuestra.
+    native_hidden: bool,
+}
+
+/// Grosor de la barra de Windows oculta que hay en ese borde de ese monitor (0 si no hay).
+///
+/// Ocultar la ventana de la barra no le quita su hueco: Explorer lo sigue reservando salvo
+/// que acepte el modo «ocultar automáticamente», y hay compilaciones de Windows 11 que
+/// ignoran `ABM_SETSTATE`. En modo automático la ventana queda fuera de la pantalla y esto
+/// devuelve 0 o un par de píxeles, que es justo lo que reserva.
+unsafe fn hidden_taskbar_thickness(bounds: &RECT, edge: u32) -> i32 {
+    let mut thickness = 0;
+    for taskbar in native_taskbars() {
+        let rect = window_rect(taskbar);
+        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+        // Solo barras horizontales que estén en este monitor.
+        if width <= height || rect.left >= bounds.right || rect.right <= bounds.left {
+            continue;
+        }
+        let at_edge = if edge == ABE_TOP {
+            rect.top <= bounds.top + 2 && rect.bottom > bounds.top && rect.bottom < bounds.bottom
+        } else {
+            rect.bottom >= bounds.bottom - 2 && rect.top < bounds.bottom && rect.top > bounds.top
+        };
+        if at_edge {
+            let inside = if edge == ABE_TOP { rect.bottom - bounds.top } else { bounds.bottom - rect.top };
+            thickness = thickness.max(inside);
+        }
+    }
+    thickness
+}
+
+/// Reparte el sitio de nuestra barra a partir de lo que contesta `ABM_QUERYPOS`.
+///
+/// `queried_outer` es la distancia desde el borde del monitor hasta donde el sistema deja
+/// empezar una barra nueva; `taskbar` es la parte de esa distancia que ocupa la barra de
+/// Windows oculta. La ventana se dibuja encima de ese hueco (ahí no hay nada que ver) y solo
+/// se reserva lo que sobresale. Devuelve `(inicio de la ventana, grosor a reservar)`, los dos
+/// medidos desde el borde del monitor hacia dentro.
+fn split_bar_span(queried_outer: i32, taskbar: i32, height: i32) -> (i32, i32) {
+    let queried_outer = queried_outer.max(0);
+    let covered = taskbar.clamp(0, queried_outer);
+    let window_start = queried_outer - covered;
+    (window_start, (height - covered).max(0))
 }
 
 struct BarState {
@@ -568,11 +612,16 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
         let bounds = rect_of(monitor);
         let height = (height_pts * monitor.scale).round() as i32;
         let edge = if position == BarPosition::Top { ABE_TOP } else { ABE_BOTTOM };
+        let native_hidden = {
+            let native = NATIVE.lock();
+            native.hidden && !native.peeking
+        };
         let wanted = BarPlacement {
             hwnd: id_of(hwnd),
             edge,
             monitor: (bounds.left, bounds.top, bounds.right, bounds.bottom),
             height,
+            native_hidden,
         };
 
         let mut bars = BARS.lock();
@@ -628,18 +677,29 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
                 ..Default::default()
             };
             SHAppBarMessage(ABM_QUERYPOS, &mut data);
-            // El sistema puede mover el borde exterior; el grosor lo fijamos nosotros.
+            // El sistema puede mover el borde exterior (otras barras acopladas); el grosor lo
+            // fijamos nosotros. Lo que empuja la barra de Windows que hemos ocultado no cuenta:
+            // la nuestra va en su sitio, pegada al borde del monitor, y solo se reserva lo que
+            // sobresale de ese hueco. Sin esto queda desplazada el alto de la barra de Windows.
+            let queried_outer = if edge == ABE_TOP { data.rc.top - bounds.top } else { bounds.bottom - data.rc.bottom };
+            let taskbar = if native_hidden { hidden_taskbar_thickness(&bounds, edge) } else { 0 };
+            let (window_start, reserved) = split_bar_span(queried_outer, taskbar, height);
+            let mut window = data.rc;
             if edge == ABE_TOP {
-                data.rc.bottom = data.rc.top + height;
+                window.top = bounds.top + window_start;
+                window.bottom = window.top + height;
+                data.rc.bottom = data.rc.top + reserved;
             } else {
-                data.rc.top = data.rc.bottom - height;
+                window.bottom = bounds.bottom - window_start;
+                window.top = window.bottom - height;
+                data.rc.top = data.rc.bottom - reserved;
             }
             SHAppBarMessage(ABM_SETPOS, &mut data);
             if super::is_shell() {
                 // Sin Explorer nadie atiende esos mensajes: la barra va donde se pidió.
-                data.rc = rect;
+                window = rect;
             }
-            bar.rect = data.rc;
+            bar.rect = window;
             bar.placement = Some(wanted);
             bar.topmost = None;
             bar.work_checked = None;
@@ -1961,4 +2021,39 @@ pub fn load_ui_fonts() -> Vec<(String, Vec<u8>)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_bar_span;
+
+    #[test]
+    fn bar_takes_the_place_of_the_hidden_taskbar() {
+        // Barra de Windows de 32 px oculta en el mismo borde: la nuestra (44) empieza en el
+        // borde del monitor y solo reserva los 12 px que sobresalen.
+        assert_eq!(split_bar_span(32, 32, 44), (0, 12));
+        // Barra de Windows más alta a otra escala (48 px al 100 %, 72 al 150 %).
+        assert_eq!(split_bar_span(48, 48, 44), (0, 0));
+        assert_eq!(split_bar_span(72, 72, 66), (0, 0));
+        assert_eq!(split_bar_span(60, 60, 66), (0, 6));
+    }
+
+    #[test]
+    fn bar_without_hidden_taskbar_reserves_its_full_height() {
+        // Barra de Windows en otro borde, en modo automático o sin ocultar.
+        assert_eq!(split_bar_span(0, 0, 44), (0, 44));
+        // En modo automático Explorer reserva un par de píxeles.
+        assert_eq!(split_bar_span(2, 2, 44), (0, 42));
+    }
+
+    #[test]
+    fn other_docked_bars_still_push_ours() {
+        // Otra barra acoplada de 30 px y ninguna de Windows oculta.
+        assert_eq!(split_bar_span(30, 0, 44), (30, 44));
+        // Barra de Windows oculta (32) más otra acoplada (18): solo se recupera lo de Windows.
+        assert_eq!(split_bar_span(50, 32, 44), (18, 12));
+        // El grosor medido nunca descuenta más de lo que el sistema desplazó.
+        assert_eq!(split_bar_span(10, 32, 44), (0, 34));
+        assert_eq!(split_bar_span(-3, 32, 44), (0, 44));
+    }
 }
