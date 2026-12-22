@@ -101,9 +101,10 @@ $frames = (State).ui.frames
 $moved = WaitFor { (Order) -match '^beta×1 alfa×1 alfa×1' } 4
 Check 'ordenar' ($moved -and (Front) -eq $before) ("{0} · la ventana de delante no cambia: {1} · fotogramas: {2}" -f (Order), ((Front) -eq $before), $frames)
 $from = Middle (ButtonOf (Hwnd 'alfa 2')).rect; $to = Middle (ButtonOf $one).rect
-[T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 10, $to[1]); [T]::Release(); Start-Sleep -Milliseconds 600
-$inside = (ButtonOf (Hwnd 'alfa 2')).rect[0] -lt (ButtonOf $one).rect[0]
-Check 'ordenar-dentro' $inside (Order)
+[T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 10, $to[1]); [T]::Release()
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$inside = WaitFor { (ButtonOf (Hwnd 'alfa 2')).rect[0] -lt (ButtonOf $one).rect[0] } 4
+Check 'ordenar-dentro' $inside ("alfa 2 en {0}, alfa 1 en {1} · {2} ms" -f (ButtonOf (Hwnd 'alfa 2')).rect[0], (ButtonOf $one).rect[0], $clock.ElapsedMilliseconds)
 OpenApp $beta 2 1
 Check 'orden-se-mantiene' ((Order) -match '^beta×1 beta×1 alfa×1 alfa×1') (Order)
 
