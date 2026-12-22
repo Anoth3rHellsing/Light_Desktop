@@ -590,6 +590,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 state["shell"]["panel"] = json!({
                     "monitor": shared.panel_monitor(),
                     "closed": *shared.panel_closed.lock(),
+                    "trace": crate::ui::quick_panel::TRACE.lock().clone(),
                     "output": info.output.is_some(),
                     "network": info.network.is_some(),
                     "brightness": info.brightness.map(|level| (level * 100.0).round() as u32),

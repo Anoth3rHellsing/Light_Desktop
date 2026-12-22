@@ -10,6 +10,11 @@ public static class P {
     [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint id);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr h, out IntPtr text);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+    public static string Name(IntPtr h) { var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); var c = new System.Text.StringBuilder(200); GetClassNameW(h, c, 200); return h + " [" + s + "] " + c; }
+    public static string At(int x, int y) { return Name(WindowFromPoint(((long)y << 32) | (uint)x)); }
     public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.L, r.T, r.R, r.B }; }
     // Hilos de LightDesktop con ese nombre.
     public static int Threads(string name) {
@@ -84,6 +89,15 @@ foreach ($place in @(@('ventana', 500, 450), @('escritorio', 1200, 900), @('barr
     $opened = OpenPanel; [T]::Click($place[1], $place[2]); $closed = Closed
     Check "panel-clic-en-$($place[0])" ($opened -and $closed -and (Front 'Ventana de prueba')) "abierto: $opened, cerrado: $closed · $((Panel).closed)"
 }
+
+foreach ($place in @(@(1200, 900), @(1300, 800), @(300, 900))) {
+    if (-not (Open)) { [void](OpenPanel) }
+    $n = @((Panel).trace).Count; $under = [P]::At($place[0], $place[1])
+    [T]::Click($place[0], $place[1]); $soon = [P]::Name([T]::GetForegroundWindow()); Start-Sleep -Milliseconds 1500
+    & Data "punto $($place -join ',')" "debajo $under | delante a los 0,2 s $soon | a los 1,7 s $([P]::Name([T]::GetForegroundWindow())) | abierto $(Open)"
+    & Data 'traza' @((Panel).trace | Select-Object -Skip $n)
+}
+[T]::Tap(0x1B); Start-Sleep -Seconds 1
 
 # La fila de la red abre las conexiones de Windows y aparta el panel.
 $opened = OpenPanel
