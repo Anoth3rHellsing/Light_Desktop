@@ -363,29 +363,39 @@ pub fn jump_open(app: &JumpApp, item: &JumpItem) -> bool {
 unsafe fn open_with_app(app: &JumpApp, path: &str) -> bool {
     let extension = Path::new(path).extension().map(|e| format!(".{}", e.to_string_lossy()));
     let (Some(extension), false) = (extension, app.id.eq_ignore_ascii_case(EXPLORER)) else { return shell_open(path, None) };
-    let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(path), None) else { return shell_open(path, None) };
-    if let (Some(handler), Ok(data)) = (handler_of(app, &extension), item.BindToHandler::<_, IDataObject>(None, &BHID_DataObject)) {
-        if handler.Invoke(&data).is_ok() {
-            return true;
-        }
-    }
-    if app.id.contains('!') {
-        let open = || -> windows::core::Result<u32> {
-            let manager: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)?;
-            let items: IShellItemArray = SHCreateShellItemArrayFromShellItem(&item)?;
-            manager.ActivateForFile(&HSTRING::from(app.id.as_str()), &items, PCWSTR::null())
-        };
-        if open().is_ok() {
-            return true;
-        }
-    } else if !app.exe.is_empty() && shell_open(&app.exe, Some(&format!("\"{path}\""))) {
+    if app.id.contains('!') && activate_for_file(&app.id, path).is_ok() {
         return true;
     }
-    shell_open(path, None)
+    handler_class(app, &extension).is_some_and(|class| open_as(path, &class))
+        || !app.exe.is_empty() && shell_open(&app.exe, Some(&format!("\"{path}\"")))
+        || shell_open(path, None)
 }
 
-/// La forma registrada de abrir ese tipo de archivo con esa aplicación, si la hay.
-unsafe fn handler_of(app: &JumpApp, extension: &str) -> Option<IAssocHandler> {
+/// Una aplicación de la Store abre archivos por aquí, no por su programa.
+unsafe fn activate_for_file(app_id: &str, path: &str) -> windows::core::Result<u32> {
+    let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
+    let items: IShellItemArray = SHCreateShellItemArrayFromShellItem(&item)?;
+    let manager: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)?;
+    manager.ActivateForFile(&HSTRING::from(app_id), &items, PCWSTR::null())
+}
+
+/// Abre un archivo como si fuera de esa clase. `IAssocHandler::Invoke` sería lo natural, pero puede
+/// salir la ventana de elegir aplicación (visto en la CI) en vez de abrirse con la pedida.
+unsafe fn open_as(path: &str, class: &str) -> bool {
+    let (path, class) = (wide(path), wide(class));
+    ShellExecuteExW(&mut SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_CLASSNAME | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpFile: PCWSTR(path.as_ptr()),
+        lpClass: PCWSTR(class.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    })
+    .is_ok()
+}
+
+/// La clase con la que esa aplicación tiene registrado ese tipo de archivo, si lo tiene.
+unsafe fn handler_class(app: &JumpApp, extension: &str) -> Option<String> {
     let all = SHAssocEnumHandlers(&HSTRING::from(extension), ASSOC_FILTER_NONE).ok()?;
     for _ in 0..200 {
         let mut slot = [None];
@@ -397,7 +407,7 @@ unsafe fn handler_of(app: &JumpApp, extension: &str) -> Option<IAssocHandler> {
         let name = handler.GetName().map(|p| pwstr_take(p)).unwrap_or_default();
         let id = handler.cast::<IObjectWithAppUserModelID>().and_then(|h| h.GetAppID()).map(|p| pwstr_take(p)).unwrap_or_default();
         if !app.exe.is_empty() && name.eq_ignore_ascii_case(&app.exe) || !id.is_empty() && id.eq_ignore_ascii_case(&app.id) {
-            return Some(handler);
+            return handler.cast::<IObjectWithProgID>().and_then(|h| h.GetProgID()).map(|p| pwstr_take(p)).ok().filter(|class| !class.is_empty());
         }
     }
     None

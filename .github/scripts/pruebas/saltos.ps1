@@ -161,7 +161,7 @@ function OpenMenu([string]$shot) {
     Remove-Item "$dir\tarea.txt", "$dir\abierto.txt", "$Out\otra\abierto.txt" -ErrorAction SilentlyContinue
     Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -ContentType 'application/json' -Body '{"tab":"library"}' | Out-Null
     Start-Sleep -Seconds 3
-    [void][T]::SetForegroundWindow([T]::ByTitle('LightDesktop Director')); Start-Sleep -Milliseconds 500
+    [T]::Click(1650, 38)
     [System.Windows.Forms.SendKeys]::SendWait('Saltarina'); Start-Sleep -Seconds 3
     [T]::RightClick(386, 240); Start-Sleep -Seconds 2
     if ($shot) { Shot $shot; Picture $shot }
