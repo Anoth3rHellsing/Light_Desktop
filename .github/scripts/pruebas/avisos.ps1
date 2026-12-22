@@ -123,8 +123,12 @@ Start-Sleep -Seconds 1; $m = Middle
 Check 'encima-del-director' ($seen -and [A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is $seen $m); Shot 'aviso-sobre-el-director'
 [T]::Press($m[0], $m[1]); & Data 'delante con el botón pulsado' ([A]::Name([T]::GetForegroundWindow())); [T]::Release(); $closed = Gone 8; Start-Sleep -Seconds 1
 Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open) (Where-Is $closed $m)
-Notify @{ title = 'Antes de abrir el Director'; seconds = 30 }
-Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'
+# ¿Se queda abierto al cerrarlo y volverlo a abrir enseguida? Sin avisos de por medio y con uno: para saber de quién es la culpa.
+function Reopened() { Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 5; (State).ui.director_open }
+& Data 'reabierto al segundo, sin avisos' @((Reopened), (Reopened), (Reopened), (Reopened))
+$with = @(1..4 | ForEach-Object { Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 2; Notify @{ title = "Reabrir $_"; seconds = 3 }; Reopened }); & Data 'reabierto al segundo, con un aviso' $with
+Post '/api/close'; $null = WaitFor { [T]::ByTitle('LightDesktop Director') -eq [IntPtr]::Zero } 10; $null = Gone 10
+Notify @{ title = 'Antes de abrir el Director'; seconds = 30 }; $null = Shown; Post '/api/open' '{"tab":"director"}'
 $null = WaitFor { [A]::Name([T]::GetForegroundWindow()) -eq 'LightDesktop Director' } 10; $m = Middle; $over = WaitFor { [A]::At($m[0], $m[1]) -eq (Toasts) } 10; Start-Sleep -Seconds 2
 Check 'el-director-no-lo-tapa' ($over -and [A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is (Toasts) $m)
 [T]::Click($m[0], $m[1]); Check 'el-de-antes-se-cierra' (Gone 8); Post '/api/close'; Start-Sleep -Seconds 1
