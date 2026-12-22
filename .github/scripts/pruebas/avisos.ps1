@@ -121,13 +121,13 @@ Notify @{ title = 'Con el Director abierto'; seconds = 30 }
 $clock = [Diagnostics.Stopwatch]::StartNew(); $seen = Shown 10; & Data 'tarda en salir con el Director dibujando (ms)' $clock.ElapsedMilliseconds
 Start-Sleep -Seconds 1; $m = Middle
 Check 'encima-del-director' ($seen -and [A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is $seen $m); Shot 'aviso-sobre-el-director'
-[T]::Click($m[0], $m[1]); $closed = Gone 8
+[T]::Press($m[0], $m[1]); & Data 'delante con el botón pulsado' ([A]::Name([T]::GetForegroundWindow())); [T]::Release(); $closed = Gone 8; Start-Sleep -Seconds 1
 Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open) (Where-Is $closed $m)
 Notify @{ title = 'Antes de abrir el Director'; seconds = 30 }
 Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'
 $null = WaitFor { [A]::Name([T]::GetForegroundWindow()) -eq 'LightDesktop Director' } 10; $m = Middle; $over = WaitFor { [A]::At($m[0], $m[1]) -eq (Toasts) } 10; Start-Sleep -Seconds 2
 Check 'el-director-no-lo-tapa' ($over -and [A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is (Toasts) $m)
-[T]::Click($m[0], $m[1]); $null = Gone 5; Post '/api/close'; Start-Sleep -Seconds 1
+[T]::Click($m[0], $m[1]); Check 'el-de-antes-se-cierra' (Gone 8); Post '/api/close'; Start-Sleep -Seconds 1
 
 # --- Pantalla completa: esperan ---
 $full = Start-Process $app -ArgumentList 'full' -PassThru
@@ -135,9 +135,9 @@ $null = WaitFor { $full.Refresh(); $full.MainWindowHandle -ne [IntPtr]::Zero } 1
 [T]::Click(900, 600); Start-Sleep -Milliseconds 1200
 Check 'pantalla-completa-delante' ([T]::GetForegroundWindow() -eq $full.MainWindowHandle)
 Notify @{ title = 'Llegó durante el vídeo'; message = 'Sale al terminar'; seconds = 5 }
-$never = $true; for ($i = 0; $i -lt 28; $i++) { if ([T]::Seen($title)) { $never = $false }; Start-Sleep -Milliseconds 250 }
+$never = $true; $when = @(); for ($i = 0; $i -lt 28; $i++) { if ([T]::Seen($title)) { $never = $false; $when += "{0} ms, delante «{1}»" -f ($i * 250), [A]::Name([T]::GetForegroundWindow()) }; Start-Sleep -Milliseconds 250 }
 $held = @((State).toasts | Where-Object { $_.title -eq 'Llegó durante el vídeo' -and -not $_.shown })
-Check 'a-pantalla-completa-espera' ($never -and $held.Count -eq 1); Shot 'pantalla-completa'
+Check 'a-pantalla-completa-espera' ($never -and $held.Count -eq 1) ('vista: {0} · avisos: {1} · {2}' -f ($when -join '; '), ((State).toasts | ConvertTo-Json -Compress), ((State).ui | ConvertTo-Json -Compress)); Shot 'pantalla-completa'
 Stop-Process -Id $full.Id -Force
 Check 'sale-al-terminar' (Shown 6)
 # Y si la pantalla completa llega con el aviso ya a la vista, se retira y vuelve.

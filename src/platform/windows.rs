@@ -1233,13 +1233,24 @@ fn keep_toasts_above_director() {
     }
 }
 
+/// WS_EX_NOACTIVATE no basta cuando delante está otra ventana de este mismo programa: el clic le
+/// quitaba el foco al Director, que se cierra al perderlo.
+unsafe extern "system" fn toasts_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if msg == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
 /// La ventana de los avisos: encima de todo, sin tomar el foco y del tamaño justo, para que el resto
 /// de la pantalla siga recibiendo los clics. Nace transparente al ratón (ver `app.rs`) y así sigue
 /// hasta el primer dibujo: antes no tiene estos estilos y un clic le daría el foco.
 pub fn place_toasts(at: [i32; 4], opacity: f32, round: bool, raise: bool) -> bool {
     unsafe {
         let Some(hwnd) = own_window(super::TOASTS_TITLE) else { return false };
-        TOASTS_HWND.store(id_of(hwnd), Ordering::Relaxed);
+        if TOASTS_HWND.swap(id_of(hwnd), Ordering::Relaxed) != id_of(hwnd) {
+            let _ = SetWindowSubclass(hwnd, Some(toasts_proc), 0x4C45, 0);
+        }
         let style = ex_style(hwnd);
         let wanted = (style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED) & !WS_EX_TRANSPARENT;
         if style != wanted {
