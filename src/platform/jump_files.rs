@@ -50,7 +50,8 @@ pub enum JumpOpen {
 
 const MAX_ITEMS: usize = 10;
 const MAX_TASKS: usize = 6;
-const MAX_PINNED: usize = 5;
+/// Muchos: el Explorador trae ya ancladas las carpetas del usuario y las suyas van detrás.
+const MAX_PINNED: usize = 8;
 
 impl JumpList {
     pub fn count(&self) -> usize {

@@ -337,7 +337,8 @@ pub fn jump_list(launch: &Launch, target: &str) -> JumpList {
         let folder = recent_folder().unwrap_or_default();
         let own = ids.iter().map(|id| read_list(&folder, &list_name(id), id, &exe)).find(|list| list.count() > 0);
         let other = || from_path.then(|| name_by_program(&folder, &exe)).flatten().map(|name| read_list(&folder, &name, "", &exe));
-        own.or_else(other).unwrap_or_default()
+        let nothing = || JumpList { app: JumpApp { id: ids.first().cloned().unwrap_or_default(), exe: exe.clone() }, ..Default::default() };
+        own.or_else(other).unwrap_or_else(nothing)
     }
 }
 

@@ -120,16 +120,28 @@ if ($null -eq $before) { Remove-ItemProperty $advanced Start_TrackDocs } else { 
 # Los de verdad. Del contenido, solo lo de esta prueba.
 $mine = { param($list) @($list.sections.items | Where-Object { $_.detail -and $_.detail.StartsWith($Out, 'OrdinalIgnoreCase') } | ForEach-Object title) }
 $folder = (New-Item -ItemType Directory -Force (Join-Path $Out 'Carpeta de la prueba')).FullName
-1..3 | ForEach-Object { Start-Process explorer.exe "`"$folder`""; Start-Sleep -Seconds 2 }
+1..6 | ForEach-Object { Start-Process explorer.exe "`"$folder`""; Start-Sleep -Milliseconds 1200 }
+$pin = (New-Item -ItemType Directory -Force (Join-Path $Out 'Carpeta anclada')).FullName
+Start-Process $app -ArgumentList '--anclar', 'Microsoft.Windows.Explorer', "`"$pin`"" -Wait
 $note = Join-Path $docs 'Nota de la prueba.txt'; Set-Content -LiteralPath $note 'hola'
 Invoke-Item -LiteralPath $note; Start-Sleep -Seconds 4
 $explorer = JumpList 'Microsoft.Windows.Explorer'
 & Data 'Explorador' @{ app = $explorer.app; ms = $explorer.ms; secciones = @($explorer.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); de_la_prueba = @(& $mine $explorer) }
-Check 'Explorador: la carpeta abierta sale' ((& $mine $explorer) -contains 'Carpeta de la prueba')
+Check 'Explorador: la carpeta anclada sale' ((& $mine $explorer) -contains 'Carpeta anclada')
 $notepad = JumpList 'Notepad'
 & Data 'Bloc de notas' @{ app = $notepad.app; ms = $notepad.ms; secciones = @($notepad.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); de_la_prueba = @(& $mine $notepad) }
 Check 'Bloc de notas: la nota abierta sale' ((& $mine $notepad) -contains 'Nota de la prueba.txt')
-foreach ($name in 'Google Chrome', 'Microsoft Edge', 'Firefox', 'Visual Studio Code') { $l = JumpList $name; & Data $name @{ app = $l.app; tareas = @($l.tasks).Count; secciones = @($l.sections).Count; ms = $l.ms } }
+# Los navegadores escriben sus tareas al arrancar. Los títulos son del programa, no de nadie.
+foreach ($name in 'Google Chrome', 'Microsoft Edge', 'Firefox') {
+    $path = @{ 'Google Chrome' = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; 'Microsoft Edge' = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; 'Firefox' = "$env:ProgramFiles\Mozilla Firefox\firefox.exe" }[$name]
+    if (-not (Test-Path $path)) { & Data $name 'no está'; continue }
+    $options = if ($name -eq 'Firefox') { @('about:blank') } else { @('--no-first-run', '--no-default-browser-check', 'about:blank') }
+    Start-Process $path -ArgumentList $options
+    $l = $null; $has = WaitFor { $script:l = JumpList $name; @($script:l.tasks).Count -gt 0 } 6
+    & Data $name @{ app = $script:l.app; programa = $script:l.program; tareas = @($script:l.tasks.title); secciones = @($script:l.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); ms = $script:l.ms }
+    if ($name -ne 'Firefox') { Check "$name`: tiene sus tareas" $has }
+    Get-Process ([IO.Path]::GetFileNameWithoutExtension($path)) -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # Un fichero roto: menos cosas, pero sin caerse.
@@ -149,9 +161,19 @@ function OpenMenu([string]$shot) {
     Remove-Item "$dir\tarea.txt", "$dir\abierto.txt", "$Out\otra\abierto.txt" -ErrorAction SilentlyContinue
     Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -ContentType 'application/json' -Body '{"tab":"library"}' | Out-Null
     Start-Sleep -Seconds 3
+    [void][T]::SetForegroundWindow([T]::ByTitle('LightDesktop Director')); Start-Sleep -Milliseconds 500
     [System.Windows.Forms.SendKeys]::SendWait('Saltarina'); Start-Sleep -Seconds 3
     [T]::RightClick(386, 240); Start-Sleep -Seconds 2
-    if ($shot) { Shot $shot }
+    if ($shot) { Shot $shot; Picture $shot }
+}
+# El trozo de la captura donde está el menú, pequeño y dentro del log: los artefactos no siempre se pueden bajar.
+function Picture([string]$name) {
+    try {
+        $all = [System.Drawing.Image]::FromFile((Join-Path $Out "$name.png")); $cut = New-Object System.Drawing.Bitmap 900, 700; $g = [System.Drawing.Graphics]::FromImage($cut)
+        $g.DrawImage($all, 0, 0, (New-Object System.Drawing.Rectangle 0, 80, 900, 700), 'Pixel'); $memory = New-Object IO.MemoryStream; $cut.Save($memory, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+        $text = [Convert]::ToBase64String($memory.ToArray()); for ($i = 0; $i -lt $text.Length; $i += 4000) { Write-Host "[IMAGEN $name] $($text.Substring($i, [Math]::Min(4000, $text.Length - $i)))" }
+        $g.Dispose(); $all.Dispose()
+    } catch { Write-Host "sin imagen: $_" }
 }
 function RowOf($list, [string]$title) {
     $y = 240 + 23
@@ -170,10 +192,11 @@ function TryMenu([string]$suffix) {
     $ran = WaitFor { Test-Path "$dir\tarea.txt" } 15; Start-Sleep -Milliseconds 300
     $said = if ($ran) { Get-Content "$dir\tarea.txt" -Raw } else { '' }
     Check "una tarea se abre con sus argumentos y su carpeta$suffix" ($said -eq "--tarea|ñu y café|$docs") $said
-    OpenMenu ''
+    OpenMenu "menu-archivo$suffix"
     [T]::Click(440, (RowOf $now 'Dos con espacios.ldprueba'))
     $opened = WaitFor { (Test-Path "$dir\abierto.txt") -or (Test-Path "$Out\otra\abierto.txt") } 15; Start-Sleep -Milliseconds 300
     $said = if (Test-Path "$dir\abierto.txt") { Get-Content "$dir\abierto.txt" -Raw } else { '' }
+    Shot "despues$suffix"; Picture "despues$suffix"
     Check "un reciente se abre con su aplicación, no con la predeterminada$suffix" ($said -eq $files[1] -and -not (Test-Path "$Out\otra\abierto.txt")) $said
 }
 StartLightDesktop
