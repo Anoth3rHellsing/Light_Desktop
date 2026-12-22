@@ -84,6 +84,12 @@ foreach ($place in @(@('ventana', 500, 450), @('escritorio', 1200, 900), @('barr
     Check "panel-clic-en-$($place[0])" ($opened -and $closed -and (Front 'Ventana de prueba')) "abierto: $opened, cerrado: $closed · $((Panel).closed)"
 }
 
+foreach ($n in 1..10) {
+    $opened = OpenPanel; & Data "vuelta $n abierto $opened" ((Panel).trace)
+    if ($n % 2) { [T]::Tap(0x1B) } else { [T]::Click($clock[0], $clock[1]) }
+    $closed = Closed; $f = Front 'Ventana de prueba'; & Data "vuelta $n cerrado $closed foco $f" @((Panel).trace | Select-Object -Last 3)
+}
+
 # La fila de la red abre las conexiones de Windows y aparta el panel.
 $opened = OpenPanel
 [T]::Click($r[0] + 150, $r[3] - 16 - 24); $closed = Closed

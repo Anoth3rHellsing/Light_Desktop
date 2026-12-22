@@ -70,6 +70,14 @@ pub struct Info {
     pub bluetooth_stuck: bool,
 }
 
+pub static TRACE: parking_lot::Mutex<(Option<Instant>, Vec<String>)> = parking_lot::Mutex::new((None, Vec::new()));
+pub fn trace(what: &str) {
+    let mut t = TRACE.lock();
+    let ms = t.0.map_or(0, |at| at.elapsed().as_millis());
+    let line = format!("{what} | {}", platform::front_window());
+    if t.1.last().is_none_or(|l| l.split_once(' ').map(|x| x.1) != Some(line.as_str())) { t.1.push(format!("{ms} {line}")); }
+}
+
 impl Shared {
     /// El monitor en el que está abierto.
     pub fn panel_monitor(&self) -> Option<usize> {
@@ -79,7 +87,9 @@ impl Shared {
     pub fn toggle_panel(self: &Arc<Self>, monitor: usize) {
         let before = match self.panel.lock().take() {
             Some(open) if open.monitor == monitor => {
+                trace("antes de esconder (reloj)");
                 platform::hide_panel(open.before);
+                trace("escondido (reloj)");
                 *self.panel_closed.lock() = Some("segunda pulsación");
                 return self.repaint_panel();
             }
@@ -89,6 +99,8 @@ impl Shared {
         };
         let (orders, received) = std::sync::mpsc::channel();
         let opened = Instant::now();
+        *TRACE.lock() = (Some(opened), Vec::new());
+        trace(&format!("abre, antes {before}"));
         *self.panel.lock() = Some(Panel { monitor, opened, before, orders });
         let shared = self.clone();
         let _ = std::thread::Builder::new().name("ld-panel".into()).spawn(move || attend(&shared, monitor, opened, received));
@@ -97,7 +109,9 @@ impl Shared {
 
     pub fn close_panel(&self, why: &'static str) {
         if let Some(open) = self.panel.lock().take() {
+            trace(&format!("antes de esconder {why}"));
             platform::hide_panel(open.before);
+            trace("escondido");
             *self.panel_closed.lock() = Some(why);
         }
         self.repaint_panel();
@@ -317,6 +331,7 @@ fn settle(ctx: &egui::Context, shared: &Shared, state: &mut PanelUi, opened: Ins
         }
         None => {}
     }
+    trace(&format!("vuelta colocado {} foco {} pulsado {} fuera {} retomado {}", state.placed.is_some(), state.had_focus, state.pressed, state.away.is_some(), state.retaken));
     // Perder el foco despierta a la ventana; a partir de ahí se mira hasta saber en qué queda.
     if state.away.is_some() || !state.had_focus {
         ctx.request_repaint_after(Duration::from_millis(80));
