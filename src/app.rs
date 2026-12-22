@@ -360,6 +360,8 @@ impl eframe::App for LightDesktopApp {
                     .with_taskbar(false)
                     .with_resizable(false)
                     .with_active(false)
+                    // Solo hasta el primer dibujo: lo quita `place_toasts`.
+                    .with_mouse_passthrough(cfg!(windows))
                     .with_always_on_top()
                     .with_position(stack.rect.min)
                     .with_inner_size(stack.rect.size()),

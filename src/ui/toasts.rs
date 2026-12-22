@@ -167,8 +167,10 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut ToastsUi, stack
 
     let raise = !state.placed || state.is_new(stack);
     state.shown = Some(stack.clone());
-    let strongest = toasts.iter().map(opacity).fold(0.0, f32::max);
-    state.placed = platform::place_toasts(stack.px, animated.then_some(strongest), theme::style() != crate::config::UiStyle::Graphite, raise);
+    // La ventana sale antes que su primer dibujo: hasta entonces, invisible.
+    let first = !state.placed;
+    let strongest = if first { 0.0 } else { toasts.iter().map(opacity).fold(0.0, f32::max) };
+    state.placed = platform::place_toasts(stack.px, strongest, theme::style() != crate::config::UiStyle::Graphite, raise);
 
     // --- Dibujo ---
     let accent = theme::accent(shared.config.read().accent);
@@ -253,7 +255,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut ToastsUi, stack
         // La barra recoloca los que quedan o cierra la ventana.
         shared.repaint_bar();
         ctx.request_repaint_after(Duration::from_millis(100));
-    } else if !state.placed {
+    } else if first {
         ctx.request_repaint_after(Duration::from_millis(16));
     } else if let Some(wait) = toasts.iter().filter_map(|t| next_change(t, now, animated, state.pointing)).min() {
         ctx.request_repaint_after(wait);

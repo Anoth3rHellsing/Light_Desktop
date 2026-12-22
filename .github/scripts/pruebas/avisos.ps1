@@ -20,6 +20,8 @@ public static class A {
     public static long Ex(IntPtr h) { return GetWindowLongPtrW(h, -20).ToInt64(); }
     public static int Alpha(IntPtr h) { uint k, f; byte a; return GetLayeredWindowAttributes(h, out k, out a, out f) ? a : -1; }
     public static bool Animations() { int on; SystemParametersInfoW(0x1042, 0, out on, 0); return on != 0; }
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool Set(uint a, uint b, IntPtr c, uint d);
+    public static void Animate() { Set(0x1043, 0, new IntPtr(1), 2); }
 }
 "@
 # Una ventana que cuenta sus clics y, con «full», ocupa la pantalla entera sin bordes.
@@ -43,12 +45,15 @@ class Otra : Form {
 function Notify([hashtable]$what) { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/notify" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($what | ConvertTo-Json))) | Out-Null }
 function Post([string]$path, [string]$body = '{}') { try { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body $body | Out-Null } catch { Write-Host $_ } }
 function Toasts() { [T]::ByTitle($title) }
+function Pixel([int]$x, [int]$y) { $b = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($x, $y, 0, 0, $b.Size); $c = $b.GetPixel(0, 0); $g.Dispose(); $b.Dispose(); '{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B }
 function Middle() { $r = [A]::Rect((Toasts)); return @([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) }
 function Where-Is($seen, $m) { $s = State; "a la vista: {0} · en {1},{2} está «{3}» · delante: «{4}» · {5} · avisos: {6}" -f $seen, $m[0], $m[1], [A]::Name([A]::At($m[0], $m[1])), [A]::Name([T]::GetForegroundWindow()), ($s.ui | ConvertTo-Json -Compress), ($s.toasts | ConvertTo-Json -Compress) }
 function Shown([int]$seconds = 6) { WaitFor { [T]::Seen($title) } $seconds }
 function Gone([int]$seconds = 6) { WaitFor { (Toasts) -eq [IntPtr]::Zero } $seconds }
 $long = 'Quedan 3 GB libres de 500 GB. Libera espacio desde Optimizar o mueve las carpetas grandes a otra unidad; si se llena del todo, algunos programas pueden dejar de guardar tu trabajo sin avisar.'
 
+# La máquina de pruebas las trae apagadas; en un PC corriente están encendidas.
+[A]::Animate()
 StartLightDesktop @{}
 & Data 'animaciones de Windows' ([A]::Animations())
 $p = Start-Process $app -ArgumentList 'max' -PassThru
@@ -60,12 +65,16 @@ Check 'sin-avisos-no-hay-ventana' ((Toasts) -eq [IntPtr]::Zero)
 
 # --- Encima, sin el foco y del tamaño justo ---
 Notify @{ title = 'El disco D: está casi lleno'; message = $long; level = 'warning'; seconds = 40 }
-$alphas = @(); for ($i = 0; $i -lt 60; $i++) { $h = Toasts; if ($h -ne [IntPtr]::Zero) { $a = [A]::Alpha($h); if ($alphas[-1] -ne $a) { $alphas += $a } }; Start-Sleep -Milliseconds 10 }
+# El canto izquierdo del aviso es de su color: lo que se ve ahí dice si la ventana parpadea en blanco o en negro antes de dibujarse.
+$alphas = @(); $edge = @(); for ($i = 0; $i -lt 60; $i++) { $h = Toasts; if ($h -ne [IntPtr]::Zero) { $a = [A]::Alpha($h); if ($alphas[-1] -ne $a) { $alphas += $a }; $c = Pixel 1529 100; if ($edge[-1] -ne $c) { $edge += $c } }; Start-Sleep -Milliseconds 10 }
+& Data 'canto del aviso al entrar (la de detrás: SteelBlue, 4682B4)' $edge
 & Data 'opacidades al entrar' $alphas
 Check 'aviso-visible' (Shown)
+Check 'entra-con-un-fundido' ($alphas.Count -ge 2 -and $alphas[-1] -eq 255) ($alphas -join ' ')
 Start-Sleep -Milliseconds 800
 $h = Toasts; $r = [A]::Rect($h); $m = Middle; & Data 'rectángulo' $r; & Data 'zona de trabajo' (State).shell.work_areas
 Check 'aviso-encima' ([A]::At($m[0], $m[1]) -eq $h -and [A]::At($r[0] + 4, $r[3] - 4) -eq $h)
+Check 'aviso-dibujado' ((Pixel ($r[0] + 1) $m[1]) -eq 'FFAA46') (Pixel ($r[0] + 1) $m[1])
 Check 'aviso-sin-foco' ([T]::GetForegroundWindow() -eq $front)
 Check 'aviso-no-sale-en-alt-tab' (([A]::Ex($h) -band 0x08000080) -eq 0x08000080) ('{0:x}' -f [A]::Ex($h))
 Check 'alrededor-es-de-la-otra' ([A]::At($r[0] - 6, $m[1]) -eq $front -and [A]::At($m[0], $r[3] + 6) -eq $front)
@@ -113,8 +122,9 @@ Check 'encima-del-director' ($seen -and [A]::At($m[0], $m[1]) -eq (Toasts) -and 
 [T]::Click($m[0], $m[1]); $closed = Gone 8
 Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open) (Where-Is $closed $m)
 Notify @{ title = 'Antes de abrir el Director'; seconds = 30 }
-Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 3
-$m = Middle; Check 'el-director-no-lo-tapa' ([A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is (Toasts) $m)
+Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'
+$null = WaitFor { [A]::Name([T]::GetForegroundWindow()) -eq 'LightDesktop Director' } 10; $m = Middle; $over = WaitFor { [A]::At($m[0], $m[1]) -eq (Toasts) } 10; Start-Sleep -Seconds 2
+Check 'el-director-no-lo-tapa' ($over -and [A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is (Toasts) $m)
 [T]::Click($m[0], $m[1]); $null = Gone 5; Post '/api/close'; Start-Sleep -Seconds 1
 
 # --- Pantalla completa: esperan ---

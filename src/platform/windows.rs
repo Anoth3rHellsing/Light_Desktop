@@ -1225,16 +1225,18 @@ fn keep_toasts_above_director() {
 }
 
 /// La ventana de los avisos: encima de todo, sin tomar el foco y del tamaño justo, para que el resto
-/// de la pantalla siga recibiendo los clics. `opacity` es `None` si no hay fundido que hacer.
-pub fn place_toasts(at: [i32; 4], opacity: Option<f32>, round: bool, raise: bool) -> bool {
+/// de la pantalla siga recibiendo los clics. Nace transparente al ratón (ver `app.rs`) y así sigue
+/// hasta el primer dibujo: antes no tiene estos estilos y un clic le daría el foco.
+pub fn place_toasts(at: [i32; 4], opacity: f32, round: bool, raise: bool) -> bool {
     unsafe {
         let Some(hwnd) = own_window(super::TOASTS_TITLE) else { return false };
         TOASTS_HWND.store(id_of(hwnd), Ordering::Relaxed);
-        ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-        if let Some(opacity) = opacity {
-            ensure_ex_style(hwnd, WS_EX_LAYERED);
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (opacity.clamp(0.0, 1.0) * 255.0) as u8, LWA_ALPHA);
+        let style = ex_style(hwnd);
+        let wanted = (style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED) & !WS_EX_TRANSPARENT;
+        if style != wanted {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted.0 as isize);
         }
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (opacity.clamp(0.0, 1.0) * 255.0) as u8, LWA_ALPHA);
         let now = window_rect(hwnd);
         if !raise && [now.left, now.top, now.right, now.bottom] == at && IsWindowVisible(hwnd).as_bool() {
             return true;

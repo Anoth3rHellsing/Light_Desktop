@@ -375,7 +375,7 @@ pub fn place_peek(_at: [i32; 4]) -> bool {
     true
 }
 
-pub fn place_toasts(_at: [i32; 4], _opacity: Option<f32>, _round: bool, _raise: bool) -> bool {
+pub fn place_toasts(_at: [i32; 4], _opacity: f32, _round: bool, _raise: bool) -> bool {
     true
 }
 
