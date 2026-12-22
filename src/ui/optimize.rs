@@ -2,7 +2,8 @@
 
 use super::components::{self, Icon};
 use super::solid;
-use crate::optimize::{self, Item, ItemState, Level, Phase, Plan, Section, View};
+use crate::brakes::{Brake, Fix, Weight};
+use crate::optimize::{self, Aim, Item, ItemState, Level, Phase, Plan, Section, View};
 use crate::state::Shared;
 use crate::system::fmt_bytes;
 use crate::theme;
@@ -15,9 +16,16 @@ const ROW_H: f32 = 54.0;
 /// Pasado este rato, al volver a la pestaña se mira el equipo otra vez.
 const STALE: Duration = Duration::from_secs(900);
 
+#[derive(Clone, Copy, PartialEq)]
+enum Page {
+    /// Lo que frena este equipo.
+    Brakes,
+    List(Section),
+    History,
+}
+
 pub struct OptimizeUi {
-    section: Section,
-    history: bool,
+    page: Page,
     /// Enseñando lo que se va a hacer, a falta de confirmarlo.
     review: bool,
     restore: bool,
@@ -27,7 +35,7 @@ pub struct OptimizeUi {
 
 impl Default for OptimizeUi {
     fn default() -> Self {
-        Self { section: Section::Clean, history: false, review: false, restore: true, undo: BTreeSet::new(), show_log: false }
+        Self { page: Page::Brakes, review: false, restore: true, undo: BTreeSet::new(), show_log: false }
     }
 }
 
@@ -153,7 +161,7 @@ fn side(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: R
                 optimize::cancel(shared);
             }
         }
-        _ if state.history => {
+        _ if state.page == Page::History => {
             let label = if undo.is_empty() { "Marca qué quieres deshacer".to_string() } else { format!("Deshacer {}", plural(state.undo.len(), "cambio", "cambios")) };
             if button(ui, main, "undo", &label, true, !undo.is_empty() && phase == Phase::Ready, accent) {
                 state.undo.clear();
@@ -205,6 +213,7 @@ fn state_label(item: &Item, section: Section) -> (String, Color32) {
         ItemState::Done if section == Section::Startup => ("Ya no arranca".into(), theme::OK),
         ItemState::Done => ("Hecho".into(), theme::OK),
         ItemState::Partial => (format!("Faltan {} de {}", item.pending, item.checks), theme::text_dim()),
+        ItemState::Pending if section == Section::Startup && item.memory > 0 => (format!("Usa {}", fmt_bytes(item.memory)), theme::text()),
         ItemState::Pending if section == Section::Startup => ("Arranca".into(), theme::text_dim()),
         ItemState::Unknown => ("Sin comprobar".into(), theme::text_faint()),
         _ => (String::new(), theme::text_dim()),
@@ -236,18 +245,21 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
         x = chip.right() + 6.0;
         resp.clicked()
     };
+    let brakes = view.brakes.as_ref().map_or("…".to_string(), |b| b.len().to_string());
+    if chip(ui, "frenos", "Lo que frena", brakes, state.page == Page::Brakes) {
+        state.page = Page::Brakes;
+    }
     for section in Section::ALL {
         let note = match section {
             Section::Clean => fmt_bytes(view.junk()),
             _ => view.section(section).iter().filter(|i| i.actionable()).count().to_string(),
         };
-        if chip(ui, section.label(), section.label(), note, !state.history && state.section == section) {
-            state.section = section;
-            state.history = false;
+        if chip(ui, section.label(), section.label(), note, state.page == Page::List(section)) {
+            state.page = Page::List(section);
         }
     }
-    if chip(ui, "historial", "Historial", view.history.len().to_string(), state.history) {
-        state.history = true;
+    if chip(ui, "historial", "Historial", view.history.len().to_string(), state.page == Page::History) {
+        state.page = Page::History;
     }
 
     let mut top = rect.top() + tab_h + 14.0;
@@ -258,13 +270,17 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
         components::text_block(&p, pos2(rect.left(), top), rect.width(), 2, &format!("No se pudo mirar todo el equipo: {err}."), theme::body(13.0), theme::WARN, Align::Min);
         top += 28.0;
     }
-    if state.history {
-        drop(view);
-        return history(ui, shared, state, Rect::from_min_max(pos2(rect.left(), top), rect.max), accent);
-    }
+    let body = Rect::from_min_max(pos2(rect.left(), top), rect.max);
+    let section = match state.page {
+        Page::History => {
+            drop(view);
+            return history(ui, shared, state, body, accent);
+        }
+        Page::Brakes => return brakes_page(ui, shared, &view, state, body, accent),
+        Page::List(section) => section,
+    };
 
     // --- Explicación y marcar en bloque ---
-    let section = state.section;
     let mut ids: Vec<(String, bool)> = view.section(section).iter().filter(|i| i.actionable()).map(|i| (i.id.clone(), i.recommended && !i.caution)).collect();
     let all_on = !ids.is_empty() && ids.iter().filter(|(_, rec)| *rec).all(|(id, _)| view.is_picked(section, id)) && ids.iter().any(|(_, rec)| *rec);
     let label = if all_on { "Quitar marcas" } else { "Marcar lo recomendado" };
@@ -281,7 +297,12 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
     let hidden = |i: &Item| i.state == ItemState::Na || (section == Section::Clean && i.size == 0);
     let mut items: Vec<Item> = view.section(section).iter().filter(|i| !hidden(i)).cloned().collect();
     let skipped = view.section(section).len() - items.len();
-    items.sort_by_key(|i| (!i.actionable(), !i.recommended));
+    // Cada ajuste de Windows, con los que sirven para lo mismo; el arranque ya viene por lo que gasta.
+    items.sort_by_key(|i| (i.aim, !i.actionable(), section != Section::Startup && !i.recommended));
+    let groups: Vec<(Option<Aim>, &[Item])> = match section {
+        Section::Tweaks => items.chunk_by(|a, b| a.aim == b.aim).map(|g| (Some(g[0].aim), g)).collect(),
+        _ => vec![(None, &items[..])],
+    };
     let reading = view.phase == Phase::Reading;
     let error = view.errors.iter().find(|(s, _)| *s == section).map(|(_, e)| e.clone());
     let area = Rect::from_min_max(pos2(rect.left(), top), rect.max);
@@ -301,13 +322,21 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
             let cols = if width > 860.0 { 2 } else { 1 };
             let gap = 10.0;
             let col_w = (width - gap * (cols as f32 - 1.0)) / cols as f32;
-            let rows = items.len().div_ceil(cols);
-            let (all, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (ROW_H + 8.0)), Sense::hover());
-            for (i, item) in items.iter().enumerate() {
-                let cell = Rect::from_min_size(pos2(all.left() + (i % cols) as f32 * (col_w + gap), all.top() + (i / cols) as f32 * (ROW_H + 8.0)), vec2(col_w, ROW_H));
-                if ui.is_rect_visible(cell) && row(ui, item, section, view.is_picked(section, &item.id), !locked, cell, accent) {
-                    let on = !view.is_picked(section, &item.id);
-                    view.pick(section, &item.id, on);
+            for (aim, items) in &groups {
+                if let Some(aim) = aim {
+                    let (head, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+                    let p = ui.painter();
+                    let name = p.text(pos2(head.left() + 2.0, head.center().y), Align2::LEFT_CENTER, aim.label(), theme::bold(14.0), theme::text());
+                    components::text_fit(p, pos2(name.right() + 12.0, head.center().y), Align2::LEFT_CENTER, width - name.width() - 16.0, aim.hint(), theme::body(12.5), theme::text_dim());
+                }
+                let rows = items.len().div_ceil(cols);
+                let (all, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (ROW_H + 8.0)), Sense::hover());
+                for (i, item) in items.iter().enumerate() {
+                    let cell = Rect::from_min_size(pos2(all.left() + (i % cols) as f32 * (col_w + gap), all.top() + (i / cols) as f32 * (ROW_H + 8.0)), vec2(col_w, ROW_H));
+                    if ui.is_rect_visible(cell) && row(ui, item, section, view.is_picked(section, &item.id), !locked, cell, accent) {
+                        let on = !view.is_picked(section, &item.id);
+                        view.pick(section, &item.id, on);
+                    }
                 }
             }
             if skipped > 0 {
@@ -319,6 +348,95 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
             }
         });
     });
+}
+
+/// Lo que frena este equipo: qué pasa, por qué importa y a dónde ir. Debajo, si lo aplicado antes
+/// ha servido de algo.
+fn brakes_page(ui: &mut egui::Ui, shared: &Arc<Shared>, view: &View, state: &mut OptimizeUi, rect: Rect, accent: Color32) {
+    let p = ui.painter().clone();
+    let Some(brakes) = &view.brakes else {
+        p.text(pos2(rect.left() + 2.0, rect.top() + 14.0), Align2::LEFT_CENTER, "Mirando…", theme::body(14.0), theme::text_dim());
+        return;
+    };
+    let intro = if brakes.is_empty() { "No se ve nada que frene este equipo." } else { "Lo que más se nota en este equipo, por orden. Aquí se explica; el cambio lo haces tú." };
+    components::text_fit(&p, pos2(rect.left() + 2.0, rect.top() + 10.0), Align2::LEFT_CENTER, rect.width() - 4.0, intro, theme::body(13.0), theme::text_dim());
+    let area = Rect::from_min_max(pos2(rect.left(), rect.top() + 30.0), rect.max);
+    ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+        egui::ScrollArea::vertical().id_salt("frenos").auto_shrink([false, false]).show(ui, |ui| {
+            for brake in brakes {
+                brake_card(ui, shared, state, brake, accent);
+                ui.add_space(8.0);
+            }
+            measured(ui, view, accent);
+        });
+    });
+}
+
+fn brake_card(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, brake: &Brake, accent: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - 12.0, 80.0), Sense::hover());
+    let p = ui.painter().clone();
+    let (color, tag) = match brake.weight {
+        Weight::High => (theme::BAD, "Se nota mucho"),
+        Weight::Medium => (theme::WARN, "Se nota"),
+        Weight::Low => (theme::text_dim(), "Se nota poco"),
+    };
+    p.rect(rect, theme::radius(10.0), theme::alpha(theme::panel(), theme::panel_opacity(0.66)), Stroke::new(1.0, theme::line()), StrokeKind::Inside);
+    components::gloss(&p, rect, 10.0, 0.5);
+    p.rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 14.0), vec2(3.0, rect.height() - 28.0)), 1.5, color);
+
+    let action = match brake.fix {
+        Fix::Page(_, label) => Some(label),
+        Fix::Section(Section::Clean) => Some("Ver limpieza"),
+        Fix::Section(_) => Some("Ver arranque"),
+        Fix::LowEnd if theme::low_end() => None,
+        Fix::LowEnd => Some("Encender LowEnd"),
+        Fix::ByHand => None,
+    };
+    let mut right = rect.right() - 14.0;
+    if let Some(label) = action {
+        let at = Rect::from_min_size(pos2(rect.right() - 184.0, rect.center().y - 17.0), vec2(170.0, 34.0));
+        if button(ui, at, brake.id, label, false, true, accent) {
+            match brake.fix {
+                Fix::Page(uri, _) => {
+                    if !crate::platform::open_with_args(uri, "") {
+                        shared.widgets.write().toast("No se ha podido abrir", "Esa página de Configuración no se abre sin el Explorador de Windows.", crate::widgets::ToastLevel::Warning, 8);
+                    }
+                }
+                Fix::Section(section) => state.page = Page::List(section),
+                Fix::LowEnd => shared.update_config(|c| c.performance.low_end = true),
+                Fix::ByHand => {}
+            }
+        }
+        right = at.left() - 16.0;
+    }
+    let x = rect.left() + 28.0;
+    let tag = p.text(pos2(right, rect.top() + 21.0), Align2::RIGHT_CENTER, tag, theme::body(12.5), color);
+    components::text_fit(&p, pos2(x, rect.top() + 21.0), Align2::LEFT_CENTER, tag.left() - x - 12.0, &brake.title, theme::bold(15.0), theme::text());
+    components::text_block(&p, pos2(x, rect.top() + 36.0), right - x, 2, &brake.detail, theme::body(13.0), theme::text_dim(), Align::Min);
+}
+
+/// Arranques de antes y de después de aplicar cambios. Si no ha servido, también se dice.
+fn measured(ui: &mut egui::Ui, view: &View, accent: Color32) {
+    let (title, detail) = match (view.effect, view.missing_boots) {
+        (Some(e), _) => {
+            let saved = e.before.memory as i64 - e.after.memory as i64;
+            let title = if saved.unsigned_abs() < (100 << 20) {
+                "Lo aplicado casi no ha cambiado el arranque".to_string()
+            } else if saved > 0 {
+                format!("El equipo arranca con {} más libres", fmt_bytes(saved as u64))
+            } else {
+                format!("El equipo arranca usando {} más que antes", fmt_bytes(saved.unsigned_abs()))
+            };
+            (title, format!("Antes: {} en uso y {} procesos. Ahora: {} y {}. Medido a los cuatro minutos de entrar, varios días.", fmt_bytes(e.before.memory), e.before.processes, fmt_bytes(e.after.memory), e.after.processes))
+        }
+        (None, Some(n)) if n > 0 => ("Midiendo si ha servido".to_string(), format!("Falta{} {} para comparar con cómo iba antes.", if n == 1 { "" } else { "n" }, plural(n, "arranque", "arranques"))),
+        _ => return,
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - 12.0, 62.0), Sense::hover());
+    let p = ui.painter();
+    p.rect(rect, theme::radius(10.0), theme::alpha(accent, 0.08), Stroke::new(1.0, theme::alpha(accent, 0.4)), StrokeKind::Inside);
+    components::text_fit(p, pos2(rect.left() + 18.0, rect.top() + 21.0), Align2::LEFT_CENTER, rect.width() - 36.0, &title, theme::bold(15.0), theme::text());
+    components::text_fit(p, pos2(rect.left() + 18.0, rect.top() + 42.0), Align2::LEFT_CENTER, rect.width() - 36.0, &detail, theme::body(13.0), theme::text_dim());
 }
 
 fn row(ui: &mut egui::Ui, item: &Item, section: Section, on: bool, enabled: bool, rect: Rect, accent: Color32) -> bool {

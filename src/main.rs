@@ -5,6 +5,8 @@
 
 mod app;
 mod apps;
+mod boots;
+mod brakes;
 mod config;
 mod mcp;
 mod optimize;

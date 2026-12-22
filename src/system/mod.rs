@@ -213,7 +213,30 @@ pub fn modest(physical_cores: usize, mem_total: u64, software_drawing: bool) -> 
 }
 
 /// Top de procesos por memoria, agrupados por nombre (los navegadores lanzan decenas).
+/// Memoria en uso y cuántos procesos hay, una vez.
+pub fn footprint() -> Option<(u64, u32)> {
+    let mut sys = System::new().ok()?;
+    sys.refresh_memory();
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    Some((sys.used_memory(), sys.processes().len() as u32))
+}
+
+/// Todos los programas en marcha con la memoria que usan, de más a menos.
+pub fn running_programs() -> Vec<ProcInfo> {
+    #[cfg(not(windows))]
+    if let Some(demo) = crate::platform::demo_programs() {
+        return demo;
+    }
+    System::new().map(|mut sys| grouped_processes(&mut sys)).unwrap_or_default()
+}
+
 fn top_processes(sys: &mut System) -> Vec<ProcInfo> {
+    let mut list = grouped_processes(sys);
+    list.truncate(8);
+    list
+}
+
+fn grouped_processes(sys: &mut System) -> Vec<ProcInfo> {
     sys.refresh_processes(ProcessesToUpdate::All, true);
     let cores = sys.cpus().len().max(1) as f32;
     let mut list: Vec<ProcInfo> = sys
@@ -233,7 +256,6 @@ fn top_processes(sys: &mut System) -> Vec<ProcInfo> {
         }
     }
     grouped.sort_by(|a, b| b.mem.cmp(&a.mem));
-    grouped.truncate(8);
     grouped
 }
 

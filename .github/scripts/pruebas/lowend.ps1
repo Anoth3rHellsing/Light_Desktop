@@ -48,7 +48,7 @@ function Measure-State([string]$case, [string]$state) {
     $row = [ordered]@{ caso = $case; estado = $state; cpu = [math]::Round(100 * $spent / $ms / $cores, 2); mb = [math]::Round($raw.WorkingSetPrivate / 1MB, 1); reservado_mb = [math]::Round($raw.PrivateBytes / 1MB, 1)
         barra = $uj.frames - $ui.frames; fondo = $uj.desktop_frames - $ui.desktop_frames; director = $uj.director_frames - $ui.director_frames }
     $row.hilos = ($b.Keys | ForEach-Object { [pscustomobject]@{ n = $_; ms = $b[$_] - $(if ($a.ContainsKey($_)) { $a[$_] } else { 0 }) } } | Where-Object ms -ge 1 | Sort-Object ms -Descending | Select-Object -First 9 | ForEach-Object { "$($_.n) $([math]::Round($_.ms))" }) -join ', '
-    & Data "$case · $state" ([pscustomobject]$row)
+    Dato "$case · $state" ([pscustomobject]$row)
     [pscustomobject]$row
 }
 # Que gastar menos no sea por no pintar: colores distintos y brillo máximo en cada zona de la pantalla.
@@ -62,7 +62,7 @@ function Painted([string]$name) {
         $seen[$z] = "$($colors.Count) colores, brillo $max"
         if ($z -ne 'fondo') { Check "$name · se pinta: $z" ($colors.Count -gt 20 -and $max -gt 180) $seen[$z] }
     }
-    $bmp.Dispose(); & Data "$name · fondo" $seen['fondo']
+    $bmp.Dispose(); Dato "$name · fondo" $seen['fondo']
 }
 $rows = @()
 function Case([string]$case) {
@@ -89,7 +89,7 @@ function Case([string]$case) {
     Stop-Process -Id $w.Id -Force
     if ($case -eq 'lowend') {
         Start-Sleep -Seconds 5; $p = Mine; $p.Refresh()
-        & Data 'vaciar la memoria al jugar (MB en uso)' "antes $before, vaciada $emptied, a los 15 s $later, al volver al escritorio $([math]::Round($p.WorkingSet64 / 1MB, 1))"
+        Dato 'vaciar la memoria al jugar (MB en uso)' "antes $before, vaciada $emptied, a los 15 s $later, al volver al escritorio $([math]::Round($p.WorkingSet64 / 1MB, 1))"
         Check 'al salir del juego, prioridad normal' ("$($p.PriorityClass)" -eq 'Normal') "$($p.PriorityClass)"
     }
     $rows
@@ -98,7 +98,7 @@ StartLightDesktop @{ performance = @{ low_end = $false } }
 [T]::Move(960, 700); Start-Sleep -Seconds 12
 Shot 'normal'; Painted 'normal'
 $rows += Case 'normal'
-& Data 'dibujo por software' "$((State).ui.software_drawing)"
+Dato 'dibujo por software' "$((State).ui.software_drawing)"
 StartLightDesktop @{ performance = @{ low_end = $true } }
 [T]::Move(960, 700); Start-Sleep -Seconds 12
 Shot 'lowend'; Painted 'lowend'

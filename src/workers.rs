@@ -245,6 +245,7 @@ pub fn spawn_all(shared: &Arc<Shared>) {
     spawn("ld-health", move || health_prober(s));
 
     crate::system::spawn_sampler(shared.clone());
+    crate::boots::spawn(shared.clone());
     crate::mcp::spawn_server(shared.clone());
 
     let s = shared.clone();
