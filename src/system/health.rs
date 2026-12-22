@@ -79,6 +79,23 @@ pub fn disk_level(free: f32) -> Level {
     }
 }
 
+/// ¿Cuenta este disco para la salud? Un USB o una partición pequeña llenos no son un problema, y
+/// tampoco se pintan como si lo fueran.
+pub fn counts(disk: &crate::system::DiskInfo) -> bool {
+    !disk.removable && disk.total > 8 * 1024 * 1024 * 1024
+}
+
+/// Qué significa la parte ocupada de la memoria. El mismo criterio para los medidores de carga.
+pub fn load_level(used: f32) -> Level {
+    if used > 0.93 {
+        Level::Bad
+    } else if used > 0.85 {
+        Level::Warn
+    } else {
+        Level::Ok
+    }
+}
+
 pub fn evaluate(m: &Metrics, probe: &Probe) -> Report {
     let mut score: i32 = 100;
     let mut checks = Vec::new();
@@ -105,7 +122,7 @@ pub fn evaluate(m: &Metrics, probe: &Probe) -> Report {
     }
 
     // Espacio libre en unidades fijas.
-    for disk in m.disks.iter().filter(|d| !d.removable && d.total > 8 * 1024 * 1024 * 1024) {
+    for disk in m.disks.iter().filter(|d| counts(d)) {
         let free = 1.0 - disk.used_fraction();
         let mount = disk.mount.trim_end_matches(['\\', '/']);
         let label = format!("Espacio en {}", if mount.is_empty() { "/" } else { mount });
@@ -124,13 +141,13 @@ pub fn evaluate(m: &Metrics, probe: &Probe) -> Report {
         let recent: Vec<f32> = m.mem_history.iter().rev().take(30).copied().collect();
         let avg = if recent.is_empty() { m.mem_fraction() } else { recent.iter().sum::<f32>() / recent.len() as f32 };
         let detail = format!("{} de {} en uso", fmt_bytes(m.mem_used), fmt_bytes(m.mem_total));
-        if avg > 0.93 {
-            add("Memoria", detail, Level::Bad, 15, &mut score);
-        } else if avg > 0.85 {
-            add("Memoria", detail, Level::Warn, 7, &mut score);
-        } else {
-            add("Memoria", detail, Level::Ok, 0, &mut score);
-        }
+        let level = load_level(avg);
+        let cost = match level {
+            Level::Bad => 15,
+            Level::Warn => 7,
+            _ => 0,
+        };
+        add("Memoria", detail, level, cost, &mut score);
     }
 
     // Temperatura (solo si el equipo la expone).

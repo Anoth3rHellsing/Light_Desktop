@@ -111,14 +111,15 @@ pub fn tool_definitions() -> Value {
         {
             "name": "notify",
             "title": "Aviso en pantalla",
-            "description": "Muestra un aviso breve en el escritorio del usuario (por ejemplo, al terminar una tarea larga).",
+            "description": "Muestra un aviso breve en una esquina de la pantalla, por encima de las ventanas (por ejemplo, al terminar una tarea larga). Con un juego o un vídeo a pantalla completa espera a que termine.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "title": { "type": "string" },
                     "message": { "type": "string" },
                     "level": { "type": "string", "enum": ["info", "success", "warning", "error"] },
-                    "seconds": { "type": "integer", "description": "Duración en pantalla (2-60, por defecto 8)." }
+                    "seconds": { "type": "integer", "description": "Duración en pantalla (2-60, por defecto 8)." },
+                    "open": { "type": "string", "enum": ["director", "library", "agents", "device", "optimize", "settings"], "description": "Pestaña del Director que se abre al pulsarlo (opcional)." }
                 },
                 "required": ["title"]
             }
@@ -340,8 +341,8 @@ fn call_tool(shared: &Arc<Shared>, name: &str, args: &Value) -> Result<String, S
                 return Err("falta 'title'".into());
             }
             let seconds = args.get("seconds").and_then(Value::as_u64).unwrap_or(8);
-            shared.widgets.write().toast(title, arg_str(args, "message"), ToastLevel::parse(arg_str(args, "level")), seconds);
-            shared.repaint_all();
+            let link = crate::state::Tab::parse(arg_str(args, "open")).map(crate::widgets::ToastLink::Tab);
+            shared.toast(title, arg_str(args, "message"), ToastLevel::parse(arg_str(args, "level")), seconds, link);
             Ok("Aviso mostrado.".into())
         }
         "system_status" => serde_json::to_string_pretty(&system_status_json(shared)).map_err(|e| e.to_string()),
@@ -649,11 +650,12 @@ pub fn spawn_server(shared: Arc<Shared>) {
         }
         let Some((server, port)) = server else {
             eprintln!("MCP: no hay ningún puerto libre entre {base} y {}", base.saturating_add(9));
-            shared.widgets.write().toast(
+            shared.toast(
                 "MCP sin puerto libre",
                 &format!("No se pudo abrir ningún puerto entre {base} y {}.", base.saturating_add(9)),
                 ToastLevel::Warning,
                 12,
+                None,
             );
             return;
         };

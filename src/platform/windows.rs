@@ -13,7 +13,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
@@ -47,7 +47,7 @@ pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use quick::*;
 pub use shellmode::*;
 pub use taskband::window_badge;
-pub use tray::{tray_active, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
+pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const APPBAR_CALLBACK: u32 = WM_APP + 77;
@@ -705,6 +705,7 @@ unsafe fn raise_if_buried(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) -> bool {
 /// Lo llama el hilo de sondeo varias veces por segundo: así la barra vuelve arriba enseguida
 /// aunque la interfaz esté dibujando despacio. Devuelve cuántas barras tuvo que subir.
 pub fn keep_bars_on_top() -> usize {
+    keep_toasts_above_director();
     // Si otra ventana insiste tanto como la barra, no se entra en una pelea a cuatro golpes por
     // segundo: tras unos cuantos intentos seguidos solo se prueba de vez en cuando.
     static STREAK: AtomicU32 = AtomicU32::new(0);
@@ -1212,6 +1213,67 @@ pub fn place_peek(at: [i32; 4]) -> bool {
     unsafe {
         let Some(hwnd) = own_window(super::PEEK_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], SWP_SHOWWINDOW | SWP_NOACTIVATE).is_ok()
+    }
+}
+
+/// La ventana de los avisos, si se ha enseñado (0 = no hay).
+static TOASTS_HWND: AtomicIsize = AtomicIsize::new(0);
+
+/// El Director también va encima de todo, y al abrirse taparía los avisos que ya estaban a la vista.
+fn keep_toasts_above_director() {
+    let id = TOASTS_HWND.load(Ordering::Relaxed);
+    if id == 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = hwnd_of(id);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            TOASTS_HWND.store(0, Ordering::Relaxed);
+            return;
+        }
+        let Some(director) = own_window(LAUNCHER_TITLE) else { return };
+        let mut above = hwnd;
+        while let Ok(next) = GetWindow(above, GW_HWNDPREV) {
+            if next == director {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                return;
+            }
+            above = next;
+        }
+    }
+}
+
+/// WS_EX_NOACTIVATE no basta cuando delante está otra ventana de este mismo programa: el clic le
+/// quitaba el foco al Director, que se cierra al perderlo.
+unsafe extern "system" fn toasts_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if msg == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+/// La ventana de los avisos: encima de todo, sin tomar el foco y del tamaño justo, para que el resto
+/// de la pantalla siga recibiendo los clics. Nace transparente al ratón (ver `app.rs`) y así sigue
+/// hasta el primer dibujo: antes no tiene estos estilos y un clic le daría el foco.
+pub fn place_toasts(at: [i32; 4], opacity: f32, round: bool, raise: bool) -> bool {
+    unsafe {
+        let Some(hwnd) = own_window(super::TOASTS_TITLE) else { return false };
+        if TOASTS_HWND.swap(id_of(hwnd), Ordering::Relaxed) != id_of(hwnd) {
+            let _ = SetWindowSubclass(hwnd, Some(toasts_proc), 0x4C45, 0);
+        }
+        let style = ex_style(hwnd);
+        let wanted = (style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED) & !WS_EX_TRANSPARENT;
+        if style != wanted {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted.0 as isize);
+        }
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (opacity.clamp(0.0, 1.0) * 255.0) as u8, LWA_ALPHA);
+        let now = window_rect(hwnd);
+        if !raise && [now.left, now.top, now.right, now.bottom] == at && IsWindowVisible(hwnd).as_bool() {
+            return true;
+        }
+        let corners: i32 = if round { 2 } else { 1 }; // DWMWCP_ROUND, DWMWCP_DONOTROUND
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners as *const i32 as *const c_void, std::mem::size_of::<i32>() as u32);
         SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], SWP_SHOWWINDOW | SWP_NOACTIVATE).is_ok()
     }
 }

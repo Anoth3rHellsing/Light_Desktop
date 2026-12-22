@@ -349,7 +349,8 @@ fn startup_runner(shared: Arc<Shared>) {
 fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::update::Command>) {
     use crate::config::UpdateMode;
     use crate::update::{self, Command, Phase, Version};
-    use crate::widgets::ToastLevel;
+    use crate::state::Tab;
+    use crate::widgets::{ToastLevel, ToastLink};
     use std::sync::mpsc::RecvTimeoutError;
 
     let Some(exe) = update::exe_path() else { return };
@@ -400,12 +401,12 @@ fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::updat
                 if let Some(version) = status.latest.as_deref() {
                     current = Version::parse(version).unwrap_or(current);
                     pending = Some(version.to_string());
-                    shared.widgets.write().toast(&format!("LightDesktop {version} instalada"), "Entra en uso al reiniciar LightDesktop (Ajustes › Sistema).", ToastLevel::Success, 12);
+                    shared.toast(&format!("LightDesktop {version} instalada"), "Entra en uso al reiniciar LightDesktop (Ajustes › Sistema).", ToastLevel::Success, 12, Some(ToastLink::Tab(Tab::Settings)));
                 }
             }
             Phase::Available if before != Phase::Available => {
                 let version = status.latest.clone().unwrap_or_default();
-                shared.widgets.write().toast(&format!("Hay una versión nueva: {version}"), "Se instala desde Ajustes › Sistema.", ToastLevel::Info, 12);
+                shared.toast(&format!("Hay una versión nueva: {version}"), "Se instala desde Ajustes › Sistema.", ToastLevel::Info, 12, Some(ToastLink::Tab(Tab::Settings)));
             }
             _ => {}
         }

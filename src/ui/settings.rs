@@ -46,7 +46,7 @@ fn card(ui: &mut egui::Ui, id: &str, label: &str, size: egui::Vec2, selected: bo
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, format!("{id}: {label}")));
     let picture = Rect::from_min_size(rect.min, size);
     let edge = if selected { Stroke::new(2.0, accent) } else { Stroke::new(1.0, if resp.hovered() { theme::text_dim() } else { theme::line_hi() }) };
-    ui.painter().rect_stroke(picture.expand(2.0), 4.0, edge, StrokeKind::Outside);
+    ui.painter().rect_stroke(picture.expand(2.0), theme::radius(4.0), edge, StrokeKind::Outside);
     let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
     ui.painter().text(pos2(picture.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, label, theme::body(13.0), color);
     (picture, resp.clicked())
@@ -205,12 +205,7 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, state.settings == section, section.label()));
         let selected = state.settings == section;
         let p = ui.painter();
-        if selected {
-            p.rect(row, theme::radius(8.0), theme::alpha(accent, 0.16), Stroke::new(1.0, theme::alpha(accent, 0.5)), StrokeKind::Inside);
-        } else if resp.hovered() {
-            p.rect_filled(row, theme::radius(8.0), theme::white(0.06));
-        }
-        let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
+        let color = components::surface(p, row, 6.0, components::State::of(&resp).selected(selected), accent);
         p.text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, section.label(), if selected { theme::bold(14.0) } else { theme::body(14.0) }, color);
         if resp.clicked() {
             state.settings = section;

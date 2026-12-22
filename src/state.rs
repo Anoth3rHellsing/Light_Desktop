@@ -266,6 +266,8 @@ pub struct Shared {
     pub power_error: Mutex<Option<String>>,
     pub toolkit: Mutex<ToolkitView>,
     pub optimize: Mutex<crate::optimize::View>,
+    /// Las ventanas secundarias que existen ahora mismo.
+    viewports: Mutex<Vec<egui::ViewportId>>,
     /// El selector de ventanas, si está abierto.
     pub switcher: Mutex<Option<crate::ui::switcher::Switcher>>,
     /// Las veces que se le devolvió el foco al abrirse, cuándo y quién lo tenía (diagnóstico).
@@ -372,6 +374,10 @@ pub fn switcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-switcher")
 }
 
+pub fn toasts_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-toasts")
+}
+
 pub fn launcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-launcher")
 }
@@ -398,6 +404,7 @@ impl Shared {
             toolkit: Mutex::new(ToolkitView::default()),
             optimize: Mutex::new(crate::optimize::View::default()),
             switcher: Mutex::new(None),
+            viewports: Mutex::default(),
             switcher_focus: Mutex::new(None),
             switcher_closed: Mutex::new(None),
             peek: Mutex::new(None),
@@ -436,35 +443,59 @@ impl Shared {
         self.ctx.get()
     }
 
+    /// Pide repintar una ventana, solo si existe: egui crea en el acto la que no conoce y, si quien
+    /// acaba entonces su vuelta no es la barra, sale una ventana en blanco que se queda el foco.
+    fn repaint_of(&self, viewport: egui::ViewportId) {
+        if let Some(ctx) = self.living(viewport) {
+            ctx.request_repaint_of(viewport);
+        }
+    }
+
+    fn repaint_once(&self, viewport: egui::ViewportId) {
+        if let Some(ctx) = self.living(viewport) {
+            ctx.request_repaint_after_for(std::time::Duration::from_millis(1), viewport);
+        }
+    }
+
+    fn living(&self, viewport: egui::ViewportId) -> Option<&egui::Context> {
+        let alive = viewport == egui::ViewportId::ROOT || self.viewports.lock().contains(&viewport);
+        self.ctx.get().filter(|_| alive)
+    }
+
+    /// Las ventanas que la barra principal mantiene en esta vuelta. Las nuevas, a dibujar ya.
+    pub fn set_viewports(&self, ctx: &egui::Context, now: Vec<egui::ViewportId>) {
+        let before = std::mem::replace(&mut *self.viewports.lock(), now.clone());
+        for id in now.into_iter().filter(|id| !before.contains(id)) {
+            ctx.request_repaint_of(id);
+        }
+    }
+
     pub fn monitor_count(&self) -> usize {
         self.monitor_count.load(Ordering::Relaxed).max(1)
     }
 
     pub fn repaint_bar(&self) {
         self.ui_beat.bar_wanted.store(true, Ordering::Relaxed);
-        if let Some(ctx) = self.ctx.get() {
-            for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_of(bar_viewport(monitor));
-            }
+        for monitor in 0..self.monitor_count() {
+            self.repaint_of(bar_viewport(monitor));
         }
     }
 
     /// Solo han cambiado unas cifras: basta un dibujo. (`request_repaint` pide siempre dos, por si
     /// algo tiene que recolocarse, y con esto se pagaría el doble cada segundo.)
     pub fn repaint_bar_once(&self) {
-        if let Some(ctx) = self.ctx.get() {
-            for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_after_for(std::time::Duration::from_millis(1), bar_viewport(monitor));
-            }
+        for monitor in 0..self.monitor_count() {
+            self.repaint_once(bar_viewport(monitor));
         }
     }
 
     pub fn repaint_desktop(&self) {
-        if let Some(ctx) = self.ctx.get() {
+        for monitor in 0..self.monitor_count() {
             // Un dibujo y no dos cuando la pantalla entera sale cara (ver `repaint_bar_once`).
-            let wait = std::time::Duration::from_millis(crate::theme::still() as u64);
-            for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_after_for(wait, desktop_viewport(monitor));
+            if crate::theme::still() {
+                self.repaint_once(desktop_viewport(monitor));
+            } else {
+                self.repaint_of(desktop_viewport(monitor));
             }
         }
     }
@@ -472,9 +503,7 @@ impl Shared {
     pub fn repaint_all(&self) {
         self.repaint_bar();
         self.repaint_desktop();
-        if let Some(ctx) = self.ctx.get() {
-            ctx.request_repaint_of(launcher_viewport());
-        }
+        self.repaint_of(launcher_viewport());
     }
 
     pub fn quitting(&self) -> bool {
@@ -612,11 +641,15 @@ impl Shared {
     }
 
     fn repaint_switcher(&self) {
-        if let Some(ctx) = self.ctx.get() {
-            // La ventana la crea y la retira la barra principal.
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
-            ctx.request_repaint_of(switcher_viewport());
-        }
+        // La ventana la crea y la retira la barra principal.
+        self.repaint_of(egui::ViewportId::ROOT);
+        self.repaint_of(switcher_viewport());
+    }
+
+    /// Enseña un aviso, o lo guarda si hay algo a pantalla completa. Su ventana la crea la barra.
+    pub fn toast(&self, title: &str, message: &str, level: crate::widgets::ToastLevel, seconds: u64, link: Option<crate::widgets::ToastLink>) {
+        self.widgets.write().toast_to(title, message, level, seconds, link);
+        self.repaint_bar();
     }
 
     /// Expulsa una unidad extraíble y dice cómo ha ido.
@@ -626,8 +659,8 @@ impl Shared {
             use crate::widgets::ToastLevel;
             let name = mount.trim_end_matches(['\\', '/']);
             match crate::platform::eject(&mount) {
-                Ok(()) => shared.widgets.write().toast(&format!("Ya puedes quitar {name}"), "Todo lo pendiente está guardado.", ToastLevel::Success, 8),
-                Err(why) => shared.widgets.write().toast(&format!("No se ha podido expulsar {name}"), &format!("Motivo: {why}."), ToastLevel::Warning, 10),
+                Ok(()) => shared.toast(&format!("Ya puedes quitar {name}"), "Todo lo pendiente está guardado.", ToastLevel::Success, 8, None),
+                Err(why) => shared.toast(&format!("No se ha podido expulsar {name}"), &format!("Motivo: {why}."), ToastLevel::Warning, 10, Some(crate::widgets::ToastLink::Tab(Tab::Device))),
             }
             shared.repaint_all();
         });
@@ -641,10 +674,8 @@ impl Shared {
         }
         *shown = peek;
         drop(shown);
-        if let Some(ctx) = self.ctx.get() {
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
-            ctx.request_repaint_of(peek_viewport());
-        }
+        self.repaint_of(egui::ViewportId::ROOT);
+        self.repaint_of(peek_viewport());
     }
 
     /// Un paso de Alt+Tab: abre el selector o avanza en él.

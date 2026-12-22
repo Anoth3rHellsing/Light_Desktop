@@ -74,6 +74,63 @@ pub fn panel(painter: &Painter, rect: Rect, opacity: f32) {
     gloss(painter, rect, 10.0, 1.0);
 }
 
+// ---------------------------------------------------------------------------
+// Estados: la misma tabla para todo lo que se puede pulsar
+// ---------------------------------------------------------------------------
+
+/// Cómo está una pieza. En reposo no pinta nada encima de lo que tenga debajo.
+#[derive(Clone, Copy, Default)]
+pub struct State {
+    /// 0..1: el ratón encima (o el foco del teclado), con una transición corta.
+    pub hover: f32,
+    pub pressed: bool,
+    pub selected: bool,
+    pub disabled: bool,
+}
+
+pub struct Face {
+    pub fill: Color32,
+    pub edge: Stroke,
+    pub text: Color32,
+}
+
+impl State {
+    pub fn of(resp: &egui::Response) -> State {
+        let hot = resp.hovered() || resp.has_focus();
+        State { hover: resp.ctx.animate_bool_with_time(resp.id.with("encima"), hot, 0.10), pressed: resp.is_pointer_button_down_on(), ..Default::default() }
+    }
+
+    pub fn selected(self, selected: bool) -> State {
+        State { selected, ..self }
+    }
+
+    pub fn face(self, accent: Color32) -> Face {
+        // Lo que no se puede usar no reacciona al ratón.
+        let (hover, pressed) = if self.disabled { (0.0, false) } else { (self.hover, self.pressed) };
+        let fill = match (self.selected, pressed) {
+            (_, true) => theme::alpha(accent, 0.28),
+            (true, _) => theme::alpha(accent, 0.20 + 0.05 * hover),
+            _ => theme::alpha(theme::panel_hi(), 0.85 * hover),
+        };
+        let edge = if self.selected { Stroke::new(1.0, theme::alpha(accent, 0.85)) } else { Stroke::NONE };
+        let text = if self.selected { theme::text() } else { theme::mix(theme::text_dim(), theme::text(), hover) };
+        let fade = |c: Color32| if self.disabled { c.gamma_multiply(theme::DISABLED) } else { c };
+        Face { fill: fade(fill), edge: Stroke::new(edge.width, fade(edge.color)), text: fade(text) }
+    }
+}
+
+/// Fondo y borde de una pieza según su estado. Devuelve el color de lo que se escriba encima.
+pub fn surface(painter: &Painter, rect: Rect, radius: f32, state: State, accent: Color32) -> Color32 {
+    let face = state.face(accent);
+    painter.rect(rect, theme::radius(radius), face.fill, face.edge, StrokeKind::Inside);
+    face.text
+}
+
+/// Dónde está el teclado: un anillo de acento, separado de lo que rodea.
+pub fn focus_ring(painter: &Painter, rect: Rect, accent: Color32) {
+    painter.rect_stroke(rect, theme::radius(10.0), Stroke::new(2.0, accent), StrokeKind::Outside);
+}
+
 /// Sombra suave bajo un panel. Solo en Cristal: el vidrio flota sobre el fondo.
 pub fn shadow(painter: &Painter, rect: Rect, radius: f32) {
     if theme::style() != UiStyle::Glass {
@@ -83,7 +140,50 @@ pub fn shadow(painter: &Painter, rect: Rect, radius: f32) {
     painter.add(shadow.as_shape(rect, egui::CornerRadius::same(theme::radius(radius) as u8)));
 }
 
-/// Acabado de vidrio sobre un rectángulo ya pintado: banda de brillo arriba, canto de luz por
+/// Hasta qué parte de la altura llega el brillo del vidrio.
+const SHEEN: f32 = 0.45;
+
+/// Luz que cae desde arriba y se desvanece hasta cero: deprisa al principio y despacio al final,
+/// para que no se vea dónde acaba.
+fn sheen(painter: &Painter, rect: Rect, strength: f32) {
+    const STEPS: u32 = 5;
+    let mut mesh = egui::Mesh::default();
+    for i in 0..=STEPS {
+        let t = i as f32 / STEPS as f32;
+        let color = theme::white(strength * (1.0 - t).powi(2));
+        let y = rect.top() + rect.height() * t;
+        mesh.colored_vertex(pos2(rect.left(), y), color);
+        mesh.colored_vertex(pos2(rect.right(), y), color);
+        if i > 0 {
+            let b = (i - 1) * 2;
+            mesh.add_triangle(b, b + 1, b + 2);
+            mesh.add_triangle(b + 1, b + 3, b + 2);
+        }
+    }
+    painter.add(Shape::mesh(mesh));
+}
+
+/// Lámina de vidrio de borde a borde (la barra, la cabecera del Director). `below`: el canto de luz
+/// mira hacia abajo.
+fn glass_sheet(painter: &Painter, rect: Rect, below: bool) {
+    painter.rect_filled(rect, 0.0, theme::alpha(theme::bg1(), 0.46));
+    sheen(painter, Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + rect.height() * SHEEN)), 0.20);
+    // Canto de luz hacia la pantalla y línea oscura que lo separa de lo demás.
+    let (light, dark) = if below { (rect.bottom() - 1.5, rect.bottom() - 0.5) } else { (rect.top() + 1.5, rect.top() + 0.5) };
+    painter.hline(rect.x_range(), light, Stroke::new(1.0, theme::white(0.26)));
+    painter.hline(rect.x_range(), dark, Stroke::new(1.0, Color32::from_black_alpha(150)));
+}
+
+/// Cabecera del Director: en Cristal, del mismo vidrio que la barra; en los demás, una línea.
+pub fn header_surface(painter: &Painter, rect: Rect) {
+    if theme::style() == UiStyle::Glass {
+        glass_sheet(painter, rect, true);
+    } else {
+        painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, theme::line()));
+    }
+}
+
+/// Acabado de vidrio sobre un rectángulo ya pintado: brillo arriba, canto de luz por
 /// dentro y canto oscuro por fuera. En los demás estilos no pinta nada.
 /// `strength` 0..1 atenúa el efecto (para elementos pequeños o que aparecen con fundido).
 pub fn gloss(painter: &Painter, rect: Rect, radius: f32, strength: f32) {
@@ -91,22 +191,14 @@ pub fn gloss(painter: &Painter, rect: Rect, radius: f32, strength: f32) {
         return;
     }
     let r = theme::radius(radius).min(rect.height() / 2.0);
-    let band = (rect.height() * 0.46).clamp(r + 2.0, 54.0);
-    let (top_a, bottom_a) = (0.17 * strength, 0.035 * strength);
+    let top_a = 0.17 * strength;
     let inner = rect.shrink(1.0);
 
-    // La banda: una tapa con las esquinas redondeadas y, debajo, un degradado hasta su borde.
+    // Una tapa con las esquinas redondeadas y, debajo, la luz que se va apagando.
     let cap = Rect::from_min_max(inner.min, pos2(inner.right(), inner.top() + r));
     let corner = (r - 1.0).max(0.0) as u8;
     painter.rect_filled(cap, egui::CornerRadius { nw: corner, ne: corner, sw: 0, se: 0 }, theme::white(top_a));
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(pos2(inner.left(), cap.bottom()), theme::white(top_a));
-    mesh.colored_vertex(pos2(inner.right(), cap.bottom()), theme::white(top_a));
-    mesh.colored_vertex(pos2(inner.left(), rect.top() + band), theme::white(bottom_a));
-    mesh.colored_vertex(pos2(inner.right(), rect.top() + band), theme::white(bottom_a));
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(1, 3, 2);
-    painter.add(Shape::mesh(mesh));
+    sheen(painter, Rect::from_min_max(cap.left_bottom(), pos2(inner.right(), (rect.top() + rect.height() * SHEEN).max(cap.bottom() + 2.0))), top_a);
 
     painter.rect_stroke(inner, (r - 1.0).max(0.0), Stroke::new(1.0, theme::white(0.20 * strength)), StrokeKind::Inside);
     painter.rect_stroke(rect, r, Stroke::new(1.0, Color32::from_black_alpha((120.0 * strength) as u8)), StrokeKind::Inside);
@@ -128,21 +220,7 @@ pub fn bar_surface(painter: &Painter, rect: Rect, top_bar: bool, backdrop: impl 
         UiStyle::Glass => {
             painter.rect_filled(rect, 0.0, theme::bg0());
             backdrop(&painter.with_clip_rect(rect));
-            painter.rect_filled(rect, 0.0, theme::alpha(theme::bg1(), 0.46));
-            // Brillo en la mitad superior, como una lámina de vidrio curvada.
-            let half = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + rect.height() * 0.5));
-            let mut mesh = egui::Mesh::default();
-            mesh.colored_vertex(half.left_top(), theme::white(0.20));
-            mesh.colored_vertex(half.right_top(), theme::white(0.20));
-            mesh.colored_vertex(half.left_bottom(), theme::white(0.05));
-            mesh.colored_vertex(half.right_bottom(), theme::white(0.05));
-            mesh.add_triangle(0, 1, 2);
-            mesh.add_triangle(1, 3, 2);
-            painter.add(Shape::mesh(mesh));
-            // Canto de luz hacia la pantalla y línea oscura que lo separa del escritorio.
-            let inner_y = if top_bar { rect.bottom() - 1.5 } else { rect.top() + 1.5 };
-            painter.hline(rect.x_range(), inner_y, Stroke::new(1.0, theme::white(0.26)));
-            painter.hline(rect.x_range(), edge_y, Stroke::new(1.0, Color32::from_black_alpha(150)));
+            glass_sheet(painter, rect, top_bar);
         }
     }
 }
@@ -152,6 +230,10 @@ pub fn section_header(painter: &Painter, rect: Rect, title: &str, accent: Color3
     let y = rect.top() + 20.0;
     painter.rect_filled(Rect::from_center_size(pos2(rect.left() + 18.0, y), vec2(3.0, 11.0)), 1.0, accent);
     caps(painter, pos2(rect.left() + 28.0, y), Align2::LEFT_CENTER, title, 10.5, theme::text_dim());
+    if theme::style() == UiStyle::Graphite {
+        // Grafito separa con líneas.
+        painter.hline((rect.left() + 1.0)..=(rect.right() - 1.0), rect.top() + 32.5, Stroke::new(1.0, theme::line()));
+    }
     rect.top() + 40.0
 }
 
@@ -177,7 +259,7 @@ pub fn ring(painter: &Painter, center: Pos2, radius: f32, thickness: f32, fracti
 
 /// Barra de progreso horizontal.
 pub fn meter(painter: &Painter, rect: Rect, fraction: f32, color: Color32) {
-    let radius = rect.height() / 2.0;
+    let radius = theme::rounded(rect.height() / 2.0);
     painter.rect_filled(rect, radius, theme::white(0.07));
     let fraction = fraction.clamp(0.0, 1.0);
     if fraction > 0.0 {
@@ -217,7 +299,7 @@ pub fn sparkline(painter: &Painter, rect: Rect, values: &[f32], color: Color32) 
 
 /// Tesela con iniciales para apps sin icono.
 pub fn monogram(painter: &Painter, rect: Rect, name: &str, color: Color32) {
-    let radius = rect.width() * 0.22;
+    let radius = theme::rounded(rect.width() * 0.22);
     painter.rect(rect, radius, theme::alpha(color, 0.16), Stroke::new(1.0, theme::alpha(color, 0.45)), StrokeKind::Inside);
     let mut initials = String::new();
     for word in name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).take(2) {
@@ -417,13 +499,34 @@ pub fn tilted_card(painter: &Painter, rect: Rect, radius: f32, lean: egui::Vec2,
     painter.add(Shape::convex_polygon(outline, fill, stroke));
 }
 
-/// Color de un nivel de carga: verde, ámbar o rojo según umbrales.
+/// Color de un nivel de carga: avisa con el mismo criterio que «Salud del equipo».
 pub fn load_color(fraction: f32, accent: Color32) -> Color32 {
-    if fraction >= 0.90 {
-        theme::BAD
-    } else if fraction >= 0.75 {
-        theme::WARN
-    } else {
-        accent
+    match crate::system::health::load_level(fraction) {
+        crate::system::health::Level::Bad => theme::BAD,
+        crate::system::health::Level::Warn => theme::WARN,
+        _ => accent,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_state_looks_different() {
+        let accent = Color32::from_rgb(110, 231, 208);
+        let look = |s: State| {
+            let f = s.face(accent);
+            (f.fill, f.edge.color, f.text)
+        };
+        let (rest, hover) = (State::default(), State { hover: 1.0, ..Default::default() });
+        let states = [rest, hover, State { pressed: true, ..hover }, rest.selected(true), State { disabled: true, ..rest }];
+        for (i, a) in states.iter().enumerate() {
+            for b in &states[i + 1..] {
+                assert_ne!(look(*a), look(*b), "{i}");
+            }
+        }
+        // Desactivado no reacciona al ratón.
+        assert_eq!(look(State { disabled: true, ..hover }), look(State { disabled: true, ..rest }));
     }
 }

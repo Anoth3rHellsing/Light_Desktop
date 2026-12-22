@@ -10,6 +10,7 @@ pub mod optimize;
 pub mod settings;
 pub mod solid;
 pub mod switcher;
+pub mod toasts;
 pub mod wallpaper;
 
 use std::time::Duration;

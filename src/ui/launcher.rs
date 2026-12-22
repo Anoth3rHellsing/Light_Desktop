@@ -145,9 +145,7 @@ fn search_row(ui: &mut egui::Ui, shared: &Arc<Shared>, hit: &search::Hit, index:
     }
     let resp = ui.interact(rect, ui.scope_id().with(("hit", index)), Sense::click());
     let p = ui.painter().clone();
-    if resp.hovered() {
-        p.rect_filled(rect, theme::radius(7.0), theme::white(0.06));
-    }
+    components::surface(&p, rect, 6.0, components::State::of(&resp), accent);
     let icon = match hit.kind {
         search::Kind::Run => Icon::ChevronRight,
         search::Kind::Setting => Icon::Sliders,
@@ -174,7 +172,7 @@ fn open_hit(shared: &Arc<Shared>, hit: &search::Hit) {
     if search::open(hit) {
         shared.close_launcher();
     } else {
-        shared.widgets.write().toast("No se pudo abrir", &hit.title, crate::widgets::ToastLevel::Error, 6);
+        shared.toast("No se pudo abrir", &hit.title, crate::widgets::ToastLevel::Error, 6, None);
     }
 }
 
@@ -203,7 +201,7 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
     let text_color = if tile.hidden { theme::text_faint() } else { theme::text() };
     components::text_block(&p, pos2(rect.left() + 8.0, rect.top() + 72.0), rect.width() - 16.0, 2, &tile.name, theme::body(12.5), text_color, Align::Center);
     if tile.favorite {
-        components::icon(&p, Icon::Star, Rect::from_center_size(pos2(rect.right() - 14.0, rect.top() + 14.0), vec2(10.0, 10.0)), theme::WARN);
+        components::icon(&p, Icon::Star, Rect::from_center_size(pos2(rect.right() - 14.0, rect.top() + 14.0), vec2(10.0, 10.0)), theme::text());
     }
     if tile.pinned {
         components::icon(&p, Icon::Pin, Rect::from_center_size(pos2(rect.left() + 14.0, rect.top() + 14.0), vec2(10.0, 10.0)), theme::text_dim());
@@ -422,7 +420,7 @@ fn tab_director(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi,
             let rect = Rect::from_min_size(pos2(x, wy), vec2(side_w, h));
             let resp = ui.interact(rect, ui.scope_id().with(("now", i)), Sense::click());
             if resp.hovered() {
-                p.rect_stroke(rect, 10.0, Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
+                p.rect_stroke(rect, theme::radius(10.0), Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
             }
             if resp.clicked() {
                 shared.ui.lock().launcher_tab = tab;
@@ -462,18 +460,12 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
         let rect = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail_w - 16.0, 36.0));
         let resp = ui.interact(rect, ui.scope_id().with(("rail", id.unwrap_or("all"))), Sense::click());
         let selected = !searching && current == id;
-        if selected {
-            p.rect_filled(rect, theme::radius(7.0), theme::alpha(color, 0.14));
-            p.rect_filled(Rect::from_min_max(pos2(rect.left(), rect.top() + 9.0), pos2(rect.left() + 3.0, rect.bottom() - 9.0)), 1.5, color);
-        } else if resp.hovered() {
-            p.rect_filled(rect, theme::radius(7.0), theme::white(0.06));
-        }
+        let text_color = components::surface(&p, rect, 6.0, components::State::of(&resp).selected(selected), color);
         let at = pos2(rect.left() + 20.0, rect.center().y);
         match id {
             Some(id) => solid::draw(&p, solid::of_category(id), &solid::Look { center: at, radius: 9.5, turn: solid::Turn::new(0.6, 0.45), color, alpha: 1.0 }),
             None => components::icon(&p, Icon::Logo, Rect::from_center_size(at, vec2(15.0, 15.0)), color),
         }
-        let text_color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
         p.text(pos2(rect.left() + 36.0, rect.center().y), Align2::LEFT_CENTER, name, theme::body(14.0), text_color);
         p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, count.to_string(), theme::body(12.0), theme::text_faint());
         resp.clicked()
@@ -998,7 +990,7 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
             }
         }
         p.text(pos2(x + w, y + 6.0), Align2::RIGHT_CENTER, format!("{} libres de {}", system::fmt_bytes(d.free), system::fmt_bytes(d.total)), theme::body(12.0), theme::text_dim());
-        components::meter(&p, Rect::from_min_size(pos2(x, y + 20.0), vec2(w, 6.0)), used, components::disk_color(used, accent));
+        components::meter(&p, Rect::from_min_size(pos2(x, y + 20.0), vec2(w, 6.0)), used, if health::counts(d) { components::disk_color(used, accent) } else { accent });
         y += 44.0;
     }
     y += 6.0;
@@ -1166,7 +1158,7 @@ fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, f
             match crate::platform::install_self().and_then(|_| crate::platform::set_autostart(true)) {
                 Ok(()) => autostart = true,
                 Err(err) => {
-                    shared.widgets.write().toast("No se pudo instalar", &err, crate::widgets::ToastLevel::Warning, 8);
+                    shared.toast("No se pudo instalar", &err, crate::widgets::ToastLevel::Warning, 8, None);
                 }
             }
         }
@@ -1227,7 +1219,7 @@ fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, b
             if hold && resp.is_pointer_button_down_on() {
                 let held = state.power_hold.filter(|(held, _)| held == action).map_or(0.0, |(_, secs)| secs) + dt;
                 holding = Some((*action, held));
-                p.rect_filled(Rect::from_min_size(row.min, vec2(row.width() * (held / HOLD_SECS).min(1.0), row.height())), 6.0, theme::alpha(color, 0.35));
+                p.rect_filled(Rect::from_min_size(row.min, vec2(row.width() * (held / HOLD_SECS).min(1.0), row.height())), theme::radius(6.0), theme::alpha(color, 0.35));
                 fire = held >= HOLD_SECS;
                 ui.ctx().request_repaint();
             }
@@ -1407,7 +1399,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
 
     // --- Navegación ---------------------------------------------------------------------------
     let nav = Rect::from_min_size(full.min, vec2(full.width(), NAV_H));
-    p.hline(full.x_range(), nav.bottom(), Stroke::new(1.0, theme::line()));
+    components::header_surface(&p, nav);
     components::icon(&p, Icon::Logo, Rect::from_center_size(pos2(nav.left() + side + 10.0, nav.center().y), vec2(20.0, 20.0)), accent);
     // Buscador a la derecha; las pestañas se centran si caben y, si no, se aprietan entre el logo y él.
     let search_w = (full.width() * 0.22).clamp(170.0, 300.0);
@@ -1494,8 +1486,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
 
     // --- Dónde está el teclado: un anillo alrededor de lo que tiene el foco -------------------------
     if let Some(focused) = ctx.memory(|m| m.focused()).filter(|id| *id != response.id).and_then(|id| ctx.read_response(id)) {
-        let ring = focused.rect.expand(3.0).intersect(full);
-        ctx.layer_painter(focused.layer_id).rect_stroke(ring, theme::radius(10.0), Stroke::new(2.0, accent), StrokeKind::Outside);
+        components::focus_ring(&ctx.layer_painter(focused.layer_id), focused.rect.expand(2.0).intersect(full.shrink(2.0)), accent);
     }
 
     // --- Sesión y energía: encima de todo lo demás ---------------------------------------------

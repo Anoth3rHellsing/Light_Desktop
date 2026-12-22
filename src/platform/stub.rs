@@ -206,9 +206,10 @@ pub fn tray_click(id: u64, button: TrayButton, double: bool) {
 pub fn tray_hover(_id: u64) {}
 pub fn tray_set_rects(_bar: [i32; 4], _rects: Vec<(u64, [i32; 4])>) {}
 pub fn tray_prune() {}
-pub fn tray_take_balloons() -> Vec<(String, String)> {
+pub fn tray_take_balloons() -> Vec<(String, String, u64)> {
     Vec::new()
 }
+pub fn tray_balloon_click(_id: u64) {}
 
 pub fn place_bar(_index: usize, _monitor: &Monitor, _position: BarPosition, _height_pts: f32, _layer: super::BarLayer) -> bool {
     true
@@ -416,6 +417,10 @@ pub fn switcher_has_focus() -> Option<bool> {
 }
 
 pub fn place_peek(_at: [i32; 4]) -> bool {
+    true
+}
+
+pub fn place_toasts(_at: [i32; 4], _opacity: f32, _round: bool, _raise: bool) -> bool {
     true
 }
 
