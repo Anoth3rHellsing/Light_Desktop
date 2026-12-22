@@ -61,12 +61,28 @@ function OpenApp([string]$exe, [int]$first, [int]$count) {
     Start-Process $exe -ArgumentList $name, $first, $count, "`"$log`""
     [void](WaitFor { (Hwnd "$name $($first + $count - 1)") -ne 0 -and (ButtonOf (Hwnd "$name $($first + $count - 1)")) } 10)
 }
+# Lo que tarda la barra en responder: del ratón sobre un botón a su miniatura (0,4 s son de espera).
+# Recién arrancado y sin gráfica puede tardar segundos: se deja que se calme antes de medir nada.
+function Settle([string]$when) {
+    $times = @()
+    for ($i = 0; $i -lt 15; $i++) {
+        $b = Middle (Buttons | Select-Object -Last 1).rect
+        [T]::Move(960, 900); [void](WaitFor { @(Cards).Count -eq 0 } 5); Start-Sleep -Milliseconds 400
+        $clock = [Diagnostics.Stopwatch]::StartNew(); [T]::Move($b[0], $b[1])
+        while (@(Cards).Count -eq 0 -and $clock.ElapsedMilliseconds -lt 8000) { Start-Sleep -Milliseconds 30 }
+        $times += $clock.ElapsedMilliseconds
+        if ($times[-1] -lt 750 -and $times.Count -gt 1 -and $times[-2] -lt 750) { break }
+    }
+    [T]::Move(960, 900); Start-Sleep -Milliseconds 700
+    & 'Data' "respuesta ($when)" ("{0} ms · equipo al {1} %" -f ($times -join ', '), [int](Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average)
+}
 function DropLine() { @(Get-Content $log | Where-Object { $_ }) | Select-Object -Last 1 }
 
 StartLightDesktop
 OpenApp $alfa 1 1; OpenApp $beta 1 1; OpenApp $alfa 2 1
 Start-Process $origen -ArgumentList "`"$file`"", "`"$ends`""; [void](WaitFor { (Hwnd 'origen') -ne 0 -and (ButtonOf (Hwnd 'origen')) } 10)
 & 'Data' 'botones' (Order)
+Settle 'al arrancar'
 Check 'juntas' ((Order) -match 'alfa×1 alfa×1 beta×1') (Order)
 
 # --- Clic normal: trae, minimiza y vuelve ---
@@ -79,9 +95,10 @@ Check 'clic' ($came -and $down -and $back) "la trae: $came · la minimiza: $down
 # --- Arrastrar un botón ---
 $before = Front
 $from = Middle (ButtonOf (Hwnd 'beta 1')).rect; $to = Middle (ButtonOf $one).rect
-[T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 20, $to[1]); Start-Sleep -Milliseconds 300; Shot 'arrastrando'; [T]::Release()
+$frames = (State).ui.frames
+[T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 20, $to[1]); Start-Sleep -Milliseconds 300; Shot 'arrastrando'; $frames = (State).ui.frames - $frames; [T]::Release()
 $moved = WaitFor { (Order) -match '^beta×1 alfa×1 alfa×1' } 4
-Check 'ordenar' ($moved -and (Front) -eq $before) ("{0} · la ventana de delante no cambia: {1}" -f (Order), ((Front) -eq $before))
+Check 'ordenar' ($moved -and (Front) -eq $before) ("{0} · la ventana de delante no cambia: {1} · fotogramas: {2}" -f (Order), ((Front) -eq $before), $frames)
 $from = Middle (ButtonOf (Hwnd 'alfa 2')).rect; $to = Middle (ButtonOf $one).rect
 [T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 10, $to[1]); [T]::Release(); Start-Sleep -Milliseconds 600
 $inside = (ButtonOf (Hwnd 'alfa 2')).rect[0] -lt (ButtonOf $one).rect[0]
@@ -112,10 +129,10 @@ Check 'archivo-sobre-boton' ($dragged -and $got) "al frente: $dragged ($took ms 
 
 # --- Soltarlo en la propia barra no es nada ---
 $count = @(Get-Content $ends).Count
-DragTo $at { Start-Sleep -Milliseconds 150; [T]::Release() }
+DragTo $at { Start-Sleep -Milliseconds 150; [T]::Release(); [T]::Move($at[0] + 2, $at[1]) }
 [void](WaitFor { @(Get-Content $ends).Count -gt $count } 5)
-$end = @(Get-Content $ends) | Select-Object -Last 1
-Check 'soltar-en-la-barra' ($end -eq 'None' -and (Test-Path $file)) "el origen recibe: $end"
+$end = @(Get-Content $ends) | Select-Object -Skip $count
+Check 'soltar-en-la-barra' ("$end" -eq 'None' -and (Test-Path $file)) "el origen recibe: $end"
 
 # --- Muchas ventanas: la aplicación, en un botón ---
 [T]::Move(960, 900)
@@ -170,6 +187,7 @@ FileToGroup 'alfa 6' 'archivo-sobre-grupo'
 # --- Lo mismo como shell, lo justo ---
 StartLightDesktop -Shell
 [void](WaitFor { ButtonOf (Hwnd 'alfa 1') } 10)
+Settle 'como shell'
 $at = Middle (ButtonOf (Hwnd 'alfa 1')).rect
 PickFrom 'alfa 8' 'shell-miniaturas'
 Check 'shell-miniaturas' ($cards -eq 10 -and $alive -and $picked -and $gone) "a la vista: $cards ($previews imágenes) · aguantan: $alive · clic la trae: $picked · se van: $gone"
