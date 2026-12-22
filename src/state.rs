@@ -280,6 +280,10 @@ pub struct Shared {
     pub peek_hover: AtomicBool,
     /// El orden de los botones de ventana, común a todas las barras.
     pub taskbar: Mutex<crate::ui::windows_bar::Taskbar>,
+    /// El panel rápido, si está abierto; lo que enseña, y por qué se cerró la última vez (diagnóstico).
+    pub panel: Mutex<Option<crate::ui::quick_panel::Panel>>,
+    pub panel_info: RwLock<crate::ui::quick_panel::Info>,
+    pub panel_closed: Mutex<Option<&'static str>>,
     /// Archivos, ajustes y recientes que encajan con lo escrito en el buscador del Director.
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
@@ -374,6 +378,10 @@ pub fn peek_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-peek")
 }
 
+pub fn panel_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-panel")
+}
+
 pub fn switcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-switcher")
 }
@@ -414,6 +422,9 @@ impl Shared {
             peek: Mutex::new(None),
             peek_hover: AtomicBool::new(false),
             taskbar: Default::default(),
+            panel: Mutex::new(None),
+            panel_info: Default::default(),
+            panel_closed: Mutex::new(None),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
             update: RwLock::new(crate::update::Status::default()),
@@ -451,7 +462,7 @@ impl Shared {
 
     /// Pide repintar una ventana, solo si existe: egui crea en el acto la que no conoce y, si quien
     /// acaba entonces su vuelta no es la barra, sale una ventana en blanco que se queda el foco.
-    fn repaint_of(&self, viewport: egui::ViewportId) {
+    pub fn repaint_of(&self, viewport: egui::ViewportId) {
         if let Some(ctx) = self.living(viewport) {
             ctx.request_repaint_of(viewport);
         }

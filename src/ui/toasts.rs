@@ -83,7 +83,7 @@ fn corner(area: [i32; 4], scale: f32, height: f32, top: bool) -> [i32; 4] {
 }
 
 /// Los avisos que tocan ahora, o `None` si no hay o si algo a pantalla completa los hace esperar.
-pub fn stack(ctx: &egui::Context, shared: &Shared, monitor: &Monitor, bar_height: f32, top: bool) -> Option<Stack> {
+pub fn stack(ctx: &egui::Context, shared: &Shared, monitor: &Monitor, bar_height: f32, top: bool, beside: Option<f32>) -> Option<Stack> {
     if shared.widgets.read().toasts.is_empty() {
         return None;
     }
@@ -103,6 +103,10 @@ pub fn stack(ctx: &egui::Context, shared: &Shared, monitor: &Monitor, bar_height
         // Vista previa: nadie reserva el hueco de la barra.
         let bar = (bar_height * monitor.scale) as i32;
         if top { area[1] += bar } else { area[3] -= bar }
+    }
+    // El panel rápido sale en la misma esquina: los avisos, a su lado.
+    if let Some(left) = beside {
+        area[2] = area[2].min((left * monitor.scale) as i32);
     }
     let room = (area[3] - area[1]) as f32 / monitor.scale - 2.0 * MARGIN;
     let (mut items, mut height) = (Vec::new(), 0.0);

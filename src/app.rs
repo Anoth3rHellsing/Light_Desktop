@@ -3,9 +3,9 @@
 
 use crate::config::FullscreenBar;
 use crate::platform::{self, BarLayer, Monitor};
-use crate::state::{bar_viewport, desktop_viewport, launcher_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
+use crate::state::{bar_viewport, desktop_viewport, launcher_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
 use crate::theme;
-use crate::ui::{bar, desktop, launcher, switcher, toasts};
+use crate::ui::{bar, desktop, launcher, quick_panel, switcher, toasts};
 use crate::widgets::{ToastLevel, ToastLink};
 use eframe::egui;
 use parking_lot::Mutex;
@@ -21,6 +21,7 @@ pub struct LightDesktopApp {
     switcher: Arc<Mutex<switcher::SwitcherUi>>,
     peek_ui: Arc<Mutex<switcher::PeekUi>>,
     toasts: Arc<Mutex<toasts::ToastsUi>>,
+    panel: Arc<Mutex<quick_panel::PanelUi>>,
     last_maintenance: Instant,
     styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
     bar_hidden: bool,
@@ -53,6 +54,7 @@ impl LightDesktopApp {
             switcher: Default::default(),
             peek_ui: Default::default(),
             toasts: Default::default(),
+            panel: Default::default(),
             last_maintenance: Instant::now() - Duration::from_secs(10),
             styled: None,
             bar_hidden: false,
@@ -353,8 +355,36 @@ impl eframe::App for LightDesktopApp {
             platform::show_previews(platform::PEEK_TITLE, &[]);
         }
 
+        // El panel rápido, junto al reloj que lo abrió.
+        let mut beside = None;
+        let panel = self.shared.panel_monitor();
+        if panel.is_some_and(|index| !cfg.bar.enabled || index >= monitors.len()) {
+            self.shared.close_panel("sin barra");
+        } else if let Some(index) = panel {
+            let scale = monitors[index].scale;
+            let (rect, wide) = quick_panel::geometry(quick_panel::parts(&self.shared), &monitors[index], bar_height, bar_top);
+            let shared = self.shared.clone();
+            let state = self.panel.clone();
+            viewports.push(panel_viewport());
+            if index == 0 {
+                beside = Some(rect.left());
+            }
+            ctx.show_viewport_deferred(
+                panel_viewport(),
+                egui::ViewportBuilder::default()
+                    .with_title(platform::PANEL_TITLE)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_resizable(false)
+                    .with_always_on_top()
+                    .with_position(rect.min)
+                    .with_inner_size(rect.size()),
+                move |ui, _class| quick_panel::draw(ui, &shared, &mut state.lock(), rect, scale, wide),
+            );
+        }
+
         // Los avisos: su ventana solo existe mientras hay alguno que enseñar.
-        if let Some(stack) = toasts::stack(&ctx, &self.shared, &monitors[0], bar_height, cfg.bar.enabled && bar_top) {
+        if let Some(stack) = toasts::stack(&ctx, &self.shared, &monitors[0], bar_height, cfg.bar.enabled && bar_top, beside) {
             let shared = self.shared.clone();
             let state = self.toasts.clone();
             if state.lock().is_new(&stack) {

@@ -7,6 +7,7 @@ pub const LAUNCHER_TITLE: &str = "LightDesktop Director";
 pub const SWITCHER_TITLE: &str = "LightDesktop Ventanas";
 pub const PEEK_TITLE: &str = "LightDesktop Miniatura";
 pub const TOASTS_TITLE: &str = "LightDesktop Avisos";
+pub const PANEL_TITLE: &str = "LightDesktop Panel";
 
 /// En Windows la capa de escritorio ocupa toda la pantalla y la barra va encima;
 /// en la vista previa (sin gestor de ventanas) se coloca al lado para que no la tape.
@@ -159,6 +160,28 @@ impl Network {
             Network::Internet => "Conectado a internet",
         }
     }
+}
+
+/// Un equipo sin Bluetooth no tiene ninguno.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bluetooth {
+    pub on: bool,
+    /// Los dispositivos conectados ahora mismo.
+    pub devices: Vec<String>,
+}
+
+/// Quién tiene el teclado mientras el panel rápido está abierto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelFocus {
+    Own,
+    /// Windows lo está pasando de una ventana a otra.
+    Moving,
+    /// Lo tiene la barra o el escritorio, que no lo quieren para nada.
+    Lost,
+    /// El escritorio, con el ratón encima: han pulsado en él.
+    Desktop,
+    /// Otra ventana.
+    Other,
 }
 
 /// Acciones de sesión y energía.
