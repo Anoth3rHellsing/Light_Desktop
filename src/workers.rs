@@ -15,15 +15,20 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Cada cuánto se repasan solas: recorre disco y registro, y en un disco viejo se nota.
+pub fn scan_interval(low_end: bool) -> Duration {
+    Duration::from_secs(if low_end { 3600 } else { 180 })
+}
+
 /// Escanea las aplicaciones al arrancar, cuando se pide y cada pocos minutos
 /// (así las que se instalan después aparecen solas).
 fn app_scanner(shared: Arc<Shared>) {
-    const INTERVAL: Duration = Duration::from_secs(180);
-    let mut last = Instant::now() - INTERVAL;
+    let mut last: Option<Instant> = None;
     loop {
+        let interval = scan_interval(shared.low_end());
         let requested = shared.rescan.swap(false, Ordering::Relaxed);
         // El repaso periódico espera si se está jugando: recorre disco y registro.
-        if requested || (last.elapsed() >= INTERVAL && !shared.playing()) {
+        if requested || (last.is_none_or(|at| at.elapsed() >= interval) && !shared.playing()) {
             shared.catalog.write().scanning = true;
             shared.repaint_all();
             let started = Instant::now();
@@ -37,7 +42,7 @@ fn app_scanner(shared: Arc<Shared>) {
                 catalog.scans += 1;
                 catalog.last_scan_ms = started.elapsed().as_millis();
             }
-            last = Instant::now();
+            last = Some(Instant::now());
             shared.repaint_all();
         }
         std::thread::sleep(Duration::from_millis(400));
@@ -66,6 +71,7 @@ fn shell_poller(shared: Arc<Shared>) {
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
     let mut beat: u64 = 0;
+    let mut yielded = false;
     loop {
         // Con una barra escondida tras una pantalla completa se mira el ratón más a menudo, para
         // que aparezca en cuanto toque el borde; el resto del tiempo, un latido cada 250 ms.
@@ -139,8 +145,14 @@ fn shell_poller(shared: Arc<Shared>) {
             }
         }
 
+        let low_end = shared.low_end();
+        if yielded != (low_end && shared.playing()) {
+            yielded = !yielded;
+            crate::platform::yield_to_game(yielded);
+        }
+
         // Los iconos del escritorio no se releen mientras se juega: nadie los ve.
-        if !playing && last_items.elapsed() >= Duration::from_secs(4) {
+        if !playing && last_items.elapsed() >= Duration::from_secs(if low_end { 15 } else { 4 }) {
             last_items = Instant::now();
             let items = crate::platform::desktop_items();
             let mut current = shared.desktop_items.write();
@@ -183,6 +195,13 @@ fn shell_poller(shared: Arc<Shared>) {
 fn health_prober(shared: Arc<Shared>) {
     std::thread::sleep(Duration::from_secs(4));
     loop {
+        // Abre un PowerShell: con LowEnd, solo cuando alguien va a leer el resultado.
+        while shared.low_end() && !shared.detail_wanted() {
+            std::thread::sleep(Duration::from_secs(1));
+            if shared.quitting() {
+                return;
+            }
+        }
         let probe = crate::platform::health_probe();
         *shared.probe.write() = probe;
         shared.repaint_all();

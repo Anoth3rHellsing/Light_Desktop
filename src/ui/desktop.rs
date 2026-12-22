@@ -80,7 +80,10 @@ pub fn w_clock(p: &Painter, _shared: &Shared, o: Pos2, accent: Color32, _t: f64)
     components::panel(p, rect, 0.62);
     let now = chrono::Local::now();
     let time = p.text(pos2(o.x + PAD, o.y + 54.0), Align2::LEFT_CENTER, now.format("%H:%M").to_string(), theme::display(58.0), theme::text());
-    p.text(pos2(time.right() + 8.0, o.y + 68.0), Align2::LEFT_CENTER, now.format("%S").to_string(), theme::display(18.0), theme::alpha(accent, 0.9));
+    // El segundero obliga a redibujar la pantalla entera cada segundo.
+    if !theme::still() {
+        p.text(pos2(time.right() + 8.0, o.y + 68.0), Align2::LEFT_CENTER, now.format("%S").to_string(), theme::display(18.0), theme::alpha(accent, 0.9));
+    }
     let date = super::long_date(&now);
     components::caps(p, pos2(o.x + PAD + 2.0, o.y + 102.0), Align2::LEFT_CENTER, &date, 11.0, theme::text_dim());
     h
@@ -133,6 +136,7 @@ pub fn w_system(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64)
         &match m.sampling {
             system::Sampling::Live => format!("{} de {} · encendido {}", system::fmt_bytes(m.mem_used), system::fmt_bytes(m.mem_total), system::fmt_duration(m.uptime_secs)),
             system::Sampling::Slow(secs) => format!("{} de {} · juego abierto, cada {secs} s", system::fmt_bytes(m.mem_used), system::fmt_bytes(m.mem_total)),
+            system::Sampling::Spaced(secs) => format!("{} de {} · cada {secs} s", system::fmt_bytes(m.mem_used), system::fmt_bytes(m.mem_total)),
             system::Sampling::Paused => "Juego abierto · medición en pausa".to_string(),
         },
         theme::body(11.0),
@@ -368,7 +372,7 @@ pub fn draw_toasts(p: &Painter, shared: &Shared, area: Rect, accent: Color32) {
         // Entra y sale con un fundido corto.
         let age = toast.created.elapsed().as_secs_f32();
         let left = toast.until.saturating_duration_since(Instant::now()).as_secs_f32();
-        let fade = (age / 0.2).min(1.0).min(left / 0.4).clamp(0.0, 1.0);
+        let fade = if theme::still() { 1.0 } else { (age / 0.2).min(1.0).min(left / 0.4).clamp(0.0, 1.0) };
         let rect = Rect::from_min_size(pos2(area.center().x - w / 2.0, y - (1.0 - fade) * 8.0), vec2(w, h));
         let color = toast_color(toast.level, accent);
         p.rect(rect, theme::radius(10.0), theme::alpha(theme::panel(), 0.96 * fade), Stroke::new(1.0, theme::alpha(color, 0.5 * fade)), StrokeKind::Inside);
@@ -422,7 +426,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     }
 
     shared.ui_beat.desktop_frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let cfg = shared.config.read().clone();
+    let cfg = shared.view_config();
     let accent = theme::accent(cfg.accent);
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
@@ -441,6 +445,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let image = if cfg.desktop.wallpaper == WallpaperStyle::Image {
         wallpaper_image(&ctx, &mut state.image, &cfg.desktop.image_path)
     } else {
+        state.image = None;
         None
     };
     wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image });
@@ -456,14 +461,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
             shared.open_launcher(Some(Tab::Director));
             ui.close();
         }
-        ui.menu_button("Fondo", |ui| {
-            for style in WallpaperStyle::ALL {
-                if ui.radio(cfg.desktop.wallpaper == style, style.label()).clicked() {
-                    shared.update_config(|c| c.desktop.wallpaper = style);
-                    ui.close();
+        if !cfg.performance.low_end {
+            ui.menu_button("Fondo", |ui| {
+                for style in WallpaperStyle::ALL {
+                    if ui.radio(cfg.desktop.wallpaper == style, style.label()).clicked() {
+                        shared.update_config(|c| c.desktop.wallpaper = style);
+                        ui.close();
+                    }
                 }
-            }
-        });
+            });
+        }
         if ui.button("Dispositivo").clicked() {
             shared.open_launcher(Some(Tab::Device));
             ui.close();
@@ -571,7 +578,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let covered = shared.shell.read().is_covered(monitor);
     let wait = if moving {
         Duration::from_secs_f32(1.0 / cfg.desktop.fps.max(1) as f32)
-    } else if has_toasts {
+    } else if has_toasts && !theme::still() {
         Duration::from_millis(50)
     } else if covered {
         // Nadie lo ve. Cuando se destapa, o cambia cualquier ventana, el sondeo lo despierta.
@@ -579,7 +586,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     } else if shared.playing() {
         Duration::from_secs(5)
     } else {
-        Duration::from_secs(1)
+        Duration::from_secs(if theme::still() { 5 } else { 1 })
     };
-    ctx.request_repaint_after(wait);
+    // Los avisos los retira el hilo de sondeo, que ya pide repintar.
+    ctx.request_repaint_after(super::rest(wait, wait.max(Duration::from_secs(60))));
 }

@@ -46,7 +46,7 @@ fn button(ui: &mut egui::Ui, rect: Rect, id: &str, label: &str, strong: bool, en
     let resp = ui.interact(rect, ui.scope_id().with(("optimize", id)), if enabled { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
     let hot = enabled && (resp.hovered() || resp.has_focus());
-    let lift = ui.ctx().animate_bool_with_time(resp.id, hot, 0.10);
+    let lift = ui.ctx().animate_bool_with_time(resp.id, hot, theme::secs(0.10));
     let p = ui.painter();
     let (fill, text, edge) = if strong && enabled {
         (theme::mix(accent, Color32::WHITE, 0.18 * lift), theme::bg0(), theme::mix(accent, Color32::WHITE, 0.4))
@@ -106,7 +106,7 @@ fn side(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: R
     let stage = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - controls_h));
     let radius = (stage.width().min(stage.height()) * 0.27).clamp(50.0, 118.0);
     let center = pos2(stage.center().x, stage.center().y - 18.0);
-    let whole = ui.ctx().animate_value_with_time(ui.scope_id().with("nucleo"), wholeness(&view), 1.4);
+    let whole = ui.ctx().animate_value_with_time(ui.scope_id().with("nucleo"), wholeness(&view), theme::secs(1.4));
     let scan = (view.phase == Phase::Reading && theme::motion()).then(|| (time * 0.55).fract());
     let loose = theme::mix(theme::panel_hi(), theme::text_dim(), 0.55);
     solid::core(&p.with_clip_rect(rect.intersect(p.clip_rect())), center, radius, if theme::motion() { time } else { 2.0 }, whole, scan, accent, loose);
@@ -434,7 +434,7 @@ fn running(ui: &mut egui::Ui, shared: &Arc<Shared>, rect: Rect, accent: Color32)
     };
     components::text_fit(&p, pos2(rect.left(), rect.top() + 16.0), Align2::LEFT_CENTER, rect.width(), &title, theme::display(26.0), theme::text());
     let done = if progress.total > 0 { progress.step.saturating_sub(1) as f32 / progress.total as f32 } else { 0.0 };
-    let done = ui.ctx().animate_value_with_time(ui.scope_id().with("avance"), done, 0.4);
+    let done = ui.ctx().animate_value_with_time(ui.scope_id().with("avance"), done, theme::secs(0.4));
     components::meter(&p, Rect::from_min_size(pos2(rect.left(), rect.top() + 42.0), vec2(rect.width(), 8.0)), done, accent);
     let log = Rect::from_min_max(pos2(rect.left(), rect.top() + 72.0), rect.max);
     if progress.log.is_empty() {

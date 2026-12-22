@@ -478,7 +478,24 @@ unsafe fn free_work_area(placement: &BarPlacement) {
     set_work_area(monitor, monitor);
 }
 
-/// Zona de trabajo actual de cada monitor, en píxeles: `[izquierda, arriba, derecha, abajo]`.
+/// Cede el equipo al juego: este proceso pasa a prioridad baja de CPU y de memoria y a los
+/// núcleos y frecuencias de bajo consumo. Solo se toca el propio LightDesktop.
+pub fn yield_to_game(on: bool) {
+    fn set<T>(class: PROCESS_INFORMATION_CLASS, info: &T) {
+        unsafe {
+            // Windows antiguos no conocen alguna de las dos: sin ella se sigue igual.
+            let _ = SetProcessInformation(GetCurrentProcess(), class, info as *const T as *const c_void, std::mem::size_of::<T>() as u32);
+        }
+    }
+    unsafe {
+        let _ = SetPriorityClass(GetCurrentProcess(), if on { BELOW_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS });
+    }
+    set(ProcessMemoryPriority, &MEMORY_PRIORITY_INFORMATION { MemoryPriority: if on { MEMORY_PRIORITY_LOW } else { MEMORY_PRIORITY_NORMAL } });
+    // Al apagarlo se deja otra vez en manos de Windows (máscara de control a cero).
+    let speed = if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 };
+    set(ProcessPowerThrottling, &PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: speed, StateMask: speed });
+}
+
 /// ¿Tiene Windows encendidos los efectos de animación? (Accesibilidad › Efectos visuales).
 pub fn animations_enabled() -> bool {
     let mut on = windows::core::BOOL(1);
@@ -488,6 +505,7 @@ pub fn animations_enabled() -> bool {
     on.as_bool()
 }
 
+/// Zona de trabajo actual de cada monitor, en píxeles: `[izquierda, arriba, derecha, abajo]`.
 pub fn work_areas() -> Vec<[i32; 4]> {
     unsafe {
         monitors()

@@ -271,6 +271,7 @@ pub fn system_status_json(shared: &Arc<Shared>) -> Value {
             crate::system::Sampling::Live => json!({ "mode": "live", "every_secs": 1 }),
             crate::system::Sampling::Slow(secs) => json!({ "mode": "slow", "every_secs": secs }),
             crate::system::Sampling::Paused => json!({ "mode": "paused" }),
+            crate::system::Sampling::Spaced(secs) => json!({ "mode": "low_end", "every_secs": secs }),
         },
         "game": shared.game.read().as_ref().map(|g| json!({ "name": g.name, "foreground": g.foreground })),
         "disks": m.disks.iter().map(|d| json!({
