@@ -10,7 +10,10 @@
 //!
 //! Todo lo que se cambia queda en el historial del Toolkit y se puede deshacer desde aquí.
 
+use crate::boots::{Boots, Effect};
+use crate::brakes::{self, Brake};
 use crate::state::Shared;
+use crate::system::ProcInfo;
 use crate::{platform, toolkit};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -66,6 +69,51 @@ impl Section {
     }
 }
 
+/// Para qué sirve un ajuste de Windows. Lo que es cuestión de gusto no se recomienda a nadie: ni
+/// se marca solo ni baja la nota.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+pub enum Aim {
+    /// Menos cosas en marcha.
+    Speed,
+    /// Sitio en el disco.
+    Space,
+    /// Menos avisos, anuncios e interrupciones.
+    #[default]
+    Calm,
+    Taste,
+}
+
+impl Aim {
+    pub fn label(self) -> &'static str {
+        match self {
+            Aim::Speed => "Rendimiento",
+            Aim::Space => "Espacio en disco",
+            Aim::Calm => "Menos ruido",
+            Aim::Taste => "A tu gusto",
+        }
+    }
+
+    pub fn hint(self) -> &'static str {
+        match self {
+            Aim::Speed => "Quitan procesos y servicios que casi nadie usa.",
+            Aim::Space => "Archivos grandes que Windows guarda por si acaso.",
+            Aim::Calm => "Sugerencias, anuncios y reinicios a destiempo.",
+            Aim::Taste => "No hacen más rápido el equipo: cambian cómo se ve o se maneja.",
+        }
+    }
+
+    fn of(id: &str) -> Self {
+        match id {
+            "Widgets" | "GameDVR" | "DisableFSO" | "BgApps" | "Services" | "SvcXbox" | "SvcHotspot" | "SvcParental" | "SvcPca" | "SvcDoSvc" | "Tasks" | "NetworkOpt" | "PowerPlan" | "SysMain" | "WSearch" | "OneDrive"
+            | "DisableTransparency" | "DisableAnimations" | "FastStartup" => Aim::Speed,
+            "Hibernate" | "Reserved" | "DisableStorageSense" => Aim::Space,
+            "StartRec" | "Context" | "Explorer" | "Copilot" | "Chat" | "TaskbarAlignLeft" | "HideTaskView" | "ShowEndTask" | "DisableSnapAssist" | "ForceDarkMode" | "HideGalleryNav" | "HideHomeFolder" | "HideOneDriveNav"
+            | "DisableMouseAccel" | "DisableStickyKeys" | "DisableDragTray" => Aim::Taste,
+            _ => Aim::Calm,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ItemState {
@@ -96,10 +144,15 @@ pub struct Item {
     pub locked: bool,
     #[serde(skip)]
     pub caution: bool,
+    #[serde(skip)]
+    pub aim: Aim,
+    /// Arranque: memoria que usa ahora mismo. 0: no está en marcha o no se sabe.
+    #[serde(skip)]
+    pub memory: u64,
 }
 
 impl Item {
-    fn tidy(mut self) -> Self {
+    fn tidy(mut self, section: Section, hard_disk: bool) -> Self {
         for prefix in ["OJO: ", "AVISO: ", "AVANZADO: "] {
             if let Some(rest) = self.info.strip_prefix(prefix) {
                 self.info = capital(rest);
@@ -114,12 +167,34 @@ impl Item {
         if self.id == "WSearch" {
             self.info.push_str(". El buscador de LightDesktop también usa ese índice");
         }
+        if section == Section::Tweaks {
+            self.aim = Aim::of(&self.id);
+            self.recommended &= self.aim != Aim::Taste;
+            match self.id.as_str() {
+                // Quien graba sus partidas la echa en falta: que lo decida.
+                "GameDVR" => {
+                    self.recommended = false;
+                    self.info = "Quita Game Bar: Win+G y grabar partidas dejan de funcionar. Merece la pena si no se usa".into();
+                }
+                // En un disco duro, el inicio rápido es lo que hace soportable el encendido.
+                "FastStartup" if hard_disk => {
+                    self.recommended = false;
+                    self.info = "Con el disco duro de este equipo, el encendido tardaría bastante más".into();
+                }
+                _ => {}
+            }
+        }
         self
     }
 
     /// ¿Queda algo por hacer?
     pub fn actionable(&self) -> bool {
         !self.locked && matches!(self.state, ItemState::Pending | ItemState::Partial | ItemState::Unknown)
+    }
+
+    /// LightDesktop también arranca solo, y no va a recomendar que lo quiten.
+    fn is_own(&self) -> bool {
+        self.name.eq_ignore_ascii_case("LightDesktop")
     }
 
     fn progress(&self) -> Option<f32> {
@@ -209,6 +284,13 @@ pub struct View {
     pub progress: Progress,
     pub outcome: Option<Outcome>,
     pub read_at: Option<Instant>,
+    /// Lo que frena el equipo, de más a menos. `None`: aún no se ha mirado.
+    pub brakes: Option<Vec<Brake>>,
+    /// Arranques medidos antes y después de lo aplicado.
+    pub effect: Option<Effect>,
+    /// Arranques que faltan para poder comparar.
+    pub missing_boots: Option<usize>,
+    hard_disk: bool,
     picked_once: bool,
     cancel: Option<platform::Signal>,
 }
@@ -271,8 +353,9 @@ impl View {
         match event {
             Event::Items { section, items } => {
                 let Some(section) = Section::parse(&section) else { return };
+                let hard_disk = self.hard_disk;
                 let list = &mut self.items[section as usize];
-                for item in items.into_iter().map(Item::tidy) {
+                for item in items.into_iter().map(|i| i.tidy(section, hard_disk)) {
                     match list.iter_mut().find(|i| i.id == item.id) {
                         Some(old) => *old = item,
                         None => list.push(item),
@@ -309,6 +392,22 @@ impl View {
             }
             Event::Run {} | Event::Did {} | Event::Hello {} => {}
         }
+    }
+
+    /// Cuánta memoria usa ahora lo que arranca solo; lo que más gasta, primero.
+    fn weigh_startup(&mut self, running: &[ProcInfo]) {
+        let list = &mut self.items[Section::Startup as usize];
+        for item in list.iter_mut().filter(|i| i.state != ItemState::Done) {
+            let command = if item.info.to_lowercase().ends_with(".lnk") { platform::link_target(&item.info) } else { item.info.clone() };
+            item.memory = brakes::memory_of(&brakes::programs_in(&command), running).unwrap_or(0);
+        }
+        list.sort_by_key(|i| std::cmp::Reverse(i.memory));
+    }
+
+    /// Lo que se puede quitar del arranque y está en marcha: cuántos y cuánta memoria.
+    pub fn startup_cost(&self) -> (usize, u64) {
+        let on: Vec<u64> = self.section(Section::Startup).iter().filter(|i| i.actionable() && i.memory > 0 && !i.is_own()).map(|i| i.memory).collect();
+        (on.len(), on.iter().sum())
     }
 
     fn after_reading(&mut self) {
@@ -428,6 +527,24 @@ pub fn read(shared: &Arc<Shared>) {
     }
     let shared = shared.clone();
     std::thread::spawn(move || {
+        // Primero lo que se sabe en un momento: el resto tarda.
+        let facts = platform::pc_facts();
+        let running = crate::system::running_programs();
+        let moment = |startup| {
+            let reboot = shared.probe.read().pending_reboot;
+            let mut now = brakes::Moment::from_metrics(&shared.metrics.read(), reboot, &platform::system_drive());
+            now.heaviest = running.iter().take(3).cloned().collect();
+            now.startup = startup;
+            now
+        };
+        {
+            let boots = Boots::load();
+            let mut view = shared.optimize.lock();
+            view.hard_disk = facts.hard_disk == Some(true);
+            view.brakes = Some(brakes::find(&facts, &moment((0, 0))));
+            (view.effect, view.missing_boots) = (boots.effect(), boots.missing());
+        }
+        shared.repaint_all();
         let result = read_events(|event| {
             shared.optimize.lock().event(event);
             shared.repaint_all();
@@ -436,6 +553,8 @@ pub fn read(shared: &Arc<Shared>) {
         view.phase = Phase::Ready;
         view.failed = result.err();
         view.after_reading();
+        view.weigh_startup(&running);
+        view.brakes = Some(brakes::find(&facts, &moment(view.startup_cost())));
         drop(view);
         shared.repaint_all();
     });
@@ -464,6 +583,9 @@ fn read_history() -> Vec<Past> {
 pub fn report() -> serde_json::Value {
     let mut view = View { phase: Phase::Reading, ..Default::default() };
     let started = Instant::now();
+    let facts = platform::pc_facts();
+    let facts_ms = started.elapsed().as_millis() as u64;
+    view.hard_disk = facts.hard_disk == Some(true);
     // Cuándo llegó cada parte: dice en qué se va el tiempo.
     let mut steps = Vec::new();
     let result = read_events(|event| {
@@ -476,13 +598,15 @@ pub fn report() -> serde_json::Value {
         view.event(event);
     });
     view.after_reading();
+    view.weigh_startup(&crate::system::running_programs());
+    let now = brakes::Moment { startup: view.startup_cost(), ..Default::default() };
     let sections: serde_json::Map<String, serde_json::Value> = Section::ALL
         .into_iter()
         .map(|s| {
             let items: Vec<_> = view
                 .section(s)
                 .iter()
-                .map(|i| serde_json::json!({ "id": i.id, "name": i.name, "state": format!("{:?}", i.state), "recommended": i.recommended, "caution": i.caution, "size": i.size, "pending": i.pending, "checks": i.checks, "picked": view.is_picked(s, &i.id) }))
+                .map(|i| serde_json::json!({ "id": i.id, "name": i.name, "state": format!("{:?}", i.state), "recommended": i.recommended, "caution": i.caution, "size": i.size, "pending": i.pending, "checks": i.checks, "memory": i.memory, "aim": i.aim.label(), "picked": view.is_picked(s, &i.id) }))
                 .collect();
             (s.label().to_string(), items.into())
         })
@@ -492,6 +616,11 @@ pub fn report() -> serde_json::Value {
         "error": result.err(),
         "ms": started.elapsed().as_millis() as u64,
         "steps": steps,
+        "facts": format!("{facts:?}"),
+        "facts_ms": facts_ms,
+        "logon": platform::logon_time(),
+        "footprint": crate::system::footprint(),
+        "brakes": brakes::find(&facts, &now).iter().map(|b| serde_json::json!({ "id": b.id, "title": b.title, "weight": format!("{:?}", b.weight) })).collect::<Vec<_>>(),
         "score": view.score(),
         "junk": view.junk(),
         "errors": view.errors.iter().map(|(s, t)| format!("{}: {t}", s.label())).collect::<Vec<_>>(),
@@ -636,6 +765,9 @@ pub fn apply(shared: &Arc<Shared>, plan: Plan) {
             }
             outcome.clone()
         };
+        if outcome.changes > 0 {
+            crate::boots::note_change();
+        }
         use crate::widgets::ToastLevel;
         let level = if outcome.error.is_some() { ToastLevel::Error } else { ToastLevel::Success };
         shared.widgets.write().toast(outcome.title(), &outcome.text(), level, 8);
@@ -797,7 +929,7 @@ mod tests {
         feed(&mut view, r#"{"t":"hello","edition":"Pro","build":26100}"#);
         feed(&mut view, r#"{"t":"items","section":"tweaks","items":[
             {"id":"Suggest","name":"Quitar sugerencias","info":"tips","rec":true,"state":"pending","pending":4,"checks":4},
-            {"id":"Explorer","name":"Explorador","info":"","rec":true,"state":"partial","pending":1,"checks":4},
+            {"id":"Tasks","name":"Tareas","info":"","rec":true,"state":"partial","pending":1,"checks":4},
             {"id":"Services","name":"Servicios","info":"","rec":true,"state":"done","pending":0,"checks":9},
             {"id":"Chat","name":"Chat","info":"","rec":false,"state":"na"},
             {"id":"WSearch","name":"Indexacion","info":"Menos disco","rec":false,"state":"pending","pending":1,"checks":1}]}"#);
@@ -818,7 +950,7 @@ mod tests {
     fn only_safe_recommended_things_start_picked() {
         let view = sample();
         let plan = Plan::from_view(&view, true);
-        assert_eq!(plan.tweaks, ["Suggest", "Explorer"]);
+        assert_eq!(plan.tweaks, ["Suggest", "Tasks"]);
         assert!(plan.privacy.is_empty(), "lo que lleva aviso no se marca solo");
         assert_eq!(plan.startup_off, ["REG|HKCU:Run|Actualizacion"], "lo protegido tampoco");
         assert_eq!(plan.clean, ["TempUser"]);
@@ -829,16 +961,42 @@ mod tests {
 
     #[test]
     fn the_score_counts_what_is_half_done() {
-        // Suggest 0, Explorer 3/4, Services 1, Raro 0, arranque 0 (el protegido no cuenta)
+        // Suggest 0, Tasks 3/4, Services 1, Raro 0, arranque 0 (el protegido no cuenta)
         assert!((sample().score().unwrap() - 1.75 / 5.0).abs() < 1e-5);
         assert_eq!(View::default().score(), None);
+    }
+
+    #[test]
+    fn matters_of_taste_are_nobodys_recommendation() {
+        let line = r#"{"t":"items","section":"tweaks","items":[
+            {"id":"Context","name":"Menu clasico","info":"","rec":true,"state":"pending","pending":1,"checks":1},
+            {"id":"GameDVR","name":"Game Bar","info":"","rec":true,"state":"pending","pending":1,"checks":1},
+            {"id":"FastStartup","name":"Inicio rapido","info":"","rec":true,"state":"pending","pending":1,"checks":1}]}"#;
+        for hard_disk in [false, true] {
+            let mut view = View { phase: Phase::Reading, hard_disk, ..Default::default() };
+            feed(&mut view, line);
+            view.after_reading();
+            let picked = Plan::from_view(&view, false).tweaks;
+            // En un disco duro, quitar el inicio rápido alarga el encendido.
+            assert_eq!(picked, if hard_disk { vec![] } else { vec!["FastStartup"] });
+            assert_eq!(view.section(Section::Tweaks)[0].aim, Aim::Taste);
+        }
+    }
+
+    #[test]
+    fn startup_is_ordered_by_what_it_costs_now() {
+        let mut view = sample();
+        let running = [ProcInfo { name: "a.exe".into(), cpu: 0.0, mem: 700 }];
+        view.weigh_startup(&running);
+        assert_eq!(view.section(Section::Startup)[0].memory, 700);
+        assert_eq!(view.startup_cost(), (1, 700));
     }
 
     #[test]
     fn picks_survive_a_new_reading_only_while_pending() {
         let mut view = sample();
         view.pick(Section::Tweaks, "WSearch", true);
-        view.pick(Section::Tweaks, "Explorer", false);
+        view.pick(Section::Tweaks, "Tasks", false);
         feed(&mut view, r#"{"t":"items","section":"tweaks","items":[{"id":"Suggest","name":"x","info":"","rec":true,"state":"done","checks":4}]}"#);
         view.after_reading();
         assert_eq!(Plan::from_view(&view, false).tweaks, ["WSearch"]);

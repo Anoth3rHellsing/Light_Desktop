@@ -694,3 +694,35 @@ pub fn create_admin_dir(path: &std::path::Path) -> Result<(), String> {
 pub fn own_by_admins(_path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
+
+pub fn system_drive() -> String {
+    "C:".into()
+}
+
+/// Un equipo de ejemplo con varias cosas que mejorar.
+pub fn pc_facts() -> crate::brakes::Facts {
+    use crate::brakes::{Facts, Memory, Screen, Stick};
+    if optimize_demo().is_none() {
+        return Facts::default();
+    }
+    Facts {
+        screens: vec![Screen { width: 2560, height: 1440, hz: 60, best_hz: 144 }],
+        memory: Memory { slots: 4, sticks: vec![Stick { bytes: 8 << 30, rated: 3200, running: 2133, slotted: true }; 2] },
+        hard_disk: Some(false),
+        ..Default::default()
+    }
+}
+
+pub fn logon_time() -> Option<i64> {
+    None
+}
+
+pub fn link_target(path: &str) -> String {
+    path.to_string()
+}
+
+/// Los programas de la lectura de ejemplo, en marcha.
+pub fn demo_programs() -> Option<Vec<crate::system::ProcInfo>> {
+    optimize_demo()?;
+    Some([("Discord.exe", 612), ("Spotify.exe", 388), ("LightDesktop.exe", 70)].map(|(name, mb)| crate::system::ProcInfo { name: name.into(), cpu: 0.0, mem: mb << 20 }).to_vec())
+}
