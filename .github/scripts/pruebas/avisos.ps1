@@ -15,6 +15,8 @@ public static class A {
     [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint a, uint b, out int c, uint d);
     public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new int[] { r.L, r.T, r.Ri, r.B }; }
     public static IntPtr At(int x, int y) { return GetAncestor(WindowFromPoint(new P { X = x, Y = y }), 2); }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+    public static string Name(IntPtr h) { var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); return s.ToString(); }
     public static long Ex(IntPtr h) { return GetWindowLongPtrW(h, -20).ToInt64(); }
     public static int Alpha(IntPtr h) { uint k, f; byte a; return GetLayeredWindowAttributes(h, out k, out a, out f) ? a : -1; }
     public static bool Animations() { int on; SystemParametersInfoW(0x1042, 0, out on, 0); return on != 0; }
@@ -42,6 +44,7 @@ function Notify([hashtable]$what) { Invoke-RestMethod "http://127.0.0.1:$(Port)/
 function Post([string]$path, [string]$body = '{}') { try { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body $body | Out-Null } catch { Write-Host $_ } }
 function Toasts() { [T]::ByTitle($title) }
 function Middle() { $r = [A]::Rect((Toasts)); return @([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) }
+function Where-Is($seen, $m) { $s = State; "a la vista: {0} · en {1},{2} está «{3}» · delante: «{4}» · {5} · avisos: {6}" -f $seen, $m[0], $m[1], [A]::Name([A]::At($m[0], $m[1])), [A]::Name([T]::GetForegroundWindow()), ($s.ui | ConvertTo-Json -Compress), ($s.toasts | ConvertTo-Json -Compress) }
 function Shown([int]$seconds = 6) { WaitFor { [T]::Seen($title) } $seconds }
 function Gone([int]$seconds = 6) { WaitFor { (Toasts) -eq [IntPtr]::Zero } $seconds }
 $long = 'Quedan 3 GB libres de 500 GB. Libera espacio desde Optimizar o mueve las carpetas grandes a otra unidad; si se llena del todo, algunos programas pueden dejar de guardar tu trabajo sin avisar.'
@@ -103,15 +106,15 @@ Check 'al-irse-el-raton-se-va' (Gone 6)
 Notify @{ title = 'Mira el equipo'; message = 'Abre Dispositivo'; seconds = 30; open = 'device' }
 $null = Shown; Start-Sleep -Milliseconds 500; $m = Middle; [T]::Click($m[0], $m[1])
 Check 'clic-abre-su-destino' (WaitFor { (State).ui.director_open } 6)
-Start-Sleep -Seconds 2
+for ($i = 0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 500; Write-Host ("Director a los {0} ms: {1}, delante: «{2}»" -f (($i + 1) * 500), (State).ui.director_open, [A]::Name([T]::GetForegroundWindow())) }
 Notify @{ title = 'Con el Director abierto'; seconds = 30 }
-$null = Shown; Start-Sleep -Seconds 1; $m = Middle
-Check 'encima-del-director' ([A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open); Shot 'aviso-sobre-el-director'
-[T]::Click($m[0], $m[1]); $closed = Gone 5
-Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open)
+$seen = Shown 10; Start-Sleep -Seconds 1; $m = Middle
+Check 'encima-del-director' ($seen -and [A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is $seen $m); Shot 'aviso-sobre-el-director'
+[T]::Click($m[0], $m[1]); $closed = Gone 8
+Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open) (Where-Is $closed $m)
 Notify @{ title = 'Antes de abrir el Director'; seconds = 30 }
 Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 3
-$m = Middle; Check 'el-director-no-lo-tapa' ([A]::At($m[0], $m[1]) -eq (Toasts))
+$m = Middle; Check 'el-director-no-lo-tapa' ([A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is (Toasts) $m)
 [T]::Click($m[0], $m[1]); $null = Gone 5; Post '/api/close'; Start-Sleep -Seconds 1
 
 # --- Pantalla completa: esperan ---

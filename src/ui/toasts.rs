@@ -165,12 +165,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut ToastsUi, stack
     };
     let opacity = |t: &Toast| if animated { t.opacity(now) } else { 1.0 };
 
-    // El Director también va encima de todo y al abrirse la taparía: vuelve a subir.
-    let director = {
-        let u = shared.ui.lock();
-        u.launcher_open && u.launcher_opened.elapsed() < Duration::from_millis(1200)
-    };
-    let raise = !state.placed || director || state.is_new(stack);
+    let raise = !state.placed || state.is_new(stack);
     state.shown = Some(stack.clone());
     let strongest = toasts.iter().map(opacity).fold(0.0, f32::max);
     state.placed = platform::place_toasts(stack.px, animated.then_some(strongest), theme::style() != crate::config::UiStyle::Graphite, raise);
@@ -260,7 +255,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut ToastsUi, stack
         ctx.request_repaint_after(Duration::from_millis(100));
     } else if !state.placed {
         ctx.request_repaint_after(Duration::from_millis(16));
-    } else if let Some(wait) = toasts.iter().filter_map(|t| next_change(t, now, animated, state.pointing)).chain(director.then_some(Duration::from_millis(200))).min() {
+    } else if let Some(wait) = toasts.iter().filter_map(|t| next_change(t, now, animated, state.pointing)).min() {
         ctx.request_repaint_after(wait);
     }
 }

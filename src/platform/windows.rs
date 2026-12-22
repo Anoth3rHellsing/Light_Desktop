@@ -13,7 +13,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
@@ -681,6 +681,7 @@ unsafe fn raise_if_buried(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) -> bool {
 /// Lo llama el hilo de sondeo varias veces por segundo: así la barra vuelve arriba enseguida
 /// aunque la interfaz esté dibujando despacio. Devuelve cuántas barras tuvo que subir.
 pub fn keep_bars_on_top() -> usize {
+    keep_toasts_above_director();
     // Si otra ventana insiste tanto como la barra, no se entra en una pelea a cuatro golpes por
     // segundo: tras unos cuantos intentos seguidos solo se prueba de vez en cuando.
     static STREAK: AtomicU32 = AtomicU32::new(0);
@@ -1196,11 +1197,39 @@ pub fn place_peek(at: [i32; 4]) -> bool {
     }
 }
 
+/// La ventana de los avisos, si se ha enseñado (0 = no hay).
+static TOASTS_HWND: AtomicIsize = AtomicIsize::new(0);
+
+/// El Director también va encima de todo, y al abrirse taparía los avisos que ya estaban a la vista.
+fn keep_toasts_above_director() {
+    let id = TOASTS_HWND.load(Ordering::Relaxed);
+    if id == 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = hwnd_of(id);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            TOASTS_HWND.store(0, Ordering::Relaxed);
+            return;
+        }
+        let Some(director) = own_window(LAUNCHER_TITLE) else { return };
+        let mut above = hwnd;
+        while let Ok(next) = GetWindow(above, GW_HWNDPREV) {
+            if next == director {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                return;
+            }
+            above = next;
+        }
+    }
+}
+
 /// La ventana de los avisos: encima de todo, sin tomar el foco y del tamaño justo, para que el resto
 /// de la pantalla siga recibiendo los clics. `opacity` es `None` si no hay fundido que hacer.
 pub fn place_toasts(at: [i32; 4], opacity: Option<f32>, round: bool, raise: bool) -> bool {
     unsafe {
         let Some(hwnd) = own_window(super::TOASTS_TITLE) else { return false };
+        TOASTS_HWND.store(id_of(hwnd), Ordering::Relaxed);
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
         if let Some(opacity) = opacity {
             ensure_ex_style(hwnd, WS_EX_LAYERED);
