@@ -292,8 +292,8 @@ fn main() {
 
     // La biblioteca gráfica reserva de entrada bloques de cientos de megas, pensados para juegos:
     // aquí todo cabe en unos pocos.
-    if std::env::var_os("LD_RESERVA_GRANDE").is_some() {
-    } else if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+    options.dithering = std::env::var_os("LD_SIN_TRAMADO").is_none();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         let base = setup.device_descriptor.clone();
         setup.device_descriptor =
             Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) });

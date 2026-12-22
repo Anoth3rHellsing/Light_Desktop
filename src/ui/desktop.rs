@@ -581,8 +581,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     } else if has_toasts && !theme::still() {
         Duration::from_millis(50)
     } else if covered {
-        // Nadie lo ve. Cuando se destapa, o cambia cualquier ventana, el sondeo lo despierta.
-        Duration::from_secs(60)
+        // Nadie lo ve, ni siquiera la hora: ni una vez por minuto, que sin gráfica cada dibujo a
+        // pantalla completa cuesta más de un segundo de procesador. Al destaparse lo despierta el sondeo.
+        return ctx.request_repaint_after(Duration::from_secs(600));
     } else if shared.playing() {
         Duration::from_secs(5)
     } else {

@@ -1337,7 +1337,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     if theme::low_end() {
         // Nada se mueve solo: se dibuja al tocar algo, y cada tanto por las cifras que cambian.
         let changing = onboarding_mode || matches!(tab, Tab::Device | Tab::Optimize);
-        pause = Duration::from_secs(if changing { 1 } else { 5 });
+        pause = super::rest(pause, Duration::from_secs(if changing { 2 } else { 60 }));
         (state.frame_cost, state.slow_frames) = (0.0, 0);
     }
     // Si el equipo no llega (sin gráfica, máquina virtual), todo se queda quieto hasta volver a abrir.

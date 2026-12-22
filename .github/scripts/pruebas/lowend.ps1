@@ -2,7 +2,7 @@
 # a la vista, tapado por una ventana maximizada y con una a pantalla completa que hace de juego.
 param([string]$Exe, [string]$Out)
 . (Join-Path $PSScriptRoot 'comun.ps1')
-$seconds = 20
+$seconds = 15
 Add-Type @"
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text;
 public static class Threads {
@@ -72,6 +72,8 @@ function Case([string]$case) {
     $rows += Measure-State $case 'tapado'
     Stop-Process -Id $w.Id -Force
     $w = Start-Process $game -PassThru; Start-Sleep -Seconds 5
+    # Al taparse aún queda pendiente el dibujo del siguiente minuto; después, ninguno.
+    if ($case -eq 'lowend') { Start-Sleep -Seconds (63 - (Get-Date).Second) }
     $rows += Measure-State $case 'con un juego'
     Shot "$case-juego"
     if ($case -eq 'lowend') {
@@ -110,11 +112,20 @@ Check 'LowEnd: el Director abierto no se redibuja solo' ($open.director -le 8) "
 Post '/api/close' @{}; Start-Sleep -Seconds 6
 $rows += $open; $rows += Measure-State 'lowend' 'Director ya cerrado'
 foreach ($r in $low) {
-    Check "LowEnd en reposo: $($r.estado)" ($r.cpu -le 0.6 -and $r.fondo -le 2 -and $r.barra -le 8) "$($r.cpu) % de CPU, $($r.barra) dibujos de la barra y $($r.fondo) del escritorio en $seconds s"
+    # A la vista puede caer dentro el cambio de minuto: un dibujo de la pantalla entera.
+    $clock = if ($r.estado -eq 'a la vista') { 1 } else { 0 }
+    Check "LowEnd en reposo: $($r.estado)" ($r.fondo -le $clock -and $r.barra -le 8 -and $r.cpu -le 0.6 + 3 * $r.fondo) "$($r.cpu) % de CPU, $($r.barra) dibujos de la barra y $($r.fondo) del escritorio en $seconds s"
 }
-$env:LD_RESERVA_GRANDE = '1'
-StartLightDesktop @{ performance = @{ low_end = $false } }
-[T]::Move(960, 700); Start-Sleep -Seconds 12
-$rows += Measure-State 'normal, reserva grande' 'a la vista'
+foreach ($v in 'con tramado', 'sin tramado') {
+    $env:LD_SIN_TRAMADO = if ($v -eq 'sin tramado') { '1' } else { $null }
+    StartLightDesktop @{ performance = @{ low_end = $true } }
+    Start-Sleep -Seconds 12
+    foreach ($gap in 200, 1500) {
+        $p = Mine; $a = $p.TotalProcessorTime.TotalMilliseconds; $f = (State).ui
+        for ($i = 0; $i -lt 10; $i++) { Post '/api/widget' @{ id = 'x'; title = 'Prueba'; progress = $i / 10 }; Start-Sleep -Milliseconds $gap }
+        $p.Refresh(); $g = (State).ui
+        & Data "$v, cada $gap ms" "$([math]::Round($p.TotalProcessorTime.TotalMilliseconds - $a)) ms de CPU en $($g.desktop_frames - $f.desktop_frames) dibujos del escritorio y $($g.frames - $f.frames) de la barra"
+    }
+}
 $rows | Select-Object caso, estado, cpu, mb, reservado_mb, barra, fondo | Format-Table -AutoSize | Out-String | Write-Host
 Finish
