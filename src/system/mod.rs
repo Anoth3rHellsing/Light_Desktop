@@ -207,7 +207,7 @@ pub fn modest(physical_cores: usize, mem_total: u64, software_drawing: bool) -> 
         why.push(format!("{:.0} GB de memoria", (mem_total as f64 / GB as f64).max(1.0)));
     }
     if software_drawing {
-        why.push("sin gráfica que dibuje".to_string());
+        why.push("dibuja sin ayuda de la gráfica".to_string());
     }
     (!why.is_empty()).then(|| why.join(", "))
 }
@@ -466,7 +466,7 @@ mod tests {
         const GB: u64 = 1 << 30;
         assert_eq!(modest(6, 16 * GB, false), None);
         assert_eq!(modest(2, 4 * GB - GB / 8, false).as_deref(), Some("dos núcleos, 4 GB de memoria"));
-        assert_eq!(modest(4, 8 * GB, true).as_deref(), Some("sin gráfica que dibuje"));
+        assert_eq!(modest(4, 8 * GB, true).as_deref(), Some("dibuja sin ayuda de la gráfica"));
         // Sin datos todavía no se dice nada.
         assert_eq!(modest(0, 0, false), None);
     }

@@ -166,7 +166,7 @@ fn low_end_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, edit: &mut Config, 
     ui.checkbox(&mut edit.performance.low_end, egui::RichText::new("LowEnd").font(theme::bold(15.0)));
     note(ui, "Para equipos modestos: fondo quieto, sin efectos y con las mediciones al mínimo.");
     if edit.performance.low_end {
-        note(ui, "Tus ajustes no se pierden: al apagarlo vuelve todo como estaba. Con algo a pantalla completa delante, LightDesktop no mide, no dibuja y la barra se aparta.");
+        note(ui, "Los demás ajustes no se pierden: al apagarlo vuelve todo como estaba. Con algo a pantalla completa delante, LightDesktop deja de medir y cede el equipo.");
     } else if let Some(why) = shared.modest() {
         ui.label(egui::RichText::new(format!("Recomendado en este equipo: {why}.")).font(theme::body(12.5)).color(accent));
     }

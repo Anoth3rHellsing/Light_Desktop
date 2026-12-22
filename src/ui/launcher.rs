@@ -1074,7 +1074,9 @@ fn toolkit_panel(ui: &mut egui::Ui, shared: &Arc<Shared>, rect: Rect, accent: Co
 
 fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, full: Rect, accent: Color32, tiles: &[Tile]) {
     let p = ui.painter().clone();
-    let card = Rect::from_center_size(full.center(), vec2(620.0f32.min(full.width() - 40.0), 470.0f32.min(full.height() - 40.0)));
+    let modest = shared.modest();
+    let height = if modest.is_some() { 506.0f32 } else { 470.0 };
+    let card = Rect::from_center_size(full.center(), vec2(620.0f32.min(full.width() - 40.0), height.min(full.height() - 40.0)));
     p.rect(card, theme::radius(14.0), theme::alpha(theme::panel(), 0.94), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
     let x = card.left() + 40.0;
     let w = card.width() - 80.0;
@@ -1143,8 +1145,8 @@ fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, f
         ui.checkbox(&mut state.onboarding_hide_taskbar, "Sustituir la barra de tareas de Windows por la de LightDesktop");
         ui.checkbox(&mut state.onboarding_autostart, "Instalar en mi perfil e iniciar con Windows");
         // Se ofrece, pero no se marca solo.
-        if let Some(why) = shared.modest() {
-            ui.checkbox(&mut state.onboarding_low_end, format!("LowEnd: fondo quieto y sin efectos (este equipo es modesto: {why})"));
+        if let Some(why) = &modest {
+            ui.checkbox(&mut state.onboarding_low_end, "LowEnd, recomendado aquí: fondo quieto y sin efectos").on_hover_text(why);
         }
         note(ui, "Todo se puede cambiar luego en Ajustes. Al salir, Windows recupera su barra.");
     });
