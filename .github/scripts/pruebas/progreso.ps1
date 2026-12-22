@@ -61,7 +61,6 @@ public static class P {
     public static string Band() { IntPtr t = FindWindowW("Shell_TrayWnd", null); IntPtr b = GetPropW(t, "TaskbandHWND"); return "bandeja " + t.ToString("x") + " → " + b.ToString("x") + (IsWindow(b) ? " (viva)" : " (muerta)"); }
 }
 "@
-# «Data» es una palabra reservada de PowerShell: se llama con otro nombre.
 $app64 = BuildApp 'progreso64' $source @('/platform:x64')
 $app32 = BuildApp 'progreso32' $source @('/platform:x86')
 # Los de menos privilegio tienen que poder leer y escribir aquí.
