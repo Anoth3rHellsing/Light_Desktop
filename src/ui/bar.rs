@@ -266,10 +266,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         }
         painter.text(pos2(r.center().x, cy - 7.0), Align2::CENTER_CENTER, now.format("%H:%M").to_string(), theme::display(15.0), theme::text());
         painter.text(pos2(r.center().x, cy + 9.0), Align2::CENTER_CENTER, super::short_date(&now), theme::body(10.5), theme::text_dim());
-        let seen: Vec<String> = ui.input(|i| i.events.iter().filter(|e| matches!(e, egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::PointerMoved(_))).map(|e| format!("{e:?}")).collect());
-        if !seen.is_empty() {
-            super::quick_panel::trace(&format!("BARRA clic {} encima {} contiene {} {}", resp.clicked(), resp.hovered(), resp.contains_pointer(), seen.join(";")));
-        }
         if resp.clicked() {
             if platform::is_shell() {
                 shared.toggle_panel(monitor);

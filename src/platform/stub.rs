@@ -515,7 +515,7 @@ pub fn panel_shown() -> bool {
 pub fn panel_focus() -> super::PanelFocus {
     super::PanelFocus::Own
 }
-pub fn front_title() -> String { String::new() }
+
 pub fn hide_panel(_before: isize) {}
 
 pub fn power_available() -> Vec<super::PowerAction> {

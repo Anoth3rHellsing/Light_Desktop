@@ -325,6 +325,3 @@ pub fn hide_panel(before: isize) {
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
 }
-pub fn front_title() -> String {
-    unsafe { let f = GetForegroundWindow(); if pid_of(f) == GetCurrentProcessId() { format!("{} {}", title_of(f), id_of(f)) } else { class_of(f) } }
-}
