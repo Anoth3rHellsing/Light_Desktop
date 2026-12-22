@@ -2,7 +2,7 @@
 //!
 //! `ITaskbarList3` vive dentro de cada programa: busca la ventana `Shell_TrayWnd`, lee su
 //! propiedad `TaskbandHWND` y manda sus peticiones, como mensajes normales, a la ventana que
-//! diga. El protocolo no está documentado; lo descubrió el proyecto ManagedShell y aquí se ha
+//! diga (y la recuerda mientras exista). El protocolo no está documentado; lo descubrió el proyecto ManagedShell y aquí se ha
 //! comprobado con la prueba `progreso` de la CI. Este módulo no toca el sistema.
 
 use crate::state::{Progress, ProgressKind};
@@ -68,14 +68,17 @@ pub struct Model {
 }
 
 impl Model {
-    pub fn set_value(&mut self, window: isize, value: f32) {
+    /// Devuelve si ha cambiado algo.
+    pub fn set_value(&mut self, window: isize, value: f32) -> bool {
         let entry = self.windows.entry(window).or_default();
+        let before = *entry;
         // En centésimas: un programa que afine más no hace repintar la barra por nada.
         entry.value = Some((value * 100.0).round() / 100.0);
         // Dar un valor sin haber dicho el estado, o estando «trabajando», es progreso normal.
         if matches!(entry.kind, None | Some(ProgressKind::Busy)) {
             entry.kind = Some(ProgressKind::Normal);
         }
+        *entry != before
     }
 
     pub fn set_kind(&mut self, window: isize, kind: Option<ProgressKind>) {
@@ -138,7 +141,8 @@ mod tests {
     fn state_and_value_follow_the_taskbar_rules() {
         let mut model = Model::default();
         assert_eq!(model.get(1), None);
-        model.set_value(1, 0.424);
+        assert!(model.set_value(1, 0.424));
+        assert!(!model.set_value(1, 0.4212));
         assert_eq!(model.get(1), progress(ProgressKind::Normal, 0.42));
         // Pausar o fallar conserva por dónde iba; y el valor siguiente, la pausa.
         model.set_kind(1, Some(ProgressKind::Paused));

@@ -29,12 +29,6 @@ static BADGE_COUNTER: AtomicU64 = AtomicU64::new(0);
 static EXPLORER: AtomicIsize = AtomicIsize::new(0);
 static BUTTON_CREATED: AtomicU32 = AtomicU32::new(0);
 
-// PROVISIONAL: lo que llega, en crudo.
-static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
-pub fn taskband_log() -> Vec<String> {
-    LOG.lock().clone()
-}
-
 /// Crea la ventana receptora dentro de nuestra bandeja, en el mismo hilo. Se va con ella.
 pub(super) unsafe fn attach(tray: HWND, instance: HINSTANCE) {
     let class = WNDCLASSW { lpfnWndProc: Some(taskband_proc), hInstance: instance, lpszClassName: CLASS, ..Default::default() };
@@ -73,21 +67,16 @@ unsafe extern "system" fn taskband_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
     if msg < WM_USER {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
-    {
-        let mut log = LOG.lock();
-        if log.len() >= 60 {
-            log.remove(0);
-        }
-        {
-            log.push(format!("{}{:+} {:x} {:x}", if InSendMessage().as_bool() { "" } else { "p" }, msg as i64 - WM_USER as i64, wparam.0, lparam.0));
-        }
-    }
     if let Some((window, request)) = wire::parse(msg, wparam.0, lparam.0) {
-        apply(window, request);
+        // Un valor que no mueve ni una centésima se queda aquí: Explorer anima cada uno que
+        // recibe, y con una avalancha tardaría minutos en ponerse al día.
+        if !apply(window, request) {
+            return LRESULT(0);
+        }
     }
     if let Some(explorer) = explorer_taskband() {
-        // Como ha llegado: los valores van sin esperar respuesta (así una avalancha no se atasca
-        // en el camino) y las imágenes sí, porque el programa las destruye en cuanto volvamos.
+        // Tal como ha llegado: el progreso va sin esperar respuesta; las imágenes sí se esperan,
+        // porque el programa las destruye en cuanto volvamos.
         if !InSendMessage().as_bool() {
             let _ = PostMessageW(Some(explorer), msg, wparam, lparam);
             return LRESULT(0);
@@ -99,16 +88,17 @@ unsafe extern "system" fn taskband_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
     LRESULT(0)
 }
 
-unsafe fn apply(window: isize, request: Request) {
+/// Apunta lo que pide un programa. `false` si no hace falta contárselo a nadie más.
+unsafe fn apply(window: isize, request: Request) -> bool {
     // La imagen se copia ya, y fuera del candado.
     let image = match request {
         Request::Overlay(icon) if icon != 0 => tray::icon_to_image(HICON(icon as *mut c_void)),
         _ => None,
     };
     let mut marks = MARKS.lock();
-    let Some(marks) = marks.as_mut() else { return };
+    let Some(marks) = marks.as_mut() else { return true };
     match (request, image) {
-        (Request::Value(value), _) => marks.progress.set_value(window, value),
+        (Request::Value(value), _) => return marks.progress.set_value(window, value),
         (Request::Kind(kind), _) => marks.progress.set_kind(window, kind),
         (Request::Overlay(0), _) => {
             marks.badges.remove(&window);
@@ -123,6 +113,7 @@ unsafe fn apply(window: isize, request: Request) {
         // No se pudo leer: mejor la anterior que ninguna.
         (Request::Overlay(_), None) => {}
     }
+    true
 }
 
 /// Completa las ventanas de la barra con su progreso y su insignia. Se llama en el repaso de

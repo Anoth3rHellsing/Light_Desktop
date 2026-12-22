@@ -42,7 +42,7 @@ pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use quick::*;
 pub use shellmode::*;
-pub use taskband::{taskband_log, window_badge};
+pub use taskband::window_badge;
 pub use tray::{tray_active, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;

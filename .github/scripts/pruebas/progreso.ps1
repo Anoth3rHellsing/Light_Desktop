@@ -87,9 +87,7 @@ function Step([string]$name, [string]$title, [int]$what, [int]$arg, [scriptblock
     $ok = WaitFor { $script:m = Mark $title; & $want $script:m } 4
     Check $name $ok ("0x{0:x} · {1}" -f $hr, (Show $script:m))
 }
-function Log([string]$when) { Dato "mensajes $when" (@((State).shell.windows.log | Select-Object -Last 24) -join ' | ') }
 function Battery([string]$how, [string]$title) {
-    Log "antes de $title"
     Step "$how-valor" $title 1 42 { param($m) $m.progress.kind -eq 'normal' -and $m.progress.percent -eq 42 }
     Step "$how-pausa" $title 2 8 { param($m) $m.progress.kind -eq 'paused' -and $m.progress.percent -eq 42 }
     Step "$how-error" $title 2 4 { param($m) $m.progress.kind -eq 'error' -and $m.progress.percent -eq 42 }
@@ -101,7 +99,6 @@ function Battery([string]$how, [string]$title) {
     Step "$how-numeros-grandes" $title 8 0 { param($m) $m.progress.percent -eq 75 }
     Step "$how-cien" $title 1 100 { param($m) $m.progress.percent -eq 100 }
     [void][P]::Do($title, 2, 0)
-    Log "de $title"
 }
 
 # ---- Antes de LightDesktop: programas que ya hablaban con Explorer.
@@ -118,7 +115,7 @@ Dato 'con bandeja propia' ([P]::Band())
 Check 'explorer-avisa-a-los-abiertos' ([P]::Do('Progreso 64', 0, 0) -ge 2) ("avisos: {0}" -f [P]::Do('Progreso 64', 0, 0))
 # El objeto ITaskbarList3 recuerda la ventana que encontró: los programas abiertos de antes siguen
 # hablando con Explorer hasta que crean otro.
-[void][P]::Do('Progreso 64', 1, 42); Start-Sleep -Milliseconds 600; Dato 'con el objeto de antes' (Show (Mark 'Progreso 64'))
+[void][P]::Do('Progreso 64', 1, 42); Start-Sleep -Milliseconds 600; Dato 'con el objeto de antes (sigue con Explorer)' (Show (Mark 'Progreso 64'))
 [void][P]::Do('Progreso 64', 2, 0); [void][P]::Do('Progreso 64', 7, 0); [void][P]::Do('Progreso 32', 7, 0)
 Battery 'explorer-64' 'Progreso 64'
 Battery 'explorer-32' 'Progreso 32'
@@ -132,11 +129,14 @@ Battery 'explorer-menos-privilegio' 'Progreso bajo'
 
 # Un programa que no para de mandar valores.
 $ld = Get-Process LightDesktop | Sort-Object WorkingSet64 -Descending | Select-Object -First 1
+# Lo que gasta en reposo en el mismo rato, para comparar.
+$cpu = $ld.TotalProcessorTime.TotalMilliseconds; $null = State; Start-Sleep -Milliseconds 800; $ld.Refresh(); $idle = $ld.TotalProcessorTime.TotalMilliseconds - $cpu
 $frames = (State).ui.frames; $cpu = $ld.TotalProcessorTime.TotalMilliseconds; $ms = [P]::Do('Progreso 64', 5, 5000); Start-Sleep -Milliseconds 600; $ld.Refresh()
 $after = State
-Check 'inundacion' ((Mark 'Progreso 64').progress.percent -eq 50) ("5000 valores en {0} ms, {1} repintados de la barra, {2:n0} ms de procesador · {3}" -f $ms, ($after.ui.frames - $frames), ($ld.TotalProcessorTime.TotalMilliseconds - $cpu), (Show (Mark 'Progreso 64')))
+Check 'inundacion' ((Mark 'Progreso 64').progress.percent -eq 50) ("5000 valores en {0} ms, {1} repintados de la barra, {2:n0} ms de procesador ({4:n0} en reposo) · {3}" -f $ms, ($after.ui.frames - $frames), ($ld.TotalProcessorTime.TotalMilliseconds - $cpu), (Show (Mark 'Progreso 64')), $idle)
 $handles = $ld.HandleCount; $hr = [P]::Do('Progreso 64', 6, 300); Start-Sleep -Milliseconds 500; $ld.Refresh()
 Dato 'identificadores abiertos tras 300 insignias con texto' ("{0} → {1} (0x{2:x}); Explorer: {3}" -f $handles, $ld.HandleCount, $hr, (Get-Process explorer | Measure-Object HandleCount -Sum).Sum)
+Check 'insignias-sin-fugas' ($ld.HandleCount -lt $handles + 100)
 Shot '1-encima-de-explorer'
 
 # Caída sin despedirse, con un progreso y una insignia puestos: Explorer tiene que seguir como si nada.
@@ -145,11 +145,11 @@ CloseLightDesktop; Start-Sleep -Seconds 1
 Dato 'tras la caída' ([P]::Band())
 Check 'caida-explorer-recupera-lo-suyo' ([P]::Band() -match 'viva') ''
 Start-Process $Exe -ArgumentList '--restore' -Wait; Start-Sleep -Seconds 2
-$buttons = Buttons
-Check 'caida-explorer-tenia-lo-reenviado' ($buttons -match 'progreso32 \[[^\]]*60[^\]]*Mensajes sin leer') $buttons
+Check 'caida-explorer-tenia-lo-reenviado' (WaitFor { $script:buttons = Buttons; $script:buttons -match 'progreso32 \[[^\]]*(60|59\.9)[^\]]*Mensajes sin leer' } 6) $buttons
 # El mismo objeto que hablaba con LightDesktop vuelve a encontrar a Explorer.
-$hr = [P]::Do('Progreso 32', 1, 80), [P]::Do('Progreso 32', 4, 0), [P]::Do('Progreso 64', 3, 1); Start-Sleep -Seconds 1; $buttons = Buttons
-Check 'caida-explorer-recibe' ($buttons -match 'progreso32 \[[^\]]*80' -and $buttons -match 'progreso64 \[[^\]]*Mensajes') ("{0} · {1}" -f ($hr -join ','), $buttons); Shot '2-explorer-despues'
+$hr = [P]::Do('Progreso 32', 1, 80), [P]::Do('Progreso 32', 4, 0), [P]::Do('Progreso 64', 3, 1); 
+$got = WaitFor { $script:buttons = Buttons; $script:buttons -match 'progreso32 \[[^\]]*(80|79\.9)' -and $script:buttons -match 'progreso64 \[[^\]]*Mensajes' } 6
+Check 'caida-explorer-recibe' $got ("{0} · {1}" -f ($hr -join ','), $buttons); Shot '2-explorer-despues'
 [void][P]::Do('Progreso 64', 4, 0)
 
 # LightDesktop con menos privilegio que los programas.

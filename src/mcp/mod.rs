@@ -613,7 +613,6 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 state["shell"]["windows"] = json!({
                     "count": shell.windows.len(),
                     "attention": shell.windows.iter().filter(|w| w.attention).map(|w| w.exe.rsplit(['\\', '/']).next().unwrap_or_default().to_string()).collect::<Vec<_>>(),
-                    "log": crate::platform::taskband_log(),
                     "marks": shell.windows.iter().filter(|w| w.progress.is_some() || w.badge != 0).map(window_marks_json).collect::<Vec<_>>(),
                 });
             }
