@@ -48,6 +48,8 @@ Uso: LightDesktop.exe [opción]
   --update-install Descarga e instala la última versión si es más nueva (JSON)
   --update-token   Guarda el token de GitHub que llegue por stdin (vacío: lo borra)
   --search <texto> Lo que encuentra el buscador además de las aplicaciones (JSON)
+  --jump-list <app> Sus archivos recientes, lo anclado y sus tareas (JSON). Vale el nombre de
+                   la aplicación o su identificador de Windows
   --toolkit        Abre Another's Toolbox, el mantenimiento de Windows (pide administrador)
   --toolkit-status Dice si está instalado y si es la versión que lleva este programa (JSON)
   --optimize-read  Dice qué hay por optimizar en este equipo, sin cambiar nada (JSON)
@@ -115,6 +117,12 @@ fn main() {
     if let Some(at) = args.iter().position(|a| a == "--search") {
         platform::attach_console();
         println!("{}", serde_json::to_string_pretty(&search::report(&args[at + 1..].join(" "))).unwrap_or_default());
+        return;
+    }
+
+    if let Some(at) = args.iter().position(|a| a == "--jump-list") {
+        platform::attach_console();
+        println!("{}", serde_json::to_string_pretty(&ui::jump::report(&args[at + 1..].join(" "))).unwrap_or_default());
         return;
     }
 
