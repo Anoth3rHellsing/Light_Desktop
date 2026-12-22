@@ -120,6 +120,16 @@ pub fn eject(_mount: &str) -> Result<(), String> {
     Err("solo en Windows".into())
 }
 pub fn close_window(_hwnd: isize) {}
+pub fn window_alive(_hwnd: isize) -> bool {
+    false
+}
+pub fn watch_drags(_title: &str, _wake: impl Fn() + Send + Sync + 'static) {}
+/// LD_PREVIEW_DRAG=x,y: algo se arrastra por encima de la barra en ese punto.
+pub fn drag_over(title: &str) -> Option<[i32; 2]> {
+    let at = std::env::var("LD_PREVIEW_DRAG").ok().filter(|_| title == super::BAR_TITLE)?;
+    let (x, y) = at.split_once(',')?;
+    Some([x.trim().parse().ok()?, y.trim().parse().ok()?])
+}
 pub fn set_native_taskbar_hidden(_hidden: bool) {}
 pub fn restore_native_taskbar() {}
 pub fn peek_native_taskbar(_show: bool) {}

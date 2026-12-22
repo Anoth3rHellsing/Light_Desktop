@@ -251,6 +251,10 @@ pub struct Shared {
     pub switcher_closed: Mutex<Option<(&'static str, u64)>>,
     /// La ventana cuyo botón de la barra tiene el ratón encima.
     pub peek: Mutex<Option<crate::ui::switcher::Peek>>,
+    /// El ratón (o algo que se arrastra) está encima de la propia miniatura.
+    pub peek_hover: AtomicBool,
+    /// El orden de los botones de ventana, común a todas las barras.
+    pub taskbar: Mutex<crate::ui::windows_bar::Taskbar>,
     /// Archivos, ajustes y recientes que encajan con lo escrito en el buscador del Director.
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
@@ -375,6 +379,8 @@ impl Shared {
             switcher_focus: Mutex::new(None),
             switcher_closed: Mutex::new(None),
             peek: Mutex::new(None),
+            peek_hover: AtomicBool::new(false),
+            taskbar: Default::default(),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
             update: RwLock::new(crate::update::Status::default()),
@@ -571,11 +577,24 @@ impl Shared {
         if *shown == peek || (peek.is_none() && shown.as_ref().is_some_and(|p| p.monitor != monitor)) {
             return;
         }
+        if peek.is_none() {
+            self.peek_hover.store(false, Ordering::Relaxed);
+            self.taskbar.lock().cards.clear();
+        }
         *shown = peek;
         drop(shown);
         if let Some(ctx) = self.ctx.get() {
             ctx.request_repaint_of(egui::ViewportId::ROOT);
             ctx.request_repaint_of(peek_viewport());
+        }
+    }
+
+    /// Elegida una ventana en las miniaturas: al frente, y las miniaturas sobran.
+    pub fn peek_pick(&self, hwnd: isize) {
+        crate::platform::bring_window(hwnd);
+        let monitor = self.peek.lock().as_ref().map(|p| p.monitor);
+        if let Some(monitor) = monitor {
+            self.set_peek(monitor, None);
         }
     }
 

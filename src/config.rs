@@ -157,6 +157,8 @@ pub struct BarConfig {
     pub all_monitors: bool,
     /// Con varias barras, cada una enseña solo las ventanas de su monitor.
     pub windows_per_monitor: bool,
+    /// Qué se hace con las ventanas de una misma aplicación.
+    pub same_app: SameApp,
     /// Bandeja del sistema propia: los iconos de segundo plano se dibujan en la barra.
     /// Experimental; solo actúa si además se oculta la barra de Windows.
     pub tray: bool,
@@ -167,6 +169,17 @@ pub struct BarConfig {
     /// Ajuste anterior (un sí/no); solo se lee para traducirlo a `on_fullscreen`.
     #[serde(skip_serializing)]
     always_on_top: Option<bool>,
+}
+
+/// Los botones de las ventanas de una misma aplicación van siempre juntos; esto es cuándo se
+/// funden en uno solo.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum SameApp {
+    /// Cuando no caben todos con su título.
+    WhenFull,
+    Always,
+    Never,
 }
 
 /// Comportamiento de la barra frente a juegos, vídeos y demás aplicaciones a pantalla completa.
@@ -183,7 +196,7 @@ pub enum FullscreenBar {
 
 impl Default for BarConfig {
     fn default() -> Self {
-        Self { enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, all_monitors: true, windows_per_monitor: true, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
+        Self { enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
     }
 }
 
@@ -508,6 +521,7 @@ mod tests {
         assert_eq!(cfg.bar.position, BarPosition::Bottom);
         assert!(cfg.bar.enabled);
         assert!(cfg.desktop.widgets.clock);
+        assert_eq!(cfg.bar.same_app, SameApp::WhenFull);
     }
 
     #[test]

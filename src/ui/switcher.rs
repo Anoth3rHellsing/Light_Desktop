@@ -222,55 +222,168 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
 }
 
 // ---------------------------------------------------------------------------
-// Miniatura de un botón de la barra
+// Miniaturas de un botón de la barra
 // ---------------------------------------------------------------------------
 
-/// La ventana cuyo botón tiene el ratón encima.
+/// Las ventanas del botón que tiene el ratón encima.
 #[derive(Clone, PartialEq)]
 pub struct Peek {
-    pub win: WinInfo,
+    pub wins: Vec<WinInfo>,
     /// Barra en la que está el botón, y su centro, en puntos lógicos de ese monitor.
     pub monitor: usize,
     pub x: f32,
 }
 
-/// Junto a la barra, centrada en el botón y sin salirse del monitor.
-pub fn peek_geometry(peek: &Peek, monitor: &Monitor, bar_height: f32, top: bool) -> Rect {
-    let [x, y] = monitor.logical_pos();
-    let [w, h] = monitor.logical_size();
-    // Una ventana minimizada no tiene imagen: solo el título.
-    let size = vec2(272.0f32.min(w), if peek.win.minimized { HEAD } else { HEAD + 160.0 });
-    let left = (peek.x - size.x / 2.0).clamp(0.0, (w - size.x).max(0.0));
-    let from = if top { bar_height + 6.0 } else { h - bar_height - 6.0 - size.y };
-    Rect::from_min_size(pos2(x + left, y + from), size)
+/// Cómo se reparten las miniaturas dentro de su ventana.
+pub struct PeekLayout {
+    pub size: Vec2,
+    pub cards: Vec<Rect>,
+    /// Con imagen; si no, una lista de títulos.
+    pub pictures: bool,
 }
 
-pub fn draw_peek(ui: &mut egui::Ui, shared: &Arc<Shared>, placed: &mut Option<[i32; 4]>, peek: &Peek, at: Rect, scale: f32) {
+const CARD: f32 = 272.0;
+/// Más estrecha que esto, la imagen no se distingue: mejor la lista.
+const CARD_MIN: f32 = 156.0;
+
+/// En fila mientras se distingan; si son demasiadas (o están todas minimizadas, y no hay imagen que
+/// enseñar), una lista, en las columnas que hagan falta.
+pub fn peek_layout(minimized: &[bool], room: Vec2) -> PeekLayout {
+    let n = minimized.len().max(1);
+    let width = (room.x / n as f32).min(CARD);
+    if minimized.iter().any(|m| !m) && (width >= CARD_MIN || n == 1) {
+        let card = vec2(width, HEAD + width * 0.588);
+        let cards = (0..n).map(|i| Rect::from_min_size(pos2(i as f32 * width, 0.0), card)).collect();
+        return PeekLayout { size: vec2(width * n as f32, card.y), cards, pictures: true };
+    }
+    let rows = ((room.y / HEAD).floor() as usize).clamp(1, n);
+    let cols = n.div_ceil(rows);
+    let rows = n.div_ceil(cols);
+    let card = vec2((room.x / cols as f32).min(CARD), HEAD);
+    let cards = (0..n).map(|i| Rect::from_min_size(pos2((i / rows) as f32 * card.x, (i % rows) as f32 * card.y), card)).collect();
+    PeekLayout { size: vec2(card.x * cols as f32, card.y * rows as f32), cards, pictures: false }
+}
+
+/// Junto a la barra, centrada en el botón y sin salirse del monitor.
+pub fn peek_geometry(peek: &Peek, monitor: &Monitor, bar_height: f32, top: bool) -> (Rect, PeekLayout) {
+    let [x, y] = monitor.logical_pos();
+    let [w, h] = monitor.logical_size();
+    let minimized: Vec<bool> = peek.wins.iter().map(|w| w.minimized).collect();
+    let layout = peek_layout(&minimized, vec2(w - 16.0, (h - bar_height) * 0.8));
+    let size = layout.size;
+    let left = (peek.x - size.x / 2.0).clamp(0.0, (w - size.x).max(0.0));
+    let from = if top { bar_height + 6.0 } else { h - bar_height - 6.0 - size.y };
+    (Rect::from_min_size(pos2(x + left, y + from), size), layout)
+}
+
+#[derive(Default)]
+pub struct PeekUi {
+    placed: Option<[i32; 4]>,
+    drop: super::windows_bar::Dwell,
+}
+
+impl PeekUi {
+    pub fn closed(&mut self) {
+        *self = PeekUi::default();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_peek(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut PeekUi, peek: &Peek, layout: &PeekLayout, at: Rect, scale: f32) {
     let px = [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * scale).round() as i32);
-    if *placed != Some(px) {
+    if state.placed != Some(px) {
         if platform::place_peek(px) {
-            *placed = Some(px);
+            state.placed = Some(px);
+            let shared = shared.clone();
+            platform::watch_drags(PEEK_TITLE, move || {
+                if let Some(ctx) = shared.ctx() {
+                    ctx.request_repaint_of(crate::state::peek_viewport());
+                }
+            });
         } else {
             ui.ctx().request_repaint();
         }
     }
     let full = ui.max_rect();
+    let pixels = super::windows_bar::Pixels::of(ui);
     let accent = theme::accent(shared.config.read().accent);
+    let foreground = shared.shell.read().foreground;
     let p = ui.painter().clone();
     p.rect(full, 0.0, theme::panel(), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
-    let label = crate::ui::bar::exe_label(&peek.win.exe);
-    let icon = Rect::from_center_size(pos2(full.left() + 18.0, full.top() + HEAD / 2.0), vec2(18.0, 18.0));
-    components::app_icon(&p, shared, &peek.win.exe, &label, icon, accent);
-    components::text_fit(&p, pos2(full.left() + 34.0, icon.center().y), Align2::LEFT_CENTER, full.width() - 42.0, &peek.win.title, theme::body(13.0), theme::text());
-    if peek.win.minimized {
-        return platform::show_previews(PEEK_TITLE, &[]);
+
+    // Lo que se arrastra desde otro programa no mueve el ratón de esta ventana: llega aparte.
+    let carried = platform::drag_over(PEEK_TITLE).map(|at| pixels.point(at));
+    let inside = carried.is_some() || ui.input(|i| i.pointer.hover_pos()).is_some_and(|at| full.contains(at));
+    if shared.peek_hover.swap(inside, std::sync::atomic::Ordering::Relaxed) != inside {
+        // Quien decide si se queda o se va es la barra.
+        ui.ctx().request_repaint_of(crate::state::bar_viewport(peek.monitor));
     }
-    let picture = Rect::from_min_max(pos2(full.left() + 6.0, full.top() + HEAD), full.max - Vec2::splat(6.0));
-    p.rect_filled(picture, theme::radius(5.0), theme::alpha(theme::bg0(), 0.7));
-    components::app_icon(&p, shared, &peek.win.exe, &label, Rect::from_center_size(picture.center(), Vec2::splat(48.0)), accent);
+
+    let mut previews = Vec::with_capacity(peek.wins.len());
+    let mut under = None;
+    let mut cards = Vec::with_capacity(peek.wins.len());
+    for (win, card) in peek.wins.iter().zip(&layout.cards) {
+        let rect = card.translate(full.min.to_vec2());
+        let resp = ui.interact(rect, ui.scope_id().with(("miniatura", win.hwnd)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, win.hwnd == foreground, &win.title));
+        let over = carried.is_some_and(|at| rect.contains(at));
+        if over {
+            under = Some(win.hwnd);
+        }
+        let close = Rect::from_center_size(pos2(rect.right() - 18.0, rect.top() + HEAD / 2.0), Vec2::splat(22.0));
+        let shut = ui.interact(close, ui.scope_id().with(("cerrar", win.hwnd)), Sense::click());
+        shut.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Cerrar {}", win.title)));
+        let hot = over || resp.contains_pointer();
+        if hot {
+            p.rect_filled(rect.shrink(1.0), theme::radius(5.0), theme::white(if resp.is_pointer_button_down_on() { 0.13 } else { 0.08 }));
+        }
+        let label = crate::ui::bar::exe_label(&win.exe);
+        let icon = Rect::from_center_size(pos2(rect.left() + 18.0, rect.top() + HEAD / 2.0), vec2(18.0, 18.0));
+        components::app_icon(&p, shared, &win.exe, &label, icon, accent);
+        let color = if win.attention { theme::WARN } else if win.minimized && !hot { theme::text_dim() } else { theme::text() };
+        let room = if hot { close.left() - 4.0 } else { rect.right() - 8.0 } - (rect.left() + 34.0);
+        components::text_fit(&p, pos2(rect.left() + 34.0, icon.center().y), Align2::LEFT_CENTER, room, &win.title, theme::body(13.0), color);
+        if hot && carried.is_none() {
+            if shut.hovered() {
+                p.rect_filled(close, theme::radius(5.0), theme::alpha(theme::BAD, 0.30));
+            }
+            components::icon(&p, components::Icon::Close, Rect::from_center_size(close.center(), vec2(10.0, 10.0)), if shut.hovered() { theme::text() } else { theme::text_dim() });
+        }
+        if win.hwnd == foreground && !win.minimized && peek.wins.len() > 1 {
+            // La activa, con la misma raya que su botón.
+            p.rect_filled(Rect::from_min_max(pos2(rect.left() + 6.0, rect.bottom() - 3.0), pos2(rect.right() - 6.0, rect.bottom() - 1.0)), 1.0, accent);
+        }
+        if layout.pictures {
+            let picture = Rect::from_min_max(pos2(rect.left() + 6.0, rect.top() + HEAD), rect.max - Vec2::splat(6.0));
+            p.rect_filled(picture, theme::radius(5.0), theme::alpha(theme::bg0(), 0.7));
+            if win.minimized {
+                p.text(picture.center(), Align2::CENTER_CENTER, "Minimizada", theme::body(12.0), theme::text_faint());
+            } else {
+                components::app_icon(&p, shared, &win.exe, &label, Rect::from_center_size(picture.center(), Vec2::splat(48.0)), accent);
+                previews.push((win.hwnd, Rect::from_min_max(picture.min - full.min.to_vec2(), picture.max - full.min.to_vec2())));
+            }
+        }
+        cards.push((win.hwnd, pixels.rect(rect)));
+        if shut.clicked() || resp.middle_clicked() {
+            platform::close_window(win.hwnd);
+        } else if resp.clicked() {
+            shared.peek_pick(win.hwnd);
+        }
+    }
+    // Pararse encima con algo a cuestas trae esa ventana, igual que en su botón.
+    let (fire, wait) = state.drop.step(Instant::now(), under);
+    if let Some(hwnd) = fire {
+        platform::bring_window(hwnd);
+    }
+    if let Some(wait) = wait {
+        ui.ctx().request_repaint_after(wait);
+    }
+    if shared.peek.lock().is_some() {
+        shared.taskbar.lock().cards = cards;
+    }
     let scale = ui.ctx().pixels_per_point();
-    let area = [picture.left(), picture.top(), picture.right(), picture.bottom()].map(|v| (v * scale).round() as i32);
-    platform::show_previews(PEEK_TITLE, &[(peek.win.hwnd, area)]);
+    let previews: Vec<_> = previews.into_iter().map(|(hwnd, r)| (hwnd, [r.left(), r.top(), r.right(), r.bottom()].map(|v| (v * scale).round() as i32))).collect();
+    platform::show_previews(PEEK_TITLE, &previews);
 }
 
 #[cfg(test)]
@@ -306,15 +419,31 @@ mod tests {
     }
 
     #[test]
+    fn pictures_become_a_list_when_they_would_be_tiny() {
+        let room = vec2(1900.0, 800.0);
+        assert!(peek_layout(&[false], room).pictures);
+        assert!(peek_layout(&[false, true, false], room).pictures);
+        // Una minimizada no tiene imagen: solo su título.
+        assert_eq!(peek_layout(&[true], room).size.y, HEAD);
+        assert!(!peek_layout(&[true, true], room).pictures);
+        let many = peek_layout(&[false; 30], room);
+        assert!(!many.pictures && many.size.y <= room.y && many.size.x <= room.x);
+    }
+
+    #[test]
     fn the_preview_stays_on_its_monitor() {
         let monitor = Monitor { x: 1920, ..Monitor::fallback() };
         for top in [true, false] {
             for x in [0.0, 900.0, 1919.0] {
-                for minimized in [true, false] {
-                    let rect = peek_geometry(&Peek { win: win(1, minimized), monitor: 1, x }, &monitor, 44.0, top);
+                for (n, minimized) in [(1, true), (1, false), (3, false), (12, false), (80, true)] {
+                    let wins = (0..n).map(|h| win(h, minimized)).collect();
+                    let (rect, layout) = peek_geometry(&Peek { wins, monitor: 1, x }, &monitor, 44.0, top);
                     assert!(rect.left() >= 1920.0 && rect.right() <= 3840.0);
-                    let clear = if top { rect.top() >= 44.0 } else { rect.bottom() <= 1080.0 - 44.0 };
+                    let clear = if top { rect.top() >= 44.0 && rect.bottom() <= 1080.0 } else { rect.top() >= 0.0 && rect.bottom() <= 1080.0 - 44.0 };
                     assert!(clear, "tapa la barra: {rect:?}");
+                    assert_eq!(layout.cards.len(), n as usize);
+                    let all = Rect::from_min_size(pos2(0.0, 0.0), layout.size).expand(0.1);
+                    assert!(layout.cards.iter().all(|c| all.contains_rect(*c)));
                 }
             }
         }

@@ -10,6 +10,7 @@ pub mod settings;
 pub mod solid;
 pub mod switcher;
 pub mod wallpaper;
+pub mod windows_bar;
 
 const WEEKDAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 const MONTHS: [&str; 12] = [
