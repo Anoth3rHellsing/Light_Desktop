@@ -3,7 +3,7 @@
 
 use super::index::call;
 use super::*;
-use crate::platform::{Bluetooth, PANEL_TITLE};
+use crate::platform::{Bluetooth, PanelFocus, PANEL_TITLE};
 use windows::core::{s, PCSTR};
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
 use windows::Devices::Enumeration::DeviceInformation;
@@ -292,23 +292,39 @@ pub fn panel_shown() -> bool {
     unsafe { own_window(PANEL_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool()) }
 }
 
-/// `None` mientras Windows está pasando el foco de una ventana a otra.
-pub fn panel_has_focus() -> Option<bool> {
+/// ¿Es de las nuestras que nunca se quedan el teclado (la barra, el escritorio)? Aun así Windows se
+/// lo da a veces, cuando LightDesktop ya está delante.
+unsafe fn is_backstage(hwnd: HWND) -> bool {
+    pid_of(hwnd) == GetCurrentProcessId() && ex_style(hwnd).contains(WS_EX_NOACTIVATE)
+}
+
+/// Quién tiene el teclado, visto desde el panel.
+pub fn panel_focus() -> PanelFocus {
     unsafe {
         let front = GetForegroundWindow();
-        let own = own_window(PANEL_TITLE)?;
-        (!front.is_invalid()).then(|| front == own)
+        match own_window(PANEL_TITLE) {
+            Some(own) if own == front => PanelFocus::Own,
+            Some(_) if front.is_invalid() => PanelFocus::Moving,
+            Some(_) if is_backstage(front) => PanelFocus::Lost,
+            Some(_) => PanelFocus::Other,
+            None => PanelFocus::Moving,
+        }
     }
 }
 
-/// Esconde el panel ya, sin esperar a que se destruya. Si tenía el teclado, vuelve a `before`.
+/// Esconde el panel ya, sin esperar a que se destruya. Si nadie más ha tomado el teclado, vuelve a
+/// `before`.
 pub fn hide_panel(before: isize) {
     unsafe {
         let Some(hwnd) = own_window(PANEL_TITLE) else { return };
         let before = hwnd_of(before);
-        if GetForegroundWindow() == hwnd && IsWindowVisible(before).as_bool() && !IsIconic(before).as_bool() {
+        let front = GetForegroundWindow();
+        if (front == hwnd || is_backstage(front)) && IsWindowVisible(before).as_bool() && !IsIconic(before).as_bool() {
             let _ = SetForegroundWindow(before);
         }
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
+}
+pub fn front_title() -> String {
+    unsafe { let f = GetForegroundWindow(); if pid_of(f) == GetCurrentProcessId() { format!("{} {}", title_of(f), id_of(f)) } else { class_of(f) } }
 }

@@ -80,7 +80,7 @@ Check 'panel-segundo-clic' ($opened -and $closed -and (Front 'Ventana de prueba'
 
 # Clic fuera: en otra ventana, en el escritorio y en otra parte de la barra.
 foreach ($place in @(@('ventana', 500, 450), @('escritorio', 1200, 900), @('barra', 900, 22))) {
-    $opened = OpenPanel; [T]::Click($place[1], $place[2]); $closed = Closed
+    $opened = OpenPanel; & Data "antes de $($place[0])" (Panel).trace; [T]::Click($place[1], $place[2]); $closed = Closed; & Data "después" (Panel).trace
     Check "panel-clic-en-$($place[0])" ($opened -and $closed -and (Front 'Ventana de prueba')) "abierto: $opened, cerrado: $closed · $((Panel).closed)"
 }
 

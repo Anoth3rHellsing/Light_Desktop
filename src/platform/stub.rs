@@ -512,9 +512,10 @@ pub fn place_panel(_at: [i32; 4], _focus: bool) -> bool {
 pub fn panel_shown() -> bool {
     true
 }
-pub fn panel_has_focus() -> Option<bool> {
-    Some(true)
+pub fn panel_focus() -> super::PanelFocus {
+    super::PanelFocus::Own
 }
+pub fn front_title() -> String { String::new() }
 pub fn hide_panel(_before: isize) {}
 
 pub fn power_available() -> Vec<super::PowerAction> {

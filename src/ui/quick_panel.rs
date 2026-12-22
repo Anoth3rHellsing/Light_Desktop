@@ -74,7 +74,7 @@ pub static TRACE: parking_lot::Mutex<(Option<Instant>, Vec<String>)> = parking_l
 pub fn trace(what: &str) {
     let mut t = TRACE.lock();
     let ms = t.0.map_or(0, |at| at.elapsed().as_millis());
-    let line = format!("{what} | {}", platform::front_window());
+    let line = format!("{what} | {}", platform::front_title());
     if t.1.last().is_none_or(|l| l.split_once(' ').map(|x| x.1) != Some(line.as_str())) { t.1.push(format!("{ms} {line}")); }
 }
 
@@ -312,14 +312,23 @@ fn settle(ctx: &egui::Context, shared: &Shared, state: &mut PanelUi, opened: Ins
             state.placed = Some(at);
         }
     }
-    match if state.placed.is_some() { platform::panel_has_focus() } else { None } {
-        Some(true) => {
+    use platform::PanelFocus;
+    match if state.placed.is_some() { platform::panel_focus() } else { PanelFocus::Moving } {
+        PanelFocus::Own => {
             state.had_focus = true;
             state.away = None;
         }
-        Some(false) => {
+        // Un clic en la barra o en el escritorio lo cierra desde allí; si no ha habido, es que
+        // Windows se lo ha dado por su cuenta.
+        PanelFocus::Lost => {
+            state.away.get_or_insert_with(Instant::now);
+            if !platform::mouse_pressed() {
+                platform::place_panel(at, true);
+            }
+        }
+        PanelFocus::Other => {
             state.pressed |= platform::mouse_pressed();
-            // Recién abierto y sin que nadie haya pulsado nada: Windows se lo ha dado a otra.
+            // Recién abierto y sin que nadie haya pulsado nada, tampoco es que se haya ido a otra cosa.
             if state.retaken < 3 && !state.pressed && opened.elapsed() < Duration::from_secs(2) {
                 state.retaken += 1;
                 platform::place_panel(at, true);
@@ -329,7 +338,7 @@ fn settle(ctx: &egui::Context, shared: &Shared, state: &mut PanelUi, opened: Ins
                 return false;
             }
         }
-        None => {}
+        PanelFocus::Moving => {}
     }
     trace(&format!("vuelta colocado {} foco {} pulsado {} fuera {} retomado {}", state.placed.is_some(), state.had_focus, state.pressed, state.away.is_some(), state.retaken));
     // Perder el foco despierta a la ventana; a partir de ahí se mira hasta saber en qué queda.

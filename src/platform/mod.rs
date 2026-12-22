@@ -167,6 +167,18 @@ pub struct Bluetooth {
     pub devices: Vec<String>,
 }
 
+/// Quién tiene el teclado mientras el panel rápido está abierto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelFocus {
+    Own,
+    /// Windows lo está pasando de una ventana a otra.
+    Moving,
+    /// Lo tiene la barra o el escritorio, que no lo quieren para nada.
+    Lost,
+    /// Otra ventana.
+    Other,
+}
+
 /// Acciones de sesión y energía.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PowerAction {
