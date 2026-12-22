@@ -10,6 +10,14 @@ public static class P {
     [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint id);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr h, out IntPtr text);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+    [StructLayout(LayoutKind.Sequential)] public struct GUI { public int size, flags; public IntPtr active, focus, capture, menu, move, caret; public RECT rc; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref GUI g);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+    public static string Name(IntPtr h) { if (h == IntPtr.Zero) return "-"; var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); return s.ToString(); }
+    public static string At(int x, int y) { return Name(WindowFromPoint(((long)y << 32) | (uint)x)); }
+    public static string Capture(IntPtr bar) { var g = new GUI(); g.size = Marshal.SizeOf(typeof(GUI)); GetGUIThreadInfo(GetWindowThreadProcessId(bar, IntPtr.Zero), ref g); return "captura " + Name(g.capture) + " activa " + Name(g.active); }
     public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.L, r.T, r.R, r.B }; }
     // Hilos de LightDesktop con ese nombre.
     public static int Threads(string name) {
@@ -83,6 +91,15 @@ Check 'panel-segundo-clic' ($opened -and $closed -and (Front 'Ventana de prueba'
 foreach ($place in @(@('ventana', 500, 450), @('escritorio', 1200, 900), @('barra', 900, 22))) {
     $opened = OpenPanel; [T]::Click($place[1], $place[2]); $closed = Closed
     Check "panel-clic-en-$($place[0])" ($opened -and $closed -and (Front 'Ventana de prueba')) "abierto: $opened, cerrado: $closed · $((Panel).closed)"
+}
+
+foreach ($k in 1..14) {
+    $n = @((Panel).trace).Count; $under = [P]::At($clock[0], $clock[1]); $cap = [P]::Capture([T]::ByTitle('LightDesktop Bar'))
+    $opened = OpenPanel
+    & Data "vuelta $k abierto $opened" "bajo el reloj: $under | $cap | delante $([P]::Name([T]::GetForegroundWindow()))"
+    if (-not $opened -or $k -le 2) { & Data 'traza' @((Panel).trace | Select-Object -Skip ([math]::Max(0, $n - 8))) }
+    [T]::Click(1200, 900); $closed = Closed
+    if (-not $closed) { & Data "vuelta $k NO CIERRA" @((Panel).trace | Select-Object -Last 12); [T]::Tap(0x1B); Start-Sleep 1 }
 }
 
 # La fila de la red abre las conexiones de Windows y aparta el panel.
