@@ -34,6 +34,7 @@ mod index;
 mod net;
 mod quick;
 mod shellmode;
+mod taskband;
 mod tray;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
 pub use gpu::GpuProbe;
@@ -41,6 +42,7 @@ pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use quick::*;
 pub use shellmode::*;
+pub use taskband::{taskband_log, window_badge};
 pub use tray::{tray_active, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -1108,6 +1110,7 @@ pub fn snapshot() -> ShellSnapshot {
             let attention = hwnd != foreground && shellmode::wants_attention(id_of(hwnd));
             snap.windows.push(WinInfo { hwnd: id_of(hwnd), title, exe: exe_of(pid), minimized, attention, monitor, ..Default::default() });
         }
+        taskband::complete(&mut snap.windows);
 
         let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         if GetLastInputInfo(&mut last).as_bool() {
@@ -1115,11 +1118,6 @@ pub fn snapshot() -> ShellSnapshot {
         }
         snap
     }
-}
-
-/// Imagen de la insignia de una ventana (`WinInfo::badge`).
-pub fn window_badge(_hwnd: isize) -> Option<std::sync::Arc<IconImage>> {
-    None
 }
 
 /// Clic en una ventana de la barra: la trae al frente, o la minimiza si ya era la activa.

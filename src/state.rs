@@ -69,6 +69,19 @@ pub struct WinInfo {
     pub badge: u64,
 }
 
+impl WinInfo {
+    fn marks(&self) -> (Option<Progress>, u64) {
+        (self.progress, self.badge)
+    }
+
+    /// La misma ventana en el mismo estado, sin contar el progreso ni la insignia.
+    fn same_window(&self, other: &WinInfo) -> bool {
+        // Desmontada campo a campo: uno nuevo tendrá que decidir aquí de qué lado cae.
+        let WinInfo { hwnd, title, exe, minimized, attention, monitor, progress: _, badge: _ } = self;
+        *hwnd == other.hwnd && *minimized == other.minimized && *attention == other.attention && *monitor == other.monitor && *title == other.title && *exe == other.exe
+    }
+}
+
 /// Progreso en el botón de una ventana, como en la barra de tareas de Windows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
@@ -106,13 +119,20 @@ impl ShellSnapshot {
         self.covered.get(monitor).copied().unwrap_or(false)
     }
 
-    /// Todo menos el tiempo de inactividad, que cambia en cada muestra.
+    /// Todo menos el tiempo de inactividad, que cambia en cada muestra, y los adornos de los
+    /// botones, que solo le importan a la barra (`same_marks`).
     pub fn same_layout(&self, other: &ShellSnapshot) -> bool {
-        self.windows == other.windows
+        self.windows.len() == other.windows.len()
+            && self.windows.iter().zip(&other.windows).all(|(a, b)| a.same_window(b))
             && self.foreground == other.foreground
             && self.monitors == other.monitors
             && self.fullscreen_monitor == other.fullscreen_monitor
             && self.covered == other.covered
+    }
+
+    /// Mismo progreso y mismas insignias.
+    pub fn same_marks(&self, other: &ShellSnapshot) -> bool {
+        self.windows.iter().map(WinInfo::marks).eq(other.windows.iter().map(WinInfo::marks))
     }
 }
 

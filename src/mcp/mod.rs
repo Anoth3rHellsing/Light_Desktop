@@ -37,6 +37,21 @@ fn text_result(text: impl Into<String>, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": text.into() }], "isError": is_error })
 }
 
+/// Progreso e insignia de una ventana. De la insignia, el tamaño y el color del centro: basta para
+/// saber si la imagen ha llegado bien.
+fn window_marks_json(window: &crate::state::WinInfo) -> Value {
+    let badge = (window.badge != 0).then(|| crate::platform::window_badge(window.hwnd)).flatten().map(|image| {
+        let at = ((image.height / 2 * image.width + image.width / 2) * 4) as usize;
+        json!({ "size": image.width, "center": image.rgba[at..at + 3].iter().map(|c| format!("{c:02x}")).collect::<String>() })
+    });
+    json!({
+        "exe": window.exe.rsplit(['\\', '/']).next().unwrap_or_default(),
+        "hwnd": window.hwnd,
+        "progress": window.progress.map(|p| json!({ "kind": format!("{:?}", p.kind).to_lowercase(), "percent": (p.value * 100.0).round() as u32 })),
+        "badge": badge,
+    })
+}
+
 /// Definición de las herramientas. Es estática: el puente stdio puede anunciarla sin la app abierta.
 pub fn tool_definitions() -> Value {
     let task_items = json!({
@@ -598,6 +613,8 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 state["shell"]["windows"] = json!({
                     "count": shell.windows.len(),
                     "attention": shell.windows.iter().filter(|w| w.attention).map(|w| w.exe.rsplit(['\\', '/']).next().unwrap_or_default().to_string()).collect::<Vec<_>>(),
+                    "log": crate::platform::taskband_log(),
+                    "marks": shell.windows.iter().filter(|w| w.progress.is_some() || w.badge != 0).map(window_marks_json).collect::<Vec<_>>(),
                 });
             }
             state["update"] = shared.update.read().to_json();

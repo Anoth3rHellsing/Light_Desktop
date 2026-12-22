@@ -99,6 +99,10 @@ pub fn snapshot() -> ShellSnapshot {
     }
 }
 
+pub fn taskband_log() -> Vec<String> {
+    Vec::new()
+}
+
 /// Un círculo rojo, como el de los mensajes sin leer.
 pub fn window_badge(_hwnd: isize) -> Option<Arc<IconImage>> {
     const SIDE: u32 = 16;
