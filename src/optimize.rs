@@ -464,7 +464,17 @@ fn read_history() -> Vec<Past> {
 pub fn report() -> serde_json::Value {
     let mut view = View { phase: Phase::Reading, ..Default::default() };
     let started = Instant::now();
-    let result = read_events(|event| view.event(event));
+    // Cuándo llegó cada parte: dice en qué se va el tiempo.
+    let mut steps = Vec::new();
+    let result = read_events(|event| {
+        if let Event::Items { section, items } = &event {
+            let name = if items.len() == 1 { format!("{section} {}", items[0].id) } else { section.clone() };
+            steps.push(serde_json::json!({ "step": name, "ms": started.elapsed().as_millis() as u64 }));
+        } else if matches!(event, Event::Hello {}) {
+            steps.push(serde_json::json!({ "step": "listo", "ms": started.elapsed().as_millis() as u64 }));
+        }
+        view.event(event);
+    });
     view.after_reading();
     let sections: serde_json::Map<String, serde_json::Value> = Section::ALL
         .into_iter()
@@ -481,6 +491,7 @@ pub fn report() -> serde_json::Value {
         "ok": result.is_ok(),
         "error": result.err(),
         "ms": started.elapsed().as_millis() as u64,
+        "steps": steps,
         "score": view.score(),
         "junk": view.junk(),
         "errors": view.errors.iter().map(|(s, t)| format!("{}: {t}", s.label())).collect::<Vec<_>>(),
