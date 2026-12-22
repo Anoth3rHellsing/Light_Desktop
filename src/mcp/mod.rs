@@ -604,6 +604,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 // Qué hay dibujado y dónde, para las pruebas; tampoco lleva títulos.
                 let bar = shared.taskbar.lock();
                 state["shell"]["taskbar"] = json!({
+                    "trace": bar.trace,
                     "buttons": bar.buttons.iter().map(|b| json!({ "monitor": b.monitor, "exe": b.exe.rsplit(['\\', '/']).next().unwrap_or_default(), "windows": b.windows, "rect": b.rect })).collect::<Vec<_>>(),
                     "cards": bar.cards.iter().map(|(hwnd, rect)| json!({ "window": hwnd, "rect": rect })).collect::<Vec<_>>(),
                 });

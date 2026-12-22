@@ -317,6 +317,7 @@ pub struct Taskbar {
     /// Lo que hay dibujado, en píxeles de pantalla (para las pruebas).
     pub buttons: Vec<Shown>,
     pub cards: Vec<(isize, [i32; 4])>,
+    pub trace: Vec<String>,
 }
 
 pub struct Shown {
@@ -461,6 +462,17 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         }
         (i.pointer.latest_pos(), i.pointer.primary_down(), press, release)
     });
+    let raw: Vec<String> = ui.input(|i| i.events.iter().filter_map(|e| match e {
+        egui::Event::PointerButton { pos, pressed, .. } => Some(format!("{}@{:.0},{:.0}", if *pressed { "abajo" } else { "arriba" }, pos.x, pos.y)),
+        egui::Event::PointerMoved(p) => Some(format!("{:.0}", p.x)),
+        egui::Event::PointerGone => Some("fuera".into()),
+        _ => None,
+    }).collect());
+    if !raw.is_empty() {
+        let mut t = shared.taskbar.lock();
+        t.trace.push(format!("[{}] drag={:?} izq={left:.0} ancho={:.0}", raw.join(" "), state.drag.as_ref().map(|d| (d.key, d.moved)), row.width));
+        if t.trace.len() > 60 { t.trace.remove(0); }
+    }
     if let Some(from) = press {
         let under = button_at(from.x - left, row.width, row.shown).filter(|_| bar.contains(from));
         state.drag = under.map(|i| Drag { key: row.buttons[i].key(), grab: from.x - at_slot(i).center().x, from, moved: false });
@@ -610,6 +622,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     if release {
         if moving.is_some() {
             let new: Vec<isize> = preview.iter().flat_map(|b| b.windows.iter().copied()).collect();
+            { let mut t = shared.taskbar.lock(); let o = format!("SOLTADO center={center:.0} {:?} -> {new:?}", t.order); t.trace.push(o); }
             reorder(&mut shared.taskbar.lock().order, &new);
             state.hover.muted = moving_key;
             ui.ctx().request_repaint();

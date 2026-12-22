@@ -68,7 +68,8 @@ function Settle([string]$when) {
     for ($i = 0; $i -lt 15; $i++) {
         $b = Middle (Buttons | Select-Object -Last 1).rect
         [T]::Move(960, 900); [void](WaitFor { @(Cards).Count -eq 0 } 5); Start-Sleep -Milliseconds 400
-        $clock = [Diagnostics.Stopwatch]::StartNew(); [T]::Move($b[0], $b[1])
+        # Un píxel más allá cada vez: al mismo punto exacto no se avisa de que el ratón ha entrado.
+        $clock = [Diagnostics.Stopwatch]::StartNew(); [T]::Move($b[0] + $i, $b[1])
         while (@(Cards).Count -eq 0 -and $clock.ElapsedMilliseconds -lt 8000) { Start-Sleep -Milliseconds 30 }
         $times += $clock.ElapsedMilliseconds
         if ($times[-1] -lt 750 -and $times.Count -gt 1 -and $times[-2] -lt 750) { break }
@@ -98,6 +99,7 @@ $from = Middle (ButtonOf (Hwnd 'beta 1')).rect; $to = Middle (ButtonOf $one).rec
 $frames = (State).ui.frames
 [T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 20, $to[1]); Start-Sleep -Milliseconds 300; Shot 'arrastrando'; $frames = (State).ui.frames - $frames; [T]::Release()
 $moved = WaitFor { (Order) -match '^beta×1 alfa×1 alfa×1' } 4
+(State).shell.taskbar.trace | ForEach-Object { & 'Data' 'traza' $_ }
 Check 'ordenar' ($moved -and (Front) -eq $before) ("{0} · la ventana de delante no cambia: {1} · fotogramas: {2}" -f (Order), ((Front) -eq $before), $frames)
 $from = Middle (ButtonOf (Hwnd 'alfa 2')).rect; $to = Middle (ButtonOf $one).rect
 [T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 10, $to[1]); [T]::Release(); Start-Sleep -Milliseconds 600
@@ -128,7 +130,7 @@ $got = WaitFor { (DropLine) -eq 'beta 1|nota.txt' } 5
 Check 'archivo-sobre-boton' ($dragged -and $got) "al frente: $dragged ($took ms desde que llega) · recibido: $(DropLine)"
 
 # --- Soltarlo en la propia barra no es nada ---
-$count = @(Get-Content $ends).Count
+[void](WaitFor { @(Get-Content $ends).Count -ge 1 } 5); $count = @(Get-Content $ends).Count
 DragTo $at { Start-Sleep -Milliseconds 150; [T]::Release(); [T]::Move($at[0] + 2, $at[1]) }
 [void](WaitFor { @(Get-Content $ends).Count -gt $count } 5)
 $end = @(Get-Content $ends) | Select-Object -Skip $count
