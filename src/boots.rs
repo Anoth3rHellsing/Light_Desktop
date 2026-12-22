@@ -71,20 +71,26 @@ impl Boots {
         true
     }
 
-    /// Los últimos arranques de antes del primer cambio frente a los últimos de después del
-    /// último. `None` mientras no haya bastantes a cada lado.
-    pub fn effect(&self) -> Option<Effect> {
-        let (first, last) = (*self.changes.iter().min()?, *self.changes.iter().max()?);
-        let before: Vec<Boot> = self.boots.iter().filter(|b| b.at < first).copied().collect();
-        let after: Vec<Boot> = self.boots.iter().filter(|b| b.at > last).copied().collect();
-        let tail = |v: &[Boot]| (v.len() >= ENOUGH).then(|| middle(&v[v.len().saturating_sub(SIDE)..]));
-        Some(Effect { before: tail(&before)?, after: tail(&after)? })
+    /// Los arranques de antes del primer cambio que tiene bastantes detrás, y los de después del
+    /// último. `None` si no hay con qué comparar: ni lo habrá, por mucho que se espere.
+    fn sides(&self) -> Option<(Vec<Boot>, Vec<Boot>)> {
+        let until = |change: i64| -> Vec<Boot> { self.boots.iter().filter(|b| b.at < change).copied().collect() };
+        let mut changes = self.changes.clone();
+        changes.sort_unstable();
+        let before = changes.iter().map(|c| until(*c)).find(|b| b.len() >= ENOUGH)?;
+        let last = *changes.last()?;
+        Some((before, self.boots.iter().filter(|b| b.at > last).copied().collect()))
     }
 
-    /// Cuántos arranques faltan por medir para poder comparar. `None`: no se ha cambiado nada.
+    pub fn effect(&self) -> Option<Effect> {
+        let (before, after) = self.sides()?;
+        let tail = |v: &[Boot]| middle(&v[v.len().saturating_sub(SIDE)..]);
+        (after.len() >= ENOUGH).then(|| Effect { before: tail(&before), after: tail(&after) })
+    }
+
+    /// Cuántos arranques faltan por medir para poder comparar. `None`: no se va a poder.
     pub fn missing(&self) -> Option<usize> {
-        let last = *self.changes.iter().max()?;
-        Some(ENOUGH.saturating_sub(self.boots.iter().filter(|b| b.at > last).count()))
+        Some(ENOUGH.saturating_sub(self.sides()?.1.len()))
     }
 }
 
@@ -97,10 +103,7 @@ pub fn note_change() {
     let mut boots = Boots::load();
     boots.changes.push(now());
     let extra = boots.changes.len().saturating_sub(KEEP);
-    // El primero marca el «antes»: ese se conserva.
-    if extra > 0 {
-        boots.changes.drain(1..1 + extra);
-    }
+    boots.changes.drain(..extra);
     boots.save();
 }
 
@@ -150,6 +153,18 @@ mod tests {
         b.add(boot(320, 410, 155));
         let e = b.effect().unwrap();
         assert_eq!((e.before.memory, e.before.processes, e.after.memory, e.after.processes), (500, 200, 410, 155));
+    }
+
+    #[test]
+    fn it_promises_nothing_without_a_before() {
+        let mut b = Boots { changes: vec![50], ..Default::default() };
+        b.add(boot(100, 1, 1));
+        assert_eq!((b.effect(), b.missing()), (None, None));
+        // Con un cambio más tarde ya hay un antes: lo medido desde el primero.
+        b.add(boot(110, 1, 1));
+        b.add(boot(120, 1, 1));
+        b.changes.push(130);
+        assert_eq!(b.missing(), Some(3));
     }
 
     #[test]
