@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       solo:
-        description: "«comparativa»: en vez de las pruebas, mide Explorer frente a LightDesktop"
+        description: "«comparativa»: solo mide Explorer frente a LightDesktop; «win-tab»: solo abre el selector muchas veces"
         default: ""
 
 concurrency:
@@ -80,6 +80,12 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/comparativa.ps1 -Exe target\release\LightDesktop.exe -Out ci-out
 
+      # Con cualquier final (win-tab-1, win-tab-2…) para lanzar varias máquinas a la vez.
+      - name: Win+Tab muchas veces
+        if: startsWith(inputs.solo, 'win-tab')
+        shell: pwsh
+        run: ./.github/scripts/win-tab.ps1 -Exe target\release\LightDesktop.exe -Out ci-out
+
       - name: Prueba de humo
         if: inputs.solo == ''
         shell: pwsh
@@ -147,7 +153,7 @@ jobs:
       # Deja el último informe (logs, selftest y capturas) en la rama `ci-results` (o `ci-results-dev`),
       # para poder verlo desde el propio repositorio sin descargar artefactos.
       - name: Publicar informe en la rama de resultados
-        if: always() && github.event_name != 'pull_request'
+        if: always() && !startsWith(inputs.solo, 'win-tab') && github.event_name != 'pull_request'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
