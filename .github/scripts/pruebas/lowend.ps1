@@ -51,6 +51,19 @@ function Measure-State([string]$case, [string]$state) {
     & Data "$case · $state" ([pscustomobject]$row)
     [pscustomobject]$row
 }
+# Que gastar menos no sea por no pintar: colores distintos y brillo máximo en cada zona de la pantalla.
+function Painted([string]$name) {
+    $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object System.Drawing.Bitmap (Join-Path $Out "$name.png")
+    $zones = [ordered]@{ barra = @(0, 0, $size.Width, 40); reloj = @([int]($size.Width - 370), 60, 340, 140); fondo = @([int]($size.Width * 0.4), [int]($size.Height * 0.5), 300, 300) }
+    $seen = [ordered]@{}
+    foreach ($z in $zones.Keys) {
+        $x0, $y0, $w, $h = $zones[$z]; $colors = @{}; $max = 0
+        for ($x = $x0; $x -lt $x0 + $w; $x += 3) { for ($y = $y0; $y -lt $y0 + $h; $y += 3) { $c = $bmp.GetPixel($x, $y); $colors[$c.ToArgb()] = 1; $max = [math]::Max($max, $c.G) } }
+        $seen[$z] = "$($colors.Count) colores, brillo $max"
+        if ($z -ne 'fondo') { Check "$name · se pinta: $z" ($colors.Count -gt 20 -and $max -gt 180) $seen[$z] }
+    }
+    $bmp.Dispose(); & Data "$name · fondo" $seen['fondo']
+}
 $rows = @()
 function Case([string]$case) {
     $rows = @()
@@ -62,13 +75,14 @@ function Case([string]$case) {
     $rows += Measure-State $case 'con un juego'
     Shot "$case-juego"
     if ($case -eq 'lowend') {
-        $s = State; $p = Mine
+        $s = (State).system; $p = Mine
         Check 'jugando no se mide' ($s.sampling.mode -eq 'paused') ($s.sampling | ConvertTo-Json -Compress)
         Check 'jugando, prioridad baja' ("$($p.PriorityClass)" -eq 'BelowNormal') "$($p.PriorityClass)"
         # ¿Sirve de algo vaciar la memoria del proceso? Se mira cuánto vuelve sola.
         $before = [math]::Round($p.WorkingSet64 / 1MB, 1); [void][Threads]::EmptyWorkingSet($p.Handle)
         Start-Sleep -Seconds 1; $p.Refresh(); $emptied = [math]::Round($p.WorkingSet64 / 1MB, 1)
         Start-Sleep -Seconds 15; $p.Refresh(); $later = [math]::Round($p.WorkingSet64 / 1MB, 1)
+        $later = "$later ($([math]::Round((Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)" -Property WorkingSetPrivate).WorkingSetPrivate / 1MB, 1)) propios)"
     }
     Stop-Process -Id $w.Id -Force
     if ($case -eq 'lowend') {
@@ -80,13 +94,21 @@ function Case([string]$case) {
 }
 StartLightDesktop @{ performance = @{ low_end = $false } }
 [T]::Move(960, 700); Start-Sleep -Seconds 12
-Shot 'normal'
+Shot 'normal'; Painted 'normal'
 $rows += Case 'normal'
 & Data 'dibujo por software' "$((State).ui.software_drawing)"
 StartLightDesktop @{ performance = @{ low_end = $true } }
 [T]::Move(960, 700); Start-Sleep -Seconds 12
-Shot 'lowend'
+Shot 'lowend'; Painted 'lowend'
 $low = Case 'lowend'; $rows += $low
+# El Director abierto sin tocarlo, y lo que queda de memoria al cerrarlo.
+function Post([string]$path, $body) { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -Body ($body | ConvertTo-Json) -ContentType 'application/json' -TimeoutSec 10 | Out-Null }
+Post '/api/open' @{ tab = 'director' }; Start-Sleep -Seconds 6
+Shot 'lowend-director'
+$open = Measure-State 'lowend' 'Director abierto'
+Check 'LowEnd: el Director abierto no se redibuja solo' ($open.director -le 8) "$($open.director) dibujos en $seconds s, $($open.cpu) % de CPU"
+Post '/api/close' @{}; Start-Sleep -Seconds 6
+$rows += $open; $rows += Measure-State 'lowend' 'Director ya cerrado'
 foreach ($r in $low) {
     Check "LowEnd en reposo: $($r.estado)" ($r.cpu -le 0.6 -and $r.fondo -le 2 -and $r.barra -le 8) "$($r.cpu) % de CPU, $($r.barra) dibujos de la barra y $($r.fondo) del escritorio en $seconds s"
 }

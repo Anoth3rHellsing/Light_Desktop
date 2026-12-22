@@ -414,7 +414,7 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                     m.samples == 1 || m.on_bar() != before
                 };
                 if shown {
-                    shared.repaint_bar();
+                    shared.repaint_bar_once();
                 }
             }
         })

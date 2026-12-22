@@ -429,6 +429,16 @@ impl Shared {
         }
     }
 
+    /// Solo han cambiado unas cifras: basta un dibujo. (`request_repaint` pide siempre dos, por si
+    /// algo tiene que recolocarse, y con esto se pagaría el doble cada segundo.)
+    pub fn repaint_bar_once(&self) {
+        if let Some(ctx) = self.ctx.get() {
+            for monitor in 0..self.monitor_count() {
+                ctx.request_repaint_after_for(std::time::Duration::from_millis(1), bar_viewport(monitor));
+            }
+        }
+    }
+
     pub fn repaint_desktop(&self) {
         if let Some(ctx) = self.ctx.get() {
             for monitor in 0..self.monitor_count() {
