@@ -168,7 +168,8 @@ function OpenMenu([string]$shot) {
     Remove-Item "$dir\tarea.txt", "$dir\abierto.txt", "$Out\otra\abierto.txt" -ErrorAction SilentlyContinue
     Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -ContentType 'application/json' -Body '{"tab":"library"}' | Out-Null
     Start-Sleep -Seconds 3
-    [T]::Click(1650, 38)
+    # Sin gráfica un fotograma puede tardar casi un segundo: que el clic llegue antes que las letras.
+    [T]::Click(1650, 38); Start-Sleep -Seconds 3
     [System.Windows.Forms.SendKeys]::SendWait('Saltarina'); Start-Sleep -Seconds 3
     $frames = (State).ui.director_frames
     [T]::RightClick(386, 240); $clicked = [Diagnostics.Stopwatch]::StartNew()
