@@ -333,7 +333,7 @@ pub fn draw_peek(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut PeekUi, pe
         let close = Rect::from_center_size(pos2(rect.right() - 18.0, rect.top() + HEAD / 2.0), Vec2::splat(22.0));
         let shut = ui.interact(close, ui.scope_id().with(("cerrar", win.hwnd)), Sense::click());
         shut.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Cerrar {}", win.title)));
-        let hot = over || resp.contains_pointer();
+        let hot = over || resp.hovered() || shut.hovered();
         if hot {
             p.rect_filled(rect.shrink(1.0), theme::radius(5.0), theme::white(if resp.is_pointer_button_down_on() { 0.13 } else { 0.08 }));
         }
