@@ -245,6 +245,9 @@ pub struct Shared {
     pub optimize: Mutex<crate::optimize::View>,
     /// El selector de ventanas, si está abierto.
     pub switcher: Mutex<Option<crate::ui::switcher::Switcher>>,
+    /// La última vez que el Director se cerró por perder el foco: ms desde que se puso en pantalla y
+    /// quién estaba delante (diagnóstico).
+    pub director_lost: Mutex<Option<(u64, String)>>,
     /// Las veces que se le devolvió el foco al abrirse, cuándo y quién lo tenía (diagnóstico).
     pub switcher_focus: Mutex<Option<(u32, u64, String)>>,
     /// Por qué se cerró la última vez y a los cuántos milisegundos (diagnóstico).
@@ -382,6 +385,7 @@ impl Shared {
             toolkit: Mutex::new(ToolkitView::default()),
             optimize: Mutex::new(crate::optimize::View::default()),
             switcher: Mutex::new(None),
+            director_lost: Mutex::new(None),
             switcher_focus: Mutex::new(None),
             switcher_closed: Mutex::new(None),
             peek: Mutex::new(None),

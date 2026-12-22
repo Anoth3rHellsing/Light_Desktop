@@ -577,6 +577,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "software_drawing": crate::theme::software_drawing(),
                     "director_ms": beat.director_ms.load(Relaxed),
                     "turns_given": beat.turns_given.load(Relaxed),
+                    "director_lost": *shared.director_lost.lock(),
                     "director_refocused": beat.director_refocused.load(Relaxed),
                 });
             }

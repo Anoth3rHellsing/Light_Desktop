@@ -1350,6 +1350,10 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
             shared.ui_beat.director_refocused.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             ctx.request_repaint();
         } else if close_requested || lost_focus {
+            if lost_focus {
+                let after = state.refocused.map_or(0, |(since, _)| since.elapsed().as_millis() as u64);
+                *shared.director_lost.lock() = Some((after, crate::platform::front_window()));
+            }
             shared.close_launcher();
             return;
         }

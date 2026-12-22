@@ -113,11 +113,23 @@ Check 'raton-encima-lo-detiene' ($seen -and [T]::Seen($title)); Shot 'aviso-con-
 Check 'al-irse-el-raton-se-va' (Gone 6)
 
 # --- Lleva a algún sitio, y se ve también con el Director abierto ---
-Notify @{ title = 'Mira el equipo'; message = 'Abre Dispositivo'; seconds = 30; open = 'device' }
-$null = Shown; Start-Sleep -Milliseconds 500; $m = Middle; [T]::Click($m[0], $m[1])
-Check 'clic-abre-su-destino' (WaitFor { (State).ui.director_open } 6)
-Start-Sleep -Seconds 4
-Check 'y-se-queda-abierto' ((State).ui.director_open -and [A]::Name([T]::GetForegroundWindow()) -eq 'LightDesktop Director') ("foco recuperado {0} veces" -f (State).ui.director_refocused)
+# Quién ha estado delante durante unos segundos, con el momento de cada cambio.
+function Trace([int]$ms) {
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $steps = @(); $last = ''
+    while ($clock.ElapsedMilliseconds -lt $ms) {
+        $now = '{0}{1}{2}' -f [A]::Name([T]::GetForegroundWindow()), $(if ((Toasts) -ne [IntPtr]::Zero) { ' +avisos' }), $(if ([T]::Seen('LightDesktop Director')) { ' +director' })
+        if ($now -ne $last) { $steps += "$($clock.ElapsedMilliseconds) $now"; $last = $now }; Start-Sleep -Milliseconds 5
+    }
+    $steps -join ' | '
+}
+$stays = @()
+for ($n = 1; $n -le 6; $n++) {
+    Post '/api/close'; $null = WaitFor { [T]::ByTitle('LightDesktop Director') -eq [IntPtr]::Zero } 10; [T]::Click(600, 600)
+    Notify @{ title = 'Mira el equipo'; message = 'Abre Dispositivo'; seconds = 30; open = 'device' }
+    $null = Shown; Start-Sleep -Milliseconds 500; $m = Middle; [T]::Click($m[0], $m[1]); $trace = Trace 4000; $ui = (State).ui
+    $stays += $ui.director_open; Write-Host "  [DATO] apertura ${n}: $($ui.director_open) · $trace · perdido: $($ui.director_lost | ConvertTo-Json -Compress) · recuperado $($ui.director_refocused)"
+}
+Check 'clic-abre-su-destino' ($stays -notcontains $false) ($stays -join ' ')
 Notify @{ title = 'Con el Director abierto'; seconds = 30 }
 $clock = [Diagnostics.Stopwatch]::StartNew(); $seen = Shown 10; & Data 'tarda en salir con el Director dibujando (ms)' $clock.ElapsedMilliseconds
 Start-Sleep -Seconds 1; $m = Middle
