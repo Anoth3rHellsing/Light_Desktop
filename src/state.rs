@@ -441,8 +441,10 @@ impl Shared {
 
     pub fn repaint_desktop(&self) {
         if let Some(ctx) = self.ctx.get() {
+            // Un dibujo y no dos cuando la pantalla entera sale cara (ver `repaint_bar_once`).
+            let wait = std::time::Duration::from_millis(crate::theme::still() as u64);
             for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_of(desktop_viewport(monitor));
+                ctx.request_repaint_after_for(wait, desktop_viewport(monitor));
             }
         }
     }

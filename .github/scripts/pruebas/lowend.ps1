@@ -116,16 +116,5 @@ foreach ($r in $low) {
     $clock = if ($r.estado -eq 'a la vista') { 1 } else { 0 }
     Check "LowEnd en reposo: $($r.estado)" ($r.fondo -le $clock -and $r.barra -le 8 -and $r.cpu -le 0.6 + 3 * $r.fondo) "$($r.cpu) % de CPU, $($r.barra) dibujos de la barra y $($r.fondo) del escritorio en $seconds s"
 }
-foreach ($v in 'con tramado', 'sin tramado') {
-    $env:LD_SIN_TRAMADO = if ($v -eq 'sin tramado') { '1' } else { $null }
-    StartLightDesktop @{ performance = @{ low_end = $true } }
-    Start-Sleep -Seconds 12
-    foreach ($gap in 200, 1500) {
-        $p = Mine; $a = $p.TotalProcessorTime.TotalMilliseconds; $f = (State).ui
-        for ($i = 0; $i -lt 10; $i++) { Post '/api/widget' @{ id = 'x'; title = 'Prueba'; progress = $i / 10 }; Start-Sleep -Milliseconds $gap }
-        $p.Refresh(); $g = (State).ui
-        & Data "$v, cada $gap ms" "$([math]::Round($p.TotalProcessorTime.TotalMilliseconds - $a)) ms de CPU en $($g.desktop_frames - $f.desktop_frames) dibujos del escritorio y $($g.frames - $f.frames) de la barra"
-    }
-}
 $rows | Select-Object caso, estado, cpu, mb, reservado_mb, barra, fondo | Format-Table -AutoSize | Out-String | Write-Host
 Finish
