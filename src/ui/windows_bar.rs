@@ -274,34 +274,33 @@ impl Hover {
     }
 }
 
-/// Pararse un rato encima de algo: avisa una sola vez.
+/// Pararse un rato encima de una ventana (o de su botón) con algo a cuestas.
 #[derive(Default)]
 pub struct Dwell {
     over: Option<(isize, Instant)>,
-    done: bool,
 }
 
 impl Dwell {
-    pub fn step(&mut self, now: Instant, over: Option<isize>) -> (Option<isize>, Option<Duration>) {
+    /// Devuelve la ventana que hay que traer y cuándo volver a mirar. Mientras no esté delante se
+    /// insiste: Windows no siempre deja a la primera que un programa que no es el activo la traiga.
+    pub fn step(&mut self, now: Instant, over: Option<isize>, front: isize) -> (Option<isize>, Option<Duration>) {
         let Some(key) = over else {
-            *self = Dwell::default();
+            self.over = None;
             return (None, None);
         };
         let since = match self.over {
             Some((before, since)) if before == key => since,
-            _ => {
-                *self = Dwell { over: Some((key, now)), done: false };
-                now
-            }
+            _ => now,
         };
-        if self.done {
+        self.over = Some((key, since));
+        if front == key {
             return (None, None);
         }
         match DROP_AFTER.checked_sub(now.saturating_duration_since(since)).filter(|d| !d.is_zero()) {
             Some(wait) => (None, Some(wait)),
             None => {
-                self.done = true;
-                (Some(key), None)
+                self.over = Some((key, now));
+                (Some(key), Some(DROP_AFTER))
             }
         }
     }
@@ -449,7 +448,25 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     }
 
     // --- Arrastre de un botón ---
-    let pointer = ui.input(|i| i.pointer.latest_pos());
+    // Se lee de lo que ha pasado, no de lo que hay ahora: si el equipo va lento, pulsar y salir
+    // corriendo cae en el mismo fotograma y egui lo daría por empezado en otro botón.
+    let (pointer, down, press, release) = ui.input(|i| {
+        let (mut press, mut release) = (None, false);
+        for event in &i.events {
+            match event {
+                egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. } => (press, release) = (Some(*pos), false),
+                egui::Event::PointerButton { button: PointerButton::Primary, pressed: false, .. } => release = true,
+                _ => {}
+            }
+        }
+        (i.pointer.latest_pos(), i.pointer.primary_down(), press, release)
+    });
+    if let Some(from) = press {
+        let under = button_at(from.x - left, row.width, row.shown).filter(|_| bar.contains(from));
+        state.drag = under.map(|i| Drag { key: row.buttons[i].key(), grab: from.x - at_slot(i).center().x, from, moved: false });
+    } else if !down && !release {
+        state.drag = None;
+    }
     let dragging = state.drag.as_ref().and_then(|d| row.buttons.iter().take(row.shown).position(|b| b.key() == d.key));
     if dragging.is_none() {
         state.drag = None; // la ventana se ha cerrado por el camino
@@ -472,7 +489,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     let carried_over = carried.and_then(|at| button_at(at.x - left, row.width, row.shown)).map(|i| row.buttons[i].clone());
 
     let mut over = None;
-    let mut released = false;
     let mut shown = Vec::with_capacity(row.shown);
     // El que se arrastra, el último: va por encima de los demás.
     let mut slots: Vec<usize> = (0..row.shown.min(preview.len())).collect();
@@ -494,7 +510,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
             let time = if moving.is_some() && theme::motion() && platform::animations_enabled() { 0.12 } else { 0.0 };
             home.translate(vec2(ui.ctx().animate_value_with_time(id.with("x"), home.left(), time) - home.left(), 0.0))
         };
-        let resp = ui.interact(reach(r), id, Sense::click_and_drag());
+        let resp = ui.interact(reach(r), id, Sense::click());
         let title = if merged { group_name(&wins) } else { first.title.clone() };
         let front = wins.iter().find(|w| w.hwnd == shell.foreground && !w.minimized);
         let active = front.is_some();
@@ -575,15 +591,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         if resp.contains_pointer() {
             over = Some(key);
         }
-        if resp.drag_started_by(PointerButton::Primary) {
-            let from = ui.input(|i| i.pointer.press_origin()).unwrap_or(r.center());
-            state.drag = Some(Drag { key, grab: from.x - r.center().x, from, moved: false });
-            ui.ctx().request_repaint();
-        }
-        let ended = resp.drag_stopped_by(PointerButton::Primary) && state.drag.as_ref().is_some_and(|d| d.key == key);
-        released |= ended;
         // Pulsado mucho rato pero sin moverlo sigue siendo un clic.
-        if resp.clicked() || (ended && !lifted && resp.contains_pointer()) {
+        let still = release && state.drag.as_ref().is_some_and(|d| d.key == key && !d.moved);
+        if resp.clicked() || (still && resp.contains_pointer()) {
             if merged {
                 state.hover.toggle(key, now);
             } else {
@@ -597,15 +607,13 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         }
         shown.push(Shown { monitor, exe: first.exe.clone(), windows: button.windows.clone(), rect: pixels.rect(r) });
     }
-    if released {
+    if release {
         if moving.is_some() {
             let new: Vec<isize> = preview.iter().flat_map(|b| b.windows.iter().copied()).collect();
             reorder(&mut shared.taskbar.lock().order, &new);
             state.hover.muted = moving_key;
             ui.ctx().request_repaint();
         }
-        state.drag = None;
-    } else if state.drag.is_some() && !ui.input(|i| i.pointer.primary_down()) {
         state.drag = None;
     }
     shown.sort_by_key(|b| b.rect[0]);
@@ -617,7 +625,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
 
     // --- Traer al frente la ventana sobre la que se para lo arrastrado ---
     let single = carried_over.as_ref().filter(|b| b.windows.len() == 1).map(Button::key);
-    let (fire, drop_wait) = state.drop.step(now, single);
+    let (fire, drop_wait) = state.drop.step(now, single, shell.foreground);
     if let Some(hwnd) = fire {
         platform::bring_window(hwnd);
     }
@@ -797,16 +805,19 @@ mod tests {
     }
 
     #[test]
-    fn stopping_over_a_button_fires_once() {
+    fn stopping_over_a_button_brings_its_window() {
         let t0 = Instant::now();
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         let mut dwell = Dwell::default();
-        assert_eq!(dwell.step(at(0), Some(1)).0, None);
-        assert_eq!(dwell.step(at(300), Some(2)).0, None);
-        assert_eq!(dwell.step(at(700), Some(2)).0, None);
-        assert_eq!(dwell.step(at(800), Some(2)).0, Some(2));
-        assert_eq!(dwell.step(at(2000), Some(2)), (None, None));
-        dwell.step(at(2100), None);
-        assert_eq!(dwell.step(at(2200), Some(2)).1, Some(DROP_AFTER));
+        assert_eq!(dwell.step(at(0), Some(1), 9).0, None);
+        assert_eq!(dwell.step(at(300), Some(2), 9).0, None);
+        assert_eq!(dwell.step(at(700), Some(2), 9).0, None);
+        assert_eq!(dwell.step(at(800), Some(2), 9).0, Some(2));
+        // Si no ha venido, se insiste; en cuanto está delante, ya no.
+        assert_eq!(dwell.step(at(900), Some(2), 9).0, None);
+        assert_eq!(dwell.step(at(1300), Some(2), 9).0, Some(2));
+        assert_eq!(dwell.step(at(5000), Some(2), 2), (None, None));
+        dwell.step(at(5100), None, 9);
+        assert_eq!(dwell.step(at(5200), Some(2), 9).1, Some(DROP_AFTER));
     }
 }
