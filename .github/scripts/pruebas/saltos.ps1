@@ -156,6 +156,13 @@ if ($target) {
     Check 'un fichero roto no lo tumba' ($null -ne $a -and $null -ne $b) ("tareas: {0} y {1}" -f @($a.tasks).Count, @($b.tasks).Count)
 }
 
+# Cuántos píxeles claros hay en la primera fila del menú.
+function Ink() {
+    $bmp = New-Object System.Drawing.Bitmap 60, 20; $g = [System.Drawing.Graphics]::FromImage($bmp); $n = 0
+    try { $g.CopyFromScreen(395, 253, 0, 0, $bmp.Size); for ($x = 0; $x -lt 60; $x++) { for ($y = 0; $y -lt 20; $y++) { if ($bmp.GetPixel($x, $y).G -gt 120) { $n++ } } } } finally { $g.Dispose(); $bmp.Dispose() }
+    $n
+}
+
 # En el Director, con el ratón. Las filas del menú son de 36 puntos y un título de sección suma 35.
 function OpenMenu([string]$shot) {
     Remove-Item "$dir\tarea.txt", "$dir\abierto.txt", "$Out\otra\abierto.txt" -ErrorAction SilentlyContinue
@@ -165,10 +172,14 @@ function OpenMenu([string]$shot) {
     [System.Windows.Forms.SendKeys]::SendWait('Saltarina'); Start-Sleep -Seconds 3
     $frames = (State).ui.director_frames
     [T]::RightClick(386, 240); $clicked = [Diagnostics.Stopwatch]::StartNew()
-    # Se da por dibujado cuando el Director lleva medio segundo sin fotogramas nuevos: sin gráfica, tarda.
-    $last = -1; $ui = $null
-    while ($clicked.Elapsed.TotalSeconds -lt 8) { $ui = (State).ui; if ($ui.director_frames -eq $last -and $ui.director_frames -gt $frames + 1) { break }; $last = $ui.director_frames; Start-Sleep -Milliseconds 500 }
-    & Data "dibujar $shot" @{ fotogramas = $ui.director_frames - $frames; ultimo_ms = $ui.director_ms; espera_ms = $clicked.ElapsedMilliseconds; sin_grafica = $ui.software_drawing }
+    # Cuándo se ve, sin preguntar nada a LightDesktop: una consulta podría despertarlo y tapar un fallo.
+    # Donde va el menú, el fondo es liso; con él, hay letras.
+    $seen = $false
+    while (-not $seen -and $clicked.ElapsedMilliseconds -lt 8000) { $seen = (Ink) -gt 40; if (-not $seen) { Start-Sleep -Milliseconds 50 } }
+    $ms = $clicked.ElapsedMilliseconds; $ui = (State).ui
+    & Data "dibujar $shot" @{ se_ve_a_los_ms = $ms; fotogramas = $ui.director_frames - $frames; ultimo_ms = $ui.director_ms; sin_grafica = $ui.software_drawing }
+    Check "el menú se ve ($shot)" $seen
+    Start-Sleep -Milliseconds 700
     Shot $shot; Picture $shot
 }
 # El trozo de la captura donde está el menú, pequeño y dentro del log: los artefactos no siempre se pueden bajar.
