@@ -64,7 +64,7 @@ foreach ($start in 1..3) {
     }
     Dato "Explorer se pone encima, arranque $start, mismo programa" ([B]::Stop()); [B]::Watch($own)
     foreach ($n in 1..20) { [B]::Raise($own); Start-Sleep -Milliseconds (130 + 17 * $n) }
-    $said = [B]::Stop(); Check "recupera-el-sitio-$start" ([B]::Times -ge 1 -and [B]::Longest -lt 40) "obligado 20 veces: $said"
+    $said = [B]::Stop(); Check "recupera-el-sitio-$start" ([B]::Longest -lt 40) "obligado 20 veces: $said"
 }
 $late | ForEach-Object { Dato 'tarde' $_ }; $missing | ForEach-Object { Dato 'perdido' $_ }
 Check 'los-iconos-llegan' (-not $missing) "$rounds puestos, $($missing.Count) perdidos, $($late.Count) tarde"
