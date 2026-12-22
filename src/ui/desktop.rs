@@ -421,6 +421,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         state.last_place = Instant::now();
     }
 
+    shared.ui_beat.desktop_frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let cfg = shared.config.read().clone();
     let accent = theme::accent(cfg.accent);
     let full = ui.max_rect();

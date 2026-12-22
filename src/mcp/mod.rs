@@ -573,6 +573,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "minimized": beat.minimized.load(Relaxed),
                     "director_open": shared.ui.lock().launcher_open,
                     "director_frames": beat.director_frames.load(Relaxed),
+                    "desktop_frames": beat.desktop_frames.load(Relaxed),
                     "software_drawing": crate::theme::software_drawing(),
                     "director_ms": beat.director_ms.load(Relaxed),
                     "turns_given": beat.turns_given.load(Relaxed),

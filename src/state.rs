@@ -292,6 +292,8 @@ pub struct UiBeat {
     pub bar_wanted: std::sync::atomic::AtomicBool,
     /// Fotogramas del Director, lo que tardó el último (ms) y turnos cedidos a la barra.
     pub director_frames: AtomicU64,
+    /// Fotogramas de la capa de escritorio, sumando todos los monitores.
+    pub desktop_frames: AtomicU64,
     pub director_ms: AtomicU64,
     pub turns_given: AtomicU64,
 }
@@ -305,6 +307,7 @@ impl Default for UiBeat {
             minimized: Default::default(),
             bar_wanted: Default::default(),
             director_frames: AtomicU64::new(0),
+            desktop_frames: AtomicU64::new(0),
             director_ms: AtomicU64::new(0),
             turns_given: AtomicU64::new(0),
         }
