@@ -84,7 +84,7 @@ Start-Process $app -ArgumentList (@('--crear', $id, "`"$docs`"") + ($files[0..3]
 Start-Process $other -ArgumentList '--crear', 'LightDesktop.Prueba.Escondida', "`"$docs`"" -Wait
 Check 'el programa de prueba crea su lista' ((Test-Path "$dir\creado.txt") -and (Test-Path "$Out\otra\creado.txt"))
 Start-Process $app -ArgumentList '--anclar', $id, "`"$($files[4])`"" -Wait
-Data 'anclar' (Get-Content "$dir\anclar.txt" -Raw)
+& Data 'anclar' (Get-Content "$dir\anclar.txt" -Raw)
 Remove-Item -LiteralPath $files[3]
 Start-Sleep -Seconds 3
 
@@ -99,7 +99,7 @@ function JumpList([string]$what) {
 function Items($list, [string]$section) { @(($list.sections | Where-Object title -eq $section).items) }
 
 $list = JumpList 'Saltarina'
-Data 'lista propia' $list
+& Data 'lista propia' $list
 Check 'encuentra la aplicación por su acceso directo' ($list.app -eq $id -and $list.program -eq $app)
 Check 'tareas en su orden, sin el separador' ((@($list.tasks.title) -join '|') -eq 'Prueba: nota nueva|Prueba: otra tarea' -and $list.tasks[0].detail -eq 'Descripción de la nota')
 Check 'categoría propia' ((Items $list 'Proyectos').title -eq 'Proyecto de prueba')
@@ -124,17 +124,17 @@ $folder = (New-Item -ItemType Directory -Force (Join-Path $Out 'Carpeta de la pr
 $note = Join-Path $docs 'Nota de la prueba.txt'; Set-Content -LiteralPath $note 'hola'
 Invoke-Item -LiteralPath $note; Start-Sleep -Seconds 4
 $explorer = JumpList 'Microsoft.Windows.Explorer'
-Data 'Explorador' @{ app = $explorer.app; ms = $explorer.ms; secciones = @($explorer.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); de_la_prueba = @(& $mine $explorer) }
+& Data 'Explorador' @{ app = $explorer.app; ms = $explorer.ms; secciones = @($explorer.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); de_la_prueba = @(& $mine $explorer) }
 Check 'Explorador: la carpeta abierta sale' ((& $mine $explorer) -contains 'Carpeta de la prueba')
 $notepad = JumpList 'Notepad'
-Data 'Bloc de notas' @{ app = $notepad.app; ms = $notepad.ms; secciones = @($notepad.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); de_la_prueba = @(& $mine $notepad) }
+& Data 'Bloc de notas' @{ app = $notepad.app; ms = $notepad.ms; secciones = @($notepad.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); de_la_prueba = @(& $mine $notepad) }
 Check 'Bloc de notas: la nota abierta sale' ((& $mine $notepad) -contains 'Nota de la prueba.txt')
-foreach ($name in 'Google Chrome', 'Microsoft Edge', 'Firefox', 'Visual Studio Code') { $l = JumpList $name; Data $name @{ app = $l.app; tareas = @($l.tasks).Count; secciones = @($l.sections).Count; ms = $l.ms } }
+foreach ($name in 'Google Chrome', 'Microsoft Edge', 'Firefox', 'Visual Studio Code') { $l = JumpList $name; & Data $name @{ app = $l.app; tareas = @($l.tasks).Count; secciones = @($l.sections).Count; ms = $l.ms } }
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # Un fichero roto: menos cosas, pero sin caerse.
 $custom = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Recent\CustomDestinations" -Filter '*.customDestinations-ms' | Where-Object { [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains('saltos') -or [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($_.FullName), 1, (($_.Length - 1) -band -2)).Contains('saltos') }
-Data 'ficheros de la prueba' @($custom).Count
+& Data 'ficheros de la prueba' @($custom).Count
 $target = $custom | Sort-Object Length -Descending | Select-Object -First 1
 if ($target) {
     $good = [IO.File]::ReadAllBytes($target.FullName)
@@ -163,7 +163,7 @@ function TryMenu([string]$suffix) {
     $reads = (State).jump_lists.reads
     OpenMenu "menu$suffix"
     $stats = (State).jump_lists
-    Data "menú$suffix" $stats
+    & Data "menú$suffix" $stats
     Check "el menú lee la lista$suffix" ($stats.reads -gt $reads -and $stats.last_items -ge 6)
     $now = JumpList 'Saltarina'
     [T]::Click(440, (RowOf $now 'Prueba: nota nueva'))
