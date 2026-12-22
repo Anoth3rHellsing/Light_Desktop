@@ -38,6 +38,7 @@ pub const WM_MBUTTONDOWN: u32 = 0x0207;
 pub const WM_MBUTTONUP: u32 = 0x0208;
 pub const WM_CONTEXTMENU: u32 = 0x007B;
 pub const NIN_SELECT: u32 = 0x0400;
+pub const NIN_BALLOONUSERCLICK: u32 = 0x0405;
 
 // Desplazamientos dentro de SHELLTRAYDATA: 8 bytes de cabecera y un NOTIFYICONDATAW con
 // los identificadores de 32 bits (así viaja siempre, también entre procesos de 64 bits).

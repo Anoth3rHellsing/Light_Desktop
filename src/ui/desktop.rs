@@ -6,7 +6,7 @@ use crate::config::{BarPosition, Config, WallpaperStyle};
 use crate::state::{DesktopItem, Shared, Tab, DESKTOP_GROUPS};
 use crate::system::{self, health};
 use crate::theme;
-use crate::widgets::{AgentStatus, ToastLevel};
+use crate::widgets::AgentStatus;
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, StrokeKind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -349,39 +349,6 @@ fn draw_stack(
 
 // ---------------------------------------------------------------------------
 
-fn toast_color(level: ToastLevel, accent: Color32) -> Color32 {
-    match level {
-        ToastLevel::Info => accent,
-        ToastLevel::Success => theme::OK,
-        ToastLevel::Warning => theme::WARN,
-        ToastLevel::Error => theme::BAD,
-    }
-}
-
-/// Avisos (herramienta `notify` y errores propios), centrados arriba.
-pub fn draw_toasts(p: &Painter, shared: &Shared, area: Rect, accent: Color32) {
-    let toasts = shared.widgets.read().toasts.clone();
-    let mut y = area.top() + 8.0;
-    for toast in toasts.iter().rev().take(3) {
-        let w = 420.0f32.min(area.width() - 40.0);
-        let h = if toast.message.is_empty() { 44.0 } else { 62.0 };
-        // Entra y sale con un fundido corto.
-        let age = toast.created.elapsed().as_secs_f32();
-        let left = toast.until.saturating_duration_since(Instant::now()).as_secs_f32();
-        let fade = (age / 0.2).min(1.0).min(left / 0.4).clamp(0.0, 1.0);
-        let rect = Rect::from_min_size(pos2(area.center().x - w / 2.0, y - (1.0 - fade) * 8.0), vec2(w, h));
-        let color = toast_color(toast.level, accent);
-        p.rect(rect, theme::radius(10.0), theme::alpha(theme::panel(), 0.96 * fade), Stroke::new(1.0, theme::alpha(color, 0.5 * fade)), StrokeKind::Inside);
-        components::gloss(p, rect, 10.0, fade);
-        p.rect_filled(Rect::from_min_size(rect.left_top() + vec2(0.0, 10.0), vec2(3.0, h - 20.0)), 1.5, theme::alpha(color, fade));
-        components::text_fit(p, pos2(rect.left() + 18.0, rect.top() + 22.0), Align2::LEFT_CENTER, w - 36.0, &toast.title, theme::bold(13.5), theme::alpha(theme::text(), fade));
-        if !toast.message.is_empty() {
-            components::text_fit(p, pos2(rect.left() + 18.0, rect.top() + 42.0), Align2::LEFT_CENTER, w - 36.0, &toast.message, theme::body(12.5), theme::alpha(theme::text_dim(), fade));
-        }
-        y += h + 8.0;
-    }
-}
-
 fn animating(cfg: &Config, shared: &Shared, monitor: usize) -> bool {
     if !wallpaper::is_animated(cfg.desktop.wallpaper) {
         return false;
@@ -408,7 +375,7 @@ fn animating(cfg: &Config, shared: &Shared, monitor: usize) -> bool {
 }
 
 /// Dibuja la capa de escritorio de un monitor: el fondo siempre y, en el monitor elegido
-/// en Ajustes, también los iconos, los widgets y los avisos.
+/// en Ajustes, también los iconos y los widgets.
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, monitor: usize) {
     let (target, monitor_count) = {
         let shell = shared.shell.read();
@@ -488,7 +455,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         }
     }
 
-    // Iconos, widgets y avisos viven en un solo monitor; los demás solo llevan el fondo.
+    // Iconos y widgets viven en un solo monitor; los demás solo llevan el fondo.
     if monitor == cfg.desktop.content_monitor.min(monitor_count - 1) {
         // --- Widgets: columnas desde la derecha ----------------------------------------------
         let toggles = &cfg.desktop.widgets;
@@ -561,17 +528,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
                 sy += height + GAP;
             }
         }
-
-        draw_toasts(&p, shared, area, accent);
     }
 
     // --- Cuándo repintar -------------------------------------------------------------------
-    let has_toasts = !shared.widgets.read().toasts.is_empty();
     let covered = shared.shell.read().is_covered(monitor);
     let wait = if moving {
         Duration::from_secs_f32(1.0 / cfg.desktop.fps.max(1) as f32)
-    } else if has_toasts {
-        Duration::from_millis(50)
     } else if covered {
         // Nadie lo ve. Cuando se destapa, o cambia cualquier ventana, el sondeo lo despierta.
         Duration::from_secs(60)

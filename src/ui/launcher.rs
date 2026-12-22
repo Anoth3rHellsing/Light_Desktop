@@ -172,7 +172,7 @@ fn open_hit(shared: &Arc<Shared>, hit: &search::Hit) {
     if search::open(hit) {
         shared.close_launcher();
     } else {
-        shared.widgets.write().toast("No se pudo abrir", &hit.title, crate::widgets::ToastLevel::Error, 6);
+        shared.toast("No se pudo abrir", &hit.title, crate::widgets::ToastLevel::Error, 6, None);
     }
 }
 
@@ -1156,7 +1156,7 @@ fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, f
             match crate::platform::install_self().and_then(|_| crate::platform::set_autostart(true)) {
                 Ok(()) => autostart = true,
                 Err(err) => {
-                    shared.widgets.write().toast("No se pudo instalar", &err, crate::widgets::ToastLevel::Warning, 8);
+                    shared.toast("No se pudo instalar", &err, crate::widgets::ToastLevel::Warning, 8, None);
                 }
             }
         }

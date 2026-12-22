@@ -1,0 +1,158 @@
+# Los avisos: ventana propia, encima de cualquier otra, sin quitar el foco ni los clics.
+param([string]$Exe, [string]$Out)
+. (Join-Path $PSScriptRoot 'comun.ps1')
+$title = 'LightDesktop Avisos'
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class A {
+    [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Ri, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint a, uint b, out int c, uint d);
+    public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new int[] { r.L, r.T, r.Ri, r.B }; }
+    public static IntPtr At(int x, int y) { return GetAncestor(WindowFromPoint(new P { X = x, Y = y }), 2); }
+    public static long Ex(IntPtr h) { return GetWindowLongPtrW(h, -20).ToInt64(); }
+    public static int Alpha(IntPtr h) { uint k, f; byte a; return GetLayeredWindowAttributes(h, out k, out a, out f) ? a : -1; }
+    public static bool Animations() { int on; SystemParametersInfoW(0x1042, 0, out on, 0); return on != 0; }
+}
+"@
+# Una ventana que cuenta sus clics y, con «full», ocupa la pantalla entera sin bordes.
+$app = BuildApp 'otra' @'
+using System; using System.Drawing; using System.IO; using System.Windows.Forms;
+class Otra : Form {
+    int clicks;
+    [STAThread] static void Main(string[] a) { Application.Run(new Otra(a[0], a.Length > 1 ? a[1] : "")); }
+    Otra(string mode, string log) {
+        Text = "Otra " + mode + " 0"; BackColor = mode == "full" ? Color.DarkRed : Color.SteelBlue; StartPosition = FormStartPosition.Manual; Bounds = Screen.PrimaryScreen.Bounds;
+        if (mode == "full") FormBorderStyle = FormBorderStyle.None; else if (mode == "max") WindowState = FormWindowState.Maximized; else Bounds = new Rectangle(300, 300, 500, 300);
+        MouseDown += delegate { clicks++; Text = "Otra " + mode + " " + clicks; };
+        if (mode == "globo") {
+            var icon = new NotifyIcon { Icon = SystemIcons.Information, Text = "Globo de prueba", Visible = true };
+            icon.BalloonTipClicked += delegate { File.WriteAllText(log, "clic"); };
+            var t = new Timer { Interval = 3000 }; t.Tick += delegate { t.Stop(); icon.ShowBalloonTip(9000, "Mensaje nuevo", "Pulsa para leerlo", ToolTipIcon.Info); }; t.Start();
+        }
+    }
+}
+'@
+function Notify([hashtable]$what) { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/notify" -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($what | ConvertTo-Json))) | Out-Null }
+function Post([string]$path, [string]$body = '{}') { try { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body $body | Out-Null } catch { Write-Host $_ } }
+function Toasts() { [T]::ByTitle($title) }
+function Middle() { $r = [A]::Rect((Toasts)); return @([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) }
+function Shown([int]$seconds = 6) { WaitFor { [T]::Seen($title) } $seconds }
+function Gone([int]$seconds = 6) { WaitFor { (Toasts) -eq [IntPtr]::Zero } $seconds }
+$long = 'Quedan 3 GB libres de 500 GB. Libera espacio desde Optimizar o mueve las carpetas grandes a otra unidad; si se llena del todo, algunos programas pueden dejar de guardar tu trabajo sin avisar.'
+
+StartLightDesktop @{}
+& Data 'animaciones de Windows' ([A]::Animations())
+$p = Start-Process $app -ArgumentList 'max' -PassThru
+$null = WaitFor { $p.Refresh(); $p.MainWindowHandle -ne [IntPtr]::Zero } 10
+$front = $p.MainWindowHandle
+[T]::Click(600, 600); Start-Sleep -Milliseconds 700
+Check 'otra-ventana-delante' ([T]::GetForegroundWindow() -eq $front)
+Check 'sin-avisos-no-hay-ventana' ((Toasts) -eq [IntPtr]::Zero)
+
+# --- Encima, sin el foco y del tamaño justo ---
+Notify @{ title = 'El disco D: está casi lleno'; message = $long; level = 'warning'; seconds = 40 }
+$alphas = @(); for ($i = 0; $i -lt 60; $i++) { $h = Toasts; if ($h -ne [IntPtr]::Zero) { $a = [A]::Alpha($h); if ($alphas[-1] -ne $a) { $alphas += $a } }; Start-Sleep -Milliseconds 10 }
+& Data 'opacidades al entrar' $alphas
+Check 'aviso-visible' (Shown)
+Start-Sleep -Milliseconds 800
+$h = Toasts; $r = [A]::Rect($h); $m = Middle; & Data 'rectángulo' $r; & Data 'zona de trabajo' (State).shell.work_areas
+Check 'aviso-encima' ([A]::At($m[0], $m[1]) -eq $h -and [A]::At($r[0] + 4, $r[3] - 4) -eq $h)
+Check 'aviso-sin-foco' ([T]::GetForegroundWindow() -eq $front)
+Check 'aviso-no-sale-en-alt-tab' (([A]::Ex($h) -band 0x08000080) -eq 0x08000080) ('{0:x}' -f [A]::Ex($h))
+Check 'alrededor-es-de-la-otra' ([A]::At($r[0] - 6, $m[1]) -eq $front -and [A]::At($m[0], $r[3] + 6) -eq $front)
+Notify @{ title = 'Copia terminada'; level = 'success'; seconds = 40 }
+$grown = WaitFor { $n = [A]::Rect((Toasts)); ($n[3] - $n[1]) -gt ($r[3] - $r[1]) + 20 } 4
+Check 'dos-avisos-una-ventana' $grown; Shot 'avisos-sobre-ventana-maximizada'
+
+# --- Quieto no gasta ---
+$ld = Get-Process LightDesktop | Sort-Object WorkingSet64 -Descending | Select-Object -First 1
+$cpu = { $ld.Refresh(); $ld.TotalProcessorTime.TotalMilliseconds }
+$a = & $cpu; Start-Sleep -Seconds 5; $b = & $cpu
+& Data 'CPU con avisos quietos (ms en 5 s)' ([int]($b - $a))
+
+# --- Clic: los cierra de uno en uno y no llega a la de detrás ---
+$p.Refresh(); $before = $p.MainWindowTitle
+$r = [A]::Rect((Toasts)); [T]::Click($r[0] + 150, $r[1] + 30)
+Check 'clic-cierra-uno' (WaitFor { $n = [A]::Rect((Toasts)); (Toasts) -ne [IntPtr]::Zero -and ($n[3] - $n[1]) -lt ($r[3] - $r[1]) - 20 } 4)
+$m = Middle; [T]::Click($m[0], $m[1])
+Check 'clic-cierra-el-ultimo' (Gone 4)
+$p.Refresh(); Check 'clic-no-llega-detras' ($p.MainWindowTitle -eq $before) $p.MainWindowTitle
+Check 'clic-no-quita-el-foco' ([T]::GetForegroundWindow() -eq $front)
+[T]::Move(600, 600); Start-Sleep -Seconds 1
+$a = & $cpu; Start-Sleep -Seconds 5; $b = & $cpu
+& Data 'CPU sin avisos (ms en 5 s)' ([int]($b - $a))
+
+# --- Se va solo, y con el ratón encima no ---
+$clock = [Diagnostics.Stopwatch]::StartNew()
+Notify @{ title = 'Aviso corto'; seconds = 3 }
+$seen = Shown; $gone = Gone 8
+Check 'se-va-solo' ($seen -and $gone -and $clock.Elapsed.TotalSeconds -gt 2.5) ('{0:n1} s' -f $clock.Elapsed.TotalSeconds)
+Notify @{ title = 'Aviso con el ratón encima'; seconds = 3 }
+$seen = Shown; $m = Middle; [T]::Move($m[0], $m[1]); [T]::Move($m[0] + 20, $m[1] + 3); Start-Sleep -Seconds 6
+Check 'raton-encima-lo-detiene' ($seen -and [T]::Seen($title)); Shot 'aviso-con-el-raton-encima'
+[T]::Move(600, 600)
+Check 'al-irse-el-raton-se-va' (Gone 6)
+
+# --- Lleva a algún sitio, y se ve también con el Director abierto ---
+Notify @{ title = 'Mira el equipo'; message = 'Abre Dispositivo'; seconds = 30; open = 'device' }
+$null = Shown; Start-Sleep -Milliseconds 500; $m = Middle; [T]::Click($m[0], $m[1])
+Check 'clic-abre-su-destino' (WaitFor { (State).ui.director_open } 6)
+Start-Sleep -Seconds 2
+Notify @{ title = 'Con el Director abierto'; seconds = 30 }
+$null = Shown; Start-Sleep -Seconds 1; $m = Middle
+Check 'encima-del-director' ([A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open); Shot 'aviso-sobre-el-director'
+[T]::Click($m[0], $m[1]); $closed = Gone 5
+Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open)
+Notify @{ title = 'Antes de abrir el Director'; seconds = 30 }
+Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 3
+$m = Middle; Check 'el-director-no-lo-tapa' ([A]::At($m[0], $m[1]) -eq (Toasts))
+[T]::Click($m[0], $m[1]); $null = Gone 5; Post '/api/close'; Start-Sleep -Seconds 1
+
+# --- Pantalla completa: esperan ---
+$full = Start-Process $app -ArgumentList 'full' -PassThru
+$null = WaitFor { $full.Refresh(); $full.MainWindowHandle -ne [IntPtr]::Zero } 10
+[T]::Click(900, 600); Start-Sleep -Milliseconds 1200
+Check 'pantalla-completa-delante' ([T]::GetForegroundWindow() -eq $full.MainWindowHandle)
+Notify @{ title = 'Llegó durante el vídeo'; message = 'Sale al terminar'; seconds = 5 }
+$never = $true; for ($i = 0; $i -lt 28; $i++) { if ([T]::Seen($title)) { $never = $false }; Start-Sleep -Milliseconds 250 }
+$held = @((State).toasts | Where-Object { $_.title -eq 'Llegó durante el vídeo' -and -not $_.shown })
+Check 'a-pantalla-completa-espera' ($never -and $held.Count -eq 1); Shot 'pantalla-completa'
+Stop-Process -Id $full.Id -Force
+Check 'sale-al-terminar' (Shown 6)
+# Y si la pantalla completa llega con el aviso ya a la vista, se retira y vuelve.
+$full = Start-Process $app -ArgumentList 'full' -PassThru; Start-Sleep -Seconds 2; [T]::Click(900, 600)
+$hidden = WaitFor { -not [T]::Seen($title) } 3; Stop-Process -Id $full.Id -Force
+Check 'se-retira-y-vuelve' ($hidden -and (Shown 6)); $null = Gone 9
+& Data 'historial' @((State).notices | ForEach-Object { $_.title })
+Check 'historial' (@((State).notices).Count -ge 7 -and (State).notices[0].title -eq 'Llegó durante el vídeo')
+Stop-Process -Id $p.Id -Force
+
+# --- Como shell y con la barra abajo: el globo de un programa, y su clic le llega ---
+StartLightDesktop @{ style = 'glass'; bar = @{ position = 'bottom' } } -Shell
+$mark = Join-Path $Out 'globo.txt'
+$globo = Start-Process $app -ArgumentList "globo `"$mark`"" -PassThru
+$seen = Shown 15; Start-Sleep -Seconds 1
+Check 'globo-de-un-programa' $seen; Shot 'globo-como-shell'
+if ($seen) {
+    $r = [A]::Rect((Toasts)); $m = Middle; & Data 'rectángulo abajo' $r; & Data 'zona de trabajo' (State).shell.work_areas
+    Check 'junto-a-la-barra-de-abajo' ($r[3] -lt 1080 -and $r[3] -gt 980)
+    [T]::Click($m[0], $m[1])
+    Check 'el-programa-recibe-el-clic' (WaitFor { Test-Path $mark } 5)
+}
+Stop-Process -Id $globo.Id -Force
+CloseLightDesktop; Start-Process explorer.exe; Start-Sleep -Seconds 5
+
+# --- Con la barra desactivada también ---
+CloseLightDesktop
+@{ first_run_done = $true; bar = @{ enabled = $false } } | ConvertTo-Json | Set-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'config.json') -Encoding utf8
+Remove-Item (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -ErrorAction SilentlyContinue
+Start-Process $Exe; $null = WaitFor { Test-Path (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') } 20; Start-Sleep -Seconds 5
+Notify @{ title = 'Sin barra'; seconds = 6 }
+Check 'sin-barra-tambien-salen' (Shown 5); Shot 'aviso-sin-barra'
+Finish

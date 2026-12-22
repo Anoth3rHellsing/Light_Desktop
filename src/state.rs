@@ -346,6 +346,10 @@ pub fn switcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-switcher")
 }
 
+pub fn toasts_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-toasts")
+}
+
 pub fn launcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-launcher")
 }
@@ -551,6 +555,12 @@ impl Shared {
         }
     }
 
+    /// Enseña un aviso, o lo guarda si hay algo a pantalla completa. Su ventana la crea la barra.
+    pub fn toast(&self, title: &str, message: &str, level: crate::widgets::ToastLevel, seconds: u64, link: Option<crate::widgets::ToastLink>) {
+        self.widgets.write().toast_to(title, message, level, seconds, link);
+        self.repaint_bar();
+    }
+
     /// Expulsa una unidad extraíble y dice cómo ha ido.
     pub fn eject(self: &std::sync::Arc<Self>, mount: &str) {
         let (shared, mount) = (self.clone(), mount.to_string());
@@ -558,8 +568,8 @@ impl Shared {
             use crate::widgets::ToastLevel;
             let name = mount.trim_end_matches(['\\', '/']);
             match crate::platform::eject(&mount) {
-                Ok(()) => shared.widgets.write().toast(&format!("Ya puedes quitar {name}"), "Todo lo pendiente está guardado.", ToastLevel::Success, 8),
-                Err(why) => shared.widgets.write().toast(&format!("No se ha podido expulsar {name}"), &format!("Motivo: {why}."), ToastLevel::Warning, 10),
+                Ok(()) => shared.toast(&format!("Ya puedes quitar {name}"), "Todo lo pendiente está guardado.", ToastLevel::Success, 8, None),
+                Err(why) => shared.toast(&format!("No se ha podido expulsar {name}"), &format!("Motivo: {why}."), ToastLevel::Warning, 10, Some(crate::widgets::ToastLink::Tab(Tab::Device))),
             }
             shared.repaint_all();
         });

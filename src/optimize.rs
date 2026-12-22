@@ -625,9 +625,9 @@ pub fn apply(shared: &Arc<Shared>, plan: Plan) {
             }
             outcome.clone()
         };
-        use crate::widgets::ToastLevel;
+        use crate::widgets::{ToastLevel, ToastLink};
         let level = if outcome.error.is_some() { ToastLevel::Error } else { ToastLevel::Success };
-        shared.widgets.write().toast(outcome.title(), &outcome.text(), level, 8);
+        shared.toast(outcome.title(), &outcome.text(), level, 8, Some(ToastLink::Tab(crate::state::Tab::Optimize)));
         // Se vuelve a mirar el equipo: lo que diga la pantalla es lo que hay, no lo que se pidió.
         read(&shared);
         shared.repaint_all();

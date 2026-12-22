@@ -33,8 +33,8 @@ struct Host {
 }
 
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
-/// Globos de aviso pendientes de enseñar: (título, texto). Solo se guardan en modo shell.
-static BALLOONS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// Globos de aviso pendientes de enseñar: (título, texto, icono). Solo se guardan en modo shell.
+static BALLOONS: Mutex<Vec<(String, String, u64)>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static NOTIFY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -61,7 +61,7 @@ pub fn tray_active() -> bool {
 
 /// Los globos de aviso que han pedido los programas desde la última vez. Con Explorer los
 /// dibuja él; sin Explorer se perderían.
-pub fn tray_take_balloons() -> Vec<(String, String)> {
+pub fn tray_take_balloons() -> Vec<(String, String, u64)> {
     std::mem::take(&mut *BALLOONS.lock())
 }
 
@@ -398,16 +398,12 @@ unsafe fn on_icon_message(bytes: &[u8]) -> bool {
     };
     let balloon = crate::platform::is_shell() && message.flags & wire::NIF_INFO != 0 && !message.info.trim().is_empty();
     if balloon {
+        let (tip, id) = HOST.lock().as_ref().and_then(|host| host.model.find(message.hwnd, message.uid, &message.guid)).map(|entry| (entry.tip.clone(), entry.id)).unwrap_or_default();
         // Sin título, el nombre del icono dice al menos de quién viene.
-        let title = if message.info_title.trim().is_empty() {
-            let host = HOST.lock();
-            host.as_ref().and_then(|host| host.model.find(message.hwnd, message.uid, &message.guid)).map(|entry| entry.tip.clone()).unwrap_or_default()
-        } else {
-            message.info_title.clone()
-        };
+        let title = if message.info_title.trim().is_empty() { tip } else { message.info_title.clone() };
         let mut balloons = BALLOONS.lock();
         if balloons.len() < 8 {
-            balloons.push((title, message.info.clone()));
+            balloons.push((title, message.info.clone(), id));
         }
     }
     if applied.changed || balloon {
@@ -542,6 +538,11 @@ pub fn tray_click(id: u64, button: TrayButton, double: bool) {
         }
         events
     });
+}
+
+/// Se ha pulsado el globo de aviso de un programa: él sabrá qué abrir.
+pub fn tray_balloon_click(id: u64) {
+    send_events(id, |_| vec![wire::NIN_BALLOONUSERCLICK]);
 }
 
 /// El ratón pasa por encima: algunos programas actualizan entonces su texto.
