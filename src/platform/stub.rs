@@ -1,6 +1,7 @@
 //! Implementación de relleno para compilar y previsualizar fuera de Windows.
 //! Los datos de ejemplo solo existen aquí: en Windows todo sale del sistema real.
 
+use super::jump_files::{JumpApp, JumpItem, JumpList, JumpOpen, JumpSection};
 use super::{IconImage, Monitor, TrayButton, TrayIcon};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -249,6 +250,50 @@ pub fn recent_folder() -> Option<std::path::PathBuf> {
 
 pub fn search_index(_words: &[String], _limit: usize) -> Result<Vec<(String, bool)>, String> {
     Err("el índice de Windows no existe aquí".into())
+}
+
+/// Listas de ejemplo para unas cuantas aplicaciones; las demás no tienen, como en un equipo real.
+pub fn jump_list(launch: &Launch, _target: &str) -> JumpList {
+    let Launch::Path(path) = launch else { return JumpList::default() };
+    let file = |path: &str| JumpItem {
+        title: path.rsplit('\\').next().unwrap_or(path).to_string(),
+        detail: path.to_string(),
+        open: JumpOpen::File(path.to_string()),
+    };
+    let task = |title: &str| JumpItem { title: title.to_string(), detail: String::new(), open: JumpOpen::Link(title.as_bytes().into()) };
+    let section = |title: &str, paths: &[&str]| JumpSection { title: title.to_string(), items: paths.iter().map(|path| file(path)).collect() };
+    // LD_PREVIEW_JUMP_MS: un disco lento, para ver el menú cuando la lista llega tarde.
+    if let Some(ms) = std::env::var("LD_PREVIEW_JUMP_MS").ok().and_then(|ms| ms.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+    let (tasks, pinned, rest) = match path.rsplit('/').next().unwrap_or_default() {
+        "Google Chrome" | "Microsoft Edge" => (vec![task("Nueva ventana"), task("Nueva ventana de incógnito")], vec![], vec![]),
+        "Visual Studio Code" => (
+            vec![task("Nueva ventana")],
+            vec![],
+            vec![section("Carpetas recientes", &["D:\\Proyectos\\lightdesktop", "D:\\Proyectos\\web-tienda", "C:\\Users\\ejemplo\\Notas"])],
+        ),
+        "Word" | "Excel" | "Bloc de notas" => (
+            vec![],
+            vec![file("D:\\Trabajo\\Plantilla de factura.docx")],
+            vec![section(
+                "Recientes",
+                &["D:\\Trabajo\\2026\\Contrato de alquiler, versión revisada y firmada por las dos partes.docx", "D:\\Trabajo\\Acta de la reunión.docx", "\\\\nas\\compartido\\Inventario.docx"],
+            )],
+        ),
+        "Explorador de archivos" => (
+            vec![],
+            vec![file("C:\\Users\\ejemplo\\Descargas"), file("C:\\Users\\ejemplo\\Documentos")],
+            vec![section("Frecuentes", &["D:\\Trabajo", "D:\\Fotos\\2026"])],
+        ),
+        _ => return JumpList::default(),
+    };
+    JumpList::build(JumpApp::default(), tasks, pinned, rest)
+}
+
+pub fn jump_open(_app: &JumpApp, item: &JumpItem) -> bool {
+    eprintln!("[vista previa] de la lista de salto: {}", item.title);
+    true
 }
 
 pub fn open_with_args(target: &str, args: &str) -> bool {

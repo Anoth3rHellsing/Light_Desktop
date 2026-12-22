@@ -4,7 +4,7 @@
 
 use super::components::{self, Icon};
 use super::settings::note;
-use super::{cards, desktop, solid, wallpaper};
+use super::{cards, desktop, jump, solid, wallpaper};
 use crate::apps::{self, match_score, normalize, Source, CATEGORIES};
 use crate::config::{Config, WallpaperStyle};
 use crate::search;
@@ -216,12 +216,13 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
         shared.launch_app(&tile.id);
     }
     let id = tile.id.clone();
-    resp.context_menu(|ui| {
+    jump::context_menu(&resp, shared, &tile.id, |ui, list| {
         ui.set_min_width(210.0);
         if ui.button("Abrir").clicked() {
             shared.launch_app(&id);
             ui.close();
         }
+        jump::items(ui, shared, &id, list);
         ui.separator();
         if ui.button(if tile.favorite { "Quitar de favoritas" } else { "Marcar como favorita" }).clicked() {
             shared.update_config(|c| Config::toggle_in(&mut c.apps.favorites, &id));

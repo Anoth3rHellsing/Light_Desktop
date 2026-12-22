@@ -32,6 +32,7 @@ mod admin;
 mod facts;
 mod gpu;
 mod index;
+mod jumplist;
 mod net;
 mod quick;
 mod shellmode;
@@ -40,6 +41,7 @@ pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powers
 pub use facts::*;
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
+pub use jumplist::{jump_list, jump_open};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use quick::*;
 pub use shellmode::*;

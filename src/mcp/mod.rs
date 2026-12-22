@@ -593,6 +593,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 let items = shared.desktop_items.read();
                 state["shell"]["desktop"] = json!({ "items": items.len(), "names": items.iter().take(60).map(|item| item.name.clone()).collect::<Vec<_>>() });
             }
+            state["jump_lists"] = crate::ui::jump::stats();
             state["startup"] = shared.startup.read().to_json();
             {
                 // Sin títulos: solo cuántas ventanas hay y qué programas piden atención.
