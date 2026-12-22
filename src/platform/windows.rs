@@ -13,7 +13,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
@@ -29,19 +29,29 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 mod admin;
+mod drag;
+mod facts;
 mod gpu;
 mod index;
+mod jumplist;
 mod net;
+mod panel;
 mod quick;
 mod shellmode;
+mod taskband;
 mod tray;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
+pub use drag::{drag_over, watch_drags};
+pub use facts::*;
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
+pub use jumplist::{jump_list, jump_open};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
+pub use panel::*;
 pub use quick::*;
 pub use shellmode::*;
-pub use tray::{tray_active, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
+pub use taskband::window_badge;
+pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const APPBAR_CALLBACK: u32 = WM_APP + 77;
@@ -522,7 +532,24 @@ unsafe fn free_work_area(placement: &BarPlacement) {
     set_work_area(monitor, monitor);
 }
 
-/// Zona de trabajo actual de cada monitor, en píxeles: `[izquierda, arriba, derecha, abajo]`.
+/// Cede el equipo al juego: este proceso pasa a prioridad baja de CPU y de memoria y a los
+/// núcleos y frecuencias de bajo consumo. Solo se toca el propio LightDesktop.
+pub fn yield_to_game(on: bool) {
+    fn set<T>(class: PROCESS_INFORMATION_CLASS, info: &T) {
+        unsafe {
+            // Windows antiguos no conocen alguna de las dos: sin ella se sigue igual.
+            let _ = SetProcessInformation(GetCurrentProcess(), class, info as *const T as *const c_void, std::mem::size_of::<T>() as u32);
+        }
+    }
+    unsafe {
+        let _ = SetPriorityClass(GetCurrentProcess(), if on { BELOW_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS });
+    }
+    set(ProcessMemoryPriority, &MEMORY_PRIORITY_INFORMATION { MemoryPriority: if on { MEMORY_PRIORITY_LOW } else { MEMORY_PRIORITY_NORMAL } });
+    // Al apagarlo se deja otra vez en manos de Windows (máscara de control a cero).
+    let speed = if on { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 };
+    set(ProcessPowerThrottling, &PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: speed, StateMask: speed });
+}
+
 /// ¿Tiene Windows encendidos los efectos de animación? (Accesibilidad › Efectos visuales).
 pub fn animations_enabled() -> bool {
     let mut on = windows::core::BOOL(1);
@@ -532,6 +559,7 @@ pub fn animations_enabled() -> bool {
     on.as_bool()
 }
 
+/// Zona de trabajo actual de cada monitor, en píxeles: `[izquierda, arriba, derecha, abajo]`.
 pub fn work_areas() -> Vec<[i32; 4]> {
     unsafe {
         monitors()
@@ -741,6 +769,7 @@ unsafe fn raise_if_buried(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) -> bool {
 /// Lo llama el hilo de sondeo varias veces por segundo: así la barra vuelve arriba enseguida
 /// aunque la interfaz esté dibujando despacio. Devuelve cuántas barras tuvo que subir.
 pub fn keep_bars_on_top() -> usize {
+    keep_toasts_above_director();
     // Si otra ventana insiste tanto como la barra, no se entra en una pelea a cuatro golpes por
     // segundo: tras unos cuantos intentos seguidos solo se prueba de vez en cuando.
     static STREAK: AtomicU32 = AtomicU32::new(0);
@@ -818,7 +847,9 @@ pub fn reveal_tick(delay: Duration) -> bool {
                 } else {
                     let rect = bar.rect;
                     let over = point.x >= rect.left && point.x < rect.right && point.y >= rect.top - 8 && point.y < rect.bottom + 8;
-                    if over || pressed {
+                    // Las miniaturas de sus botones son parte de la barra.
+                    let in_peek = || own_window(super::PEEK_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool() && PtInRect(&window_rect(hwnd), point).as_bool());
+                    if over || pressed || in_peek() {
                         bar.away_since = None;
                     } else if now.duration_since(*bar.away_since.get_or_insert(now)) >= LINGER {
                         bar.shown = false;
@@ -1166,8 +1197,9 @@ pub fn snapshot() -> ShellSnapshot {
                 }
             }
             let attention = hwnd != foreground && shellmode::wants_attention(id_of(hwnd));
-            snap.windows.push(WinInfo { hwnd: id_of(hwnd), title, exe: exe_of(pid), minimized, attention, monitor });
+            snap.windows.push(WinInfo { hwnd: id_of(hwnd), title, exe: exe_of(pid), minimized, attention, monitor, ..Default::default() });
         }
+        taskband::complete(&mut snap.windows);
 
         let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         if GetLastInputInfo(&mut last).as_bool() {
@@ -1242,11 +1274,79 @@ pub fn place_switcher(at: [i32; 4], focus: bool) -> bool {
     }
 }
 
+/// Dónde está el ratón ahora mismo, en píxeles de pantalla.
+pub fn cursor_at() -> Option<[i32; 2]> {
+    let mut at = POINT::default();
+    unsafe { GetCursorPos(&mut at) }.ok()?;
+    Some([at.x, at.y])
+}
+
 /// La miniatura de un botón de la barra: encima de todo y sin tomar el foco.
 pub fn place_peek(at: [i32; 4]) -> bool {
     unsafe {
         let Some(hwnd) = own_window(super::PEEK_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], SWP_SHOWWINDOW | SWP_NOACTIVATE).is_ok()
+    }
+}
+
+/// La ventana de los avisos, si se ha enseñado (0 = no hay).
+static TOASTS_HWND: AtomicIsize = AtomicIsize::new(0);
+
+/// El Director también va encima de todo, y al abrirse taparía los avisos que ya estaban a la vista.
+fn keep_toasts_above_director() {
+    let id = TOASTS_HWND.load(Ordering::Relaxed);
+    if id == 0 {
+        return;
+    }
+    unsafe {
+        let hwnd = hwnd_of(id);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            TOASTS_HWND.store(0, Ordering::Relaxed);
+            return;
+        }
+        let Some(director) = own_window(LAUNCHER_TITLE) else { return };
+        let mut above = hwnd;
+        while let Ok(next) = GetWindow(above, GW_HWNDPREV) {
+            if next == director {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+                return;
+            }
+            above = next;
+        }
+    }
+}
+
+/// WS_EX_NOACTIVATE no basta cuando delante está otra ventana de este mismo programa: el clic le
+/// quitaba el foco al Director, que se cierra al perderlo.
+unsafe extern "system" fn toasts_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if msg == WM_MOUSEACTIVATE {
+        return LRESULT(MA_NOACTIVATE as isize);
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
+/// La ventana de los avisos: encima de todo, sin tomar el foco y del tamaño justo, para que el resto
+/// de la pantalla siga recibiendo los clics. Nace transparente al ratón (ver `app.rs`) y así sigue
+/// hasta el primer dibujo: antes no tiene estos estilos y un clic le daría el foco.
+pub fn place_toasts(at: [i32; 4], opacity: f32, round: bool, raise: bool) -> bool {
+    unsafe {
+        let Some(hwnd) = own_window(super::TOASTS_TITLE) else { return false };
+        if TOASTS_HWND.swap(id_of(hwnd), Ordering::Relaxed) != id_of(hwnd) {
+            let _ = SetWindowSubclass(hwnd, Some(toasts_proc), 0x4C45, 0);
+        }
+        let style = ex_style(hwnd);
+        let wanted = (style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED) & !WS_EX_TRANSPARENT;
+        if style != wanted {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted.0 as isize);
+        }
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (opacity.clamp(0.0, 1.0) * 255.0) as u8, LWA_ALPHA);
+        let now = window_rect(hwnd);
+        if !raise && [now.left, now.top, now.right, now.bottom] == at && IsWindowVisible(hwnd).as_bool() {
+            return true;
+        }
+        let corners: i32 = if round { 2 } else { 1 }; // DWMWCP_ROUND, DWMWCP_DONOTROUND
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners as *const i32 as *const c_void, std::mem::size_of::<i32>() as u32);
         SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], SWP_SHOWWINDOW | SWP_NOACTIVATE).is_ok()
     }
 }
@@ -1374,6 +1474,11 @@ pub fn activate_window(hwnd: isize) {
             SwitchToThisWindow(hwnd, true);
         }
     }
+}
+
+/// ¿Sigue existiendo esa ventana? (Aunque ahora no se vea: otro escritorio, escondida…)
+pub fn window_alive(hwnd: isize) -> bool {
+    unsafe { IsWindow(Some(hwnd_of(hwnd))).as_bool() }
 }
 
 pub fn close_window(hwnd: isize) {

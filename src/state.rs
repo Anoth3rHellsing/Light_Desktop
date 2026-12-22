@@ -62,6 +62,41 @@ pub struct WinInfo {
     pub attention: bool,
     /// Índice (en `ShellSnapshot::monitors`) del monitor donde está la ventana.
     pub monitor: usize,
+    /// Progreso que la aplicación enseña en su botón (una descarga, una copia…).
+    pub progress: Option<Progress>,
+    /// Insignia de la aplicación (mensajes sin leer…): versión de su imagen, 0 si no tiene.
+    /// La imagen se pide con `platform::window_badge`.
+    pub badge: u64,
+}
+
+impl WinInfo {
+    fn marks(&self) -> (Option<Progress>, u64) {
+        (self.progress, self.badge)
+    }
+
+    /// La misma ventana en el mismo estado, sin contar el progreso ni la insignia.
+    fn same_window(&self, other: &WinInfo) -> bool {
+        // Desmontada campo a campo: uno nuevo tendrá que decidir aquí de qué lado cae.
+        let WinInfo { hwnd, title, exe, minimized, attention, monitor, progress: _, badge: _ } = self;
+        *hwnd == other.hwnd && *minimized == other.minimized && *attention == other.attention && *monitor == other.monitor && *title == other.title && *exe == other.exe
+    }
+}
+
+/// Progreso en el botón de una ventana, como en la barra de tareas de Windows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Progress {
+    pub kind: ProgressKind,
+    /// De 0 a 1. Con `Busy` no significa nada.
+    pub value: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressKind {
+    /// Trabajando, sin saber cuánto falta.
+    Busy,
+    Normal,
+    Paused,
+    Error,
 }
 
 /// Foto del escritorio de Windows que toma el hilo de sondeo.
@@ -84,13 +119,20 @@ impl ShellSnapshot {
         self.covered.get(monitor).copied().unwrap_or(false)
     }
 
-    /// Todo menos el tiempo de inactividad, que cambia en cada muestra.
+    /// Todo menos el tiempo de inactividad, que cambia en cada muestra, y los adornos de los
+    /// botones, que solo le importan a la barra (`same_marks`).
     pub fn same_layout(&self, other: &ShellSnapshot) -> bool {
-        self.windows == other.windows
+        self.windows.len() == other.windows.len()
+            && self.windows.iter().zip(&other.windows).all(|(a, b)| a.same_window(b))
             && self.foreground == other.foreground
             && self.monitors == other.monitors
             && self.fullscreen_monitor == other.fullscreen_monitor
             && self.covered == other.covered
+    }
+
+    /// Mismo progreso y mismas insignias.
+    pub fn same_marks(&self, other: &ShellSnapshot) -> bool {
+        self.windows.iter().map(WinInfo::marks).eq(other.windows.iter().map(WinInfo::marks))
     }
 }
 
@@ -180,6 +222,9 @@ impl IconCache {
     }
 }
 
+/// Con LowEnd, segundos entre medidas de CPU y memoria si nadie las está mirando.
+pub const LOW_END_SECS: u32 = 15;
+
 /// Peticiones de la interfaz que cruzan ventanas (barra -> lanzador, etc.).
 pub struct UiState {
     pub launcher_open: bool,
@@ -221,6 +266,8 @@ pub struct Shared {
     pub power_error: Mutex<Option<String>>,
     pub toolkit: Mutex<ToolkitView>,
     pub optimize: Mutex<crate::optimize::View>,
+    /// Las ventanas secundarias que existen ahora mismo.
+    viewports: Mutex<Vec<egui::ViewportId>>,
     /// El selector de ventanas, si está abierto.
     pub switcher: Mutex<Option<crate::ui::switcher::Switcher>>,
     /// Las veces que se le devolvió el foco al abrirse, cuándo y quién lo tenía (diagnóstico).
@@ -229,6 +276,14 @@ pub struct Shared {
     pub switcher_closed: Mutex<Option<(&'static str, u64)>>,
     /// La ventana cuyo botón de la barra tiene el ratón encima.
     pub peek: Mutex<Option<crate::ui::switcher::Peek>>,
+    /// El ratón (o algo que se arrastra) está encima de la propia miniatura.
+    pub peek_hover: AtomicBool,
+    /// El orden de los botones de ventana, común a todas las barras.
+    pub taskbar: Mutex<crate::ui::windows_bar::Taskbar>,
+    /// El panel rápido, si está abierto; lo que enseña, y por qué se cerró la última vez (diagnóstico).
+    pub panel: Mutex<Option<crate::ui::quick_panel::Panel>>,
+    pub panel_info: RwLock<crate::ui::quick_panel::Info>,
+    pub panel_closed: Mutex<Option<&'static str>>,
     /// Archivos, ajustes y recientes que encajan con lo escrito en el buscador del Director.
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
@@ -270,6 +325,8 @@ pub struct UiBeat {
     pub bar_wanted: std::sync::atomic::AtomicBool,
     /// Fotogramas del Director, lo que tardó el último (ms) y turnos cedidos a la barra.
     pub director_frames: AtomicU64,
+    /// Fotogramas de la capa de escritorio, sumando todos los monitores.
+    pub desktop_frames: AtomicU64,
     pub director_ms: AtomicU64,
     pub turns_given: AtomicU64,
 }
@@ -283,6 +340,7 @@ impl Default for UiBeat {
             minimized: Default::default(),
             bar_wanted: Default::default(),
             director_frames: AtomicU64::new(0),
+            desktop_frames: AtomicU64::new(0),
             director_ms: AtomicU64::new(0),
             turns_given: AtomicU64::new(0),
         }
@@ -320,8 +378,16 @@ pub fn peek_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-peek")
 }
 
+pub fn panel_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-panel")
+}
+
 pub fn switcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-switcher")
+}
+
+pub fn toasts_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-toasts")
 }
 
 pub fn launcher_viewport() -> egui::ViewportId {
@@ -350,9 +416,15 @@ impl Shared {
             toolkit: Mutex::new(ToolkitView::default()),
             optimize: Mutex::new(crate::optimize::View::default()),
             switcher: Mutex::new(None),
+            viewports: Mutex::default(),
             switcher_focus: Mutex::new(None),
             switcher_closed: Mutex::new(None),
             peek: Mutex::new(None),
+            peek_hover: AtomicBool::new(false),
+            taskbar: Default::default(),
+            panel: Mutex::new(None),
+            panel_info: Default::default(),
+            panel_closed: Mutex::new(None),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
             update: RwLock::new(crate::update::Status::default()),
@@ -388,23 +460,64 @@ impl Shared {
         self.ctx.get()
     }
 
+    /// Pide repintar una ventana, solo si existe: egui crea en el acto la que no conoce y, si quien
+    /// acaba entonces su vuelta no es la barra, sale una ventana en blanco que se queda el foco.
+    pub fn repaint_of(&self, viewport: egui::ViewportId) {
+        if let Some(ctx) = self.living(viewport) {
+            ctx.request_repaint_of(viewport);
+        }
+    }
+
+    fn repaint_once(&self, viewport: egui::ViewportId) {
+        if let Some(ctx) = self.living(viewport) {
+            ctx.request_repaint_after_for(std::time::Duration::from_millis(1), viewport);
+        }
+    }
+
+    fn living(&self, viewport: egui::ViewportId) -> Option<&egui::Context> {
+        let alive = viewport == egui::ViewportId::ROOT || self.viewports.lock().contains(&viewport);
+        self.ctx.get().filter(|_| alive)
+    }
+
+    /// Las ventanas que la barra principal mantiene en esta vuelta. Las nuevas, a dibujar ya.
+    pub fn set_viewports(&self, ctx: &egui::Context, now: Vec<egui::ViewportId>) {
+        let before = std::mem::replace(&mut *self.viewports.lock(), now.clone());
+        for id in now.into_iter().filter(|id| !before.contains(id)) {
+            ctx.request_repaint_of(id);
+        }
+    }
+
     pub fn monitor_count(&self) -> usize {
         self.monitor_count.load(Ordering::Relaxed).max(1)
     }
 
     pub fn repaint_bar(&self) {
         self.ui_beat.bar_wanted.store(true, Ordering::Relaxed);
-        if let Some(ctx) = self.ctx.get() {
-            for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_of(bar_viewport(monitor));
-            }
+        for monitor in 0..self.monitor_count() {
+            self.repaint_of(bar_viewport(monitor));
         }
     }
 
+    /// Solo han cambiado unas cifras: basta un dibujo. (`request_repaint` pide siempre dos, por si
+    /// algo tiene que recolocarse, y con esto se pagaría el doble cada segundo.)
+    pub fn repaint_bar_once(&self) {
+        for monitor in 0..self.monitor_count() {
+            self.repaint_once(bar_viewport(monitor));
+        }
+    }
+
+    /// Lo tapado no se dibuja: cuando se destapa, el repaso de ventanas lo pide otra vez.
     pub fn repaint_desktop(&self) {
-        if let Some(ctx) = self.ctx.get() {
-            for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_of(desktop_viewport(monitor));
+        for monitor in 0..self.monitor_count() {
+            // Si alguien la está cambiando ahora mismo, se dibuja y ya está.
+            if self.shell.try_read().is_some_and(|shell| shell.is_covered(monitor)) {
+                continue;
+            }
+            // Un dibujo y no dos cuando la pantalla entera sale cara (ver `repaint_bar_once`).
+            if crate::theme::still() {
+                self.repaint_once(desktop_viewport(monitor));
+            } else {
+                self.repaint_of(desktop_viewport(monitor));
             }
         }
     }
@@ -412,9 +525,7 @@ impl Shared {
     pub fn repaint_all(&self) {
         self.repaint_bar();
         self.repaint_desktop();
-        if let Some(ctx) = self.ctx.get() {
-            ctx.request_repaint_of(launcher_viewport());
-        }
+        self.repaint_of(launcher_viewport());
     }
 
     pub fn quitting(&self) -> bool {
@@ -444,14 +555,40 @@ impl Shared {
         *self.detail_until.lock() > Instant::now()
     }
 
+    /// La configuración que se aplica, con lo que LowEnd simplifica (ver `Config::effective`).
+    pub fn view_config(&self) -> Config {
+        self.config.read().effective()
+    }
+
+    pub fn low_end(&self) -> bool {
+        self.config.read().performance.low_end
+    }
+
+    /// Por qué convendría encender LowEnd en este equipo, si es que conviene.
+    pub fn modest(&self) -> Option<String> {
+        let m = self.metrics.read();
+        crate::system::modest(m.physical_cores, m.mem_total, crate::theme::software_drawing())
+    }
+
     /// Juego abierto, si el modo juego está activado en Ajustes.
     pub fn active_game(&self) -> Option<GameState> {
         let game = self.game.read().clone()?;
+        if self.low_end() {
+            return Some(game);
+        }
         (self.config.read().performance.game_mode != crate::config::GameMode::Off).then_some(game)
     }
 
     /// Ritmo de medición que toca: normal, o el del modo juego mientras haya un juego abierto.
     pub fn sampling(&self) -> Sampling {
+        if self.low_end() {
+            // Mientras se juega, nada; y si no, casi nada salvo que se esté mirando.
+            return match (self.playing(), self.detail_wanted()) {
+                (true, _) => Sampling::Paused,
+                (_, true) => Sampling::Live,
+                _ => Sampling::Spaced(LOW_END_SECS),
+            };
+        }
         if self.game.read().is_none() {
             return Sampling::Live;
         }
@@ -464,7 +601,11 @@ impl Shared {
     }
 
     /// Se está jugando ahora mismo (juego delante y modo juego activo): la interfaz también afloja.
+    /// Con LowEnd cuenta como juego cualquier cosa a pantalla completa: no hace falta conocerlo.
     pub fn playing(&self) -> bool {
+        if self.low_end() && self.shell.read().fullscreen_monitor.is_some() {
+            return true;
+        }
         self.active_game().is_some_and(|g| g.foreground)
     }
 
@@ -522,11 +663,15 @@ impl Shared {
     }
 
     fn repaint_switcher(&self) {
-        if let Some(ctx) = self.ctx.get() {
-            // La ventana la crea y la retira la barra principal.
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
-            ctx.request_repaint_of(switcher_viewport());
-        }
+        // La ventana la crea y la retira la barra principal.
+        self.repaint_of(egui::ViewportId::ROOT);
+        self.repaint_of(switcher_viewport());
+    }
+
+    /// Enseña un aviso, o lo guarda si hay algo a pantalla completa. Su ventana la crea la barra.
+    pub fn toast(&self, title: &str, message: &str, level: crate::widgets::ToastLevel, seconds: u64, link: Option<crate::widgets::ToastLink>) {
+        self.widgets.write().toast_to(title, message, level, seconds, link);
+        self.repaint_bar();
     }
 
     /// Expulsa una unidad extraíble y dice cómo ha ido.
@@ -536,8 +681,8 @@ impl Shared {
             use crate::widgets::ToastLevel;
             let name = mount.trim_end_matches(['\\', '/']);
             match crate::platform::eject(&mount) {
-                Ok(()) => shared.widgets.write().toast(&format!("Ya puedes quitar {name}"), "Todo lo pendiente está guardado.", ToastLevel::Success, 8),
-                Err(why) => shared.widgets.write().toast(&format!("No se ha podido expulsar {name}"), &format!("Motivo: {why}."), ToastLevel::Warning, 10),
+                Ok(()) => shared.toast(&format!("Ya puedes quitar {name}"), "Todo lo pendiente está guardado.", ToastLevel::Success, 8, None),
+                Err(why) => shared.toast(&format!("No se ha podido expulsar {name}"), &format!("Motivo: {why}."), ToastLevel::Warning, 10, Some(crate::widgets::ToastLink::Tab(Tab::Device))),
             }
             shared.repaint_all();
         });
@@ -549,11 +694,24 @@ impl Shared {
         if *shown == peek || (peek.is_none() && shown.as_ref().is_some_and(|p| p.monitor != monitor)) {
             return;
         }
+        if peek.is_none() {
+            self.peek_hover.store(false, Ordering::Relaxed);
+            let mut taskbar = self.taskbar.lock();
+            taskbar.cards.clear();
+            taskbar.peek = None;
+        }
         *shown = peek;
         drop(shown);
-        if let Some(ctx) = self.ctx.get() {
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
-            ctx.request_repaint_of(peek_viewport());
+        self.repaint_of(egui::ViewportId::ROOT);
+        self.repaint_of(peek_viewport());
+    }
+
+    /// Elegida una ventana en las miniaturas: al frente, y las miniaturas sobran.
+    pub fn peek_pick(&self, hwnd: isize) {
+        crate::platform::bring_window(hwnd);
+        let monitor = self.peek.lock().as_ref().map(|p| p.monitor);
+        if let Some(monitor) = monitor {
+            self.set_peek(monitor, None);
         }
     }
 

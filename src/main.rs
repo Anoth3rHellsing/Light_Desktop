@@ -5,6 +5,8 @@
 
 mod app;
 mod apps;
+mod boots;
+mod brakes;
 mod config;
 mod mcp;
 mod optimize;
@@ -48,6 +50,8 @@ Uso: LightDesktop.exe [opción]
   --update-install Descarga e instala la última versión si es más nueva (JSON)
   --update-token   Guarda el token de GitHub que llegue por stdin (vacío: lo borra)
   --search <texto> Lo que encuentra el buscador además de las aplicaciones (JSON)
+  --jump-list <app> Sus archivos recientes, lo anclado y sus tareas (JSON). Vale el nombre de
+                   la aplicación o su identificador de Windows
   --toolkit        Abre Another's Toolbox, el mantenimiento de Windows (pide administrador)
   --toolkit-status Dice si está instalado y si es la versión que lleva este programa (JSON)
   --optimize-read  Dice qué hay por optimizar en este equipo, sin cambiar nada (JSON)
@@ -115,6 +119,12 @@ fn main() {
     if let Some(at) = args.iter().position(|a| a == "--search") {
         platform::attach_console();
         println!("{}", serde_json::to_string_pretty(&search::report(&args[at + 1..].join(" "))).unwrap_or_default());
+        return;
+    }
+
+    if let Some(at) = args.iter().position(|a| a == "--jump-list") {
+        platform::attach_console();
+        println!("{}", serde_json::to_string_pretty(&ui::jump::report(&args[at + 1..].join(" "))).unwrap_or_default());
         return;
     }
 
@@ -261,6 +271,7 @@ fn main() {
     }
 
     let cfg = config::Config::load();
+    theme::set_low_end(cfg.performance.low_end);
     let bar_height = cfg.bar.height;
     let bar_bottom = cfg.bar.position == config::BarPosition::Bottom;
     let shared = Arc::new(state::Shared::new(cfg, demo));
@@ -276,7 +287,7 @@ fn main() {
 
     let screen = platform::primary_screen();
     let y = if bar_bottom { screen.height - bar_height } else { 0.0 };
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(platform::BAR_TITLE)
             .with_decorations(false)
@@ -288,6 +299,14 @@ fn main() {
             .with_inner_size([screen.width, bar_height]),
         ..Default::default()
     };
+
+    // La biblioteca gráfica reserva de entrada bloques de cientos de megas, pensados para juegos:
+    // aquí todo cabe en unos pocos.
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        let base = setup.device_descriptor.clone();
+        setup.device_descriptor =
+            Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) });
+    }
 
     let app_shared = shared.clone();
     let result = eframe::run_native(

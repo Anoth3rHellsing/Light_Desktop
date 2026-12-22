@@ -15,15 +15,20 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Cada cuánto se repasan solas: recorre disco y registro, y en un disco viejo se nota.
+pub fn scan_interval(low_end: bool) -> Duration {
+    Duration::from_secs(if low_end { 3600 } else { 180 })
+}
+
 /// Escanea las aplicaciones al arrancar, cuando se pide y cada pocos minutos
 /// (así las que se instalan después aparecen solas).
 fn app_scanner(shared: Arc<Shared>) {
-    const INTERVAL: Duration = Duration::from_secs(180);
-    let mut last = Instant::now() - INTERVAL;
+    let mut last: Option<Instant> = None;
     loop {
+        let interval = scan_interval(shared.low_end());
         let requested = shared.rescan.swap(false, Ordering::Relaxed);
         // El repaso periódico espera si se está jugando: recorre disco y registro.
-        if requested || (last.elapsed() >= INTERVAL && !shared.playing()) {
+        if requested || (last.is_none_or(|at| at.elapsed() >= interval) && !shared.playing()) {
             shared.catalog.write().scanning = true;
             shared.repaint_all();
             let started = Instant::now();
@@ -37,7 +42,7 @@ fn app_scanner(shared: Arc<Shared>) {
                 catalog.scans += 1;
                 catalog.last_scan_ms = started.elapsed().as_millis();
             }
-            last = Instant::now();
+            last = Some(Instant::now());
             shared.repaint_all();
         }
         std::thread::sleep(Duration::from_millis(400));
@@ -66,6 +71,7 @@ fn shell_poller(shared: Arc<Shared>) {
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
     let mut beat: u64 = 0;
+    let mut yielded = false;
     loop {
         // Con una barra escondida tras una pantalla completa se mira el ratón más a menudo, para
         // que aparezca en cuanto toque el borde; el resto del tiempo, un latido cada 250 ms.
@@ -105,7 +111,7 @@ fn shell_poller(shared: Arc<Shared>) {
             }
             if quick != *shared.quick.read() {
                 *shared.quick.write() = quick;
-                shared.repaint_bar();
+                shared.repaint_panel(); // y la barra
             }
         }
 
@@ -114,12 +120,13 @@ fn shell_poller(shared: Arc<Shared>) {
         if snapshot.idle_secs < 120 && !snapshot.foreground_exe.is_empty() {
             shared.usage.lock().record(&usage::today_key(), &snapshot.foreground_exe, dt);
         }
-        let changed = {
+        let (changed, marks_changed) = {
             let mut current = shared.shell.write();
             let relevant = !current.same_layout(&snapshot);
+            let marks = !current.same_marks(&snapshot);
             shared.monitor_count.store(snapshot.monitors.len().max(1), std::sync::atomic::Ordering::Relaxed);
             *current = snapshot;
-            relevant
+            (relevant, marks)
         };
 
         // Juego en marcha: se recalcula cuando cambian las ventanas, el catálogo o los ajustes.
@@ -139,8 +146,14 @@ fn shell_poller(shared: Arc<Shared>) {
             }
         }
 
+        let low_end = shared.low_end();
+        if yielded != (low_end && shared.playing()) {
+            yielded = !yielded;
+            crate::platform::yield_to_game(yielded);
+        }
+
         // Los iconos del escritorio no se releen mientras se juega: nadie los ve.
-        if !playing && last_items.elapsed() >= Duration::from_secs(4) {
+        if !playing && last_items.elapsed() >= Duration::from_secs(if low_end { 15 } else { 4 }) {
             last_items = Instant::now();
             let items = crate::platform::desktop_items();
             let mut current = shared.desktop_items.write();
@@ -154,6 +167,8 @@ fn shell_poller(shared: Arc<Shared>) {
         let pruned = shared.widgets.write().prune();
         if changed || pruned {
             shared.repaint_all();
+        } else if marks_changed {
+            shared.repaint_bar();
         }
 
         // La barra de Windows vuelve a esconderse sola al acabar el vistazo a la bandeja.
@@ -183,6 +198,13 @@ fn shell_poller(shared: Arc<Shared>) {
 fn health_prober(shared: Arc<Shared>) {
     std::thread::sleep(Duration::from_secs(4));
     loop {
+        // Abre un PowerShell: con LowEnd, solo cuando alguien va a leer el resultado.
+        while shared.low_end() && !shared.detail_wanted() {
+            std::thread::sleep(Duration::from_secs(1));
+            if shared.quitting() {
+                return;
+            }
+        }
         let probe = crate::platform::health_probe();
         *shared.probe.write() = probe;
         shared.repaint_all();
@@ -226,6 +248,7 @@ pub fn spawn_all(shared: &Arc<Shared>) {
     spawn("ld-health", move || health_prober(s));
 
     crate::system::spawn_sampler(shared.clone());
+    crate::boots::spawn(shared.clone());
     crate::mcp::spawn_server(shared.clone());
 
     let s = shared.clone();
@@ -326,7 +349,8 @@ fn startup_runner(shared: Arc<Shared>) {
 fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::update::Command>) {
     use crate::config::UpdateMode;
     use crate::update::{self, Command, Phase, Version};
-    use crate::widgets::ToastLevel;
+    use crate::state::Tab;
+    use crate::widgets::{ToastLevel, ToastLink};
     use std::sync::mpsc::RecvTimeoutError;
 
     let Some(exe) = update::exe_path() else { return };
@@ -377,12 +401,12 @@ fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::updat
                 if let Some(version) = status.latest.as_deref() {
                     current = Version::parse(version).unwrap_or(current);
                     pending = Some(version.to_string());
-                    shared.widgets.write().toast(&format!("LightDesktop {version} instalada"), "Entra en uso al reiniciar LightDesktop (Ajustes › Sistema).", ToastLevel::Success, 12);
+                    shared.toast(&format!("LightDesktop {version} instalada"), "Entra en uso al reiniciar LightDesktop (Ajustes › Sistema).", ToastLevel::Success, 12, Some(ToastLink::Tab(Tab::Settings)));
                 }
             }
             Phase::Available if before != Phase::Available => {
                 let version = status.latest.clone().unwrap_or_default();
-                shared.widgets.write().toast(&format!("Hay una versión nueva: {version}"), "Se instala desde Ajustes › Sistema.", ToastLevel::Info, 12);
+                shared.toast(&format!("Hay una versión nueva: {version}"), "Se instala desde Ajustes › Sistema.", ToastLevel::Info, 12, Some(ToastLink::Tab(Tab::Settings)));
             }
             _ => {}
         }

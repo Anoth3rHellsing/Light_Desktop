@@ -2,7 +2,7 @@
 
 use super::launcher::LauncherUi;
 use super::{components, wallpaper};
-use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, UiStyle, WallpaperStyle};
+use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, SameApp, UiStyle, WallpaperStyle};
 use crate::state::Shared;
 use crate::theme;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, UiBuilder};
@@ -46,7 +46,7 @@ fn card(ui: &mut egui::Ui, id: &str, label: &str, size: egui::Vec2, selected: bo
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, format!("{id}: {label}")));
     let picture = Rect::from_min_size(rect.min, size);
     let edge = if selected { Stroke::new(2.0, accent) } else { Stroke::new(1.0, if resp.hovered() { theme::text_dim() } else { theme::line_hi() }) };
-    ui.painter().rect_stroke(picture.expand(2.0), 4.0, edge, StrokeKind::Outside);
+    ui.painter().rect_stroke(picture.expand(2.0), theme::radius(4.0), edge, StrokeKind::Outside);
     let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
     ui.painter().text(pos2(picture.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, label, theme::body(13.0), color);
     (picture, resp.clicked())
@@ -156,6 +156,22 @@ fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut Launcher
     }
 }
 
+/// Por qué están apagados los controles de al lado.
+fn low_end_note(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(format!("LowEnd está encendido: {text}")).font(theme::body(12.5)).color(theme::text_dim()));
+}
+
+/// El interruptor que manda sobre los demás, el primero de «Rendimiento».
+fn low_end_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, edit: &mut Config, accent: Color32) {
+    ui.checkbox(&mut edit.performance.low_end, egui::RichText::new("LowEnd").font(theme::bold(15.0)));
+    note(ui, "Para equipos modestos: fondo quieto, sin efectos y con las mediciones al mínimo.");
+    if edit.performance.low_end {
+        note(ui, "Los demás ajustes no se pierden: al apagarlo vuelve todo como estaba. Con algo a pantalla completa delante, LightDesktop deja de medir y cede el equipo.");
+    } else if let Some(why) = shared.modest() {
+        ui.label(egui::RichText::new(format!("Recomendado en este equipo: {why}.")).font(theme::body(12.5)).color(accent));
+    }
+}
+
 pub fn note(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).font(theme::body(12.5)).color(theme::text_faint()));
 }
@@ -189,12 +205,7 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, state.settings == section, section.label()));
         let selected = state.settings == section;
         let p = ui.painter();
-        if selected {
-            p.rect(row, theme::radius(8.0), theme::alpha(accent, 0.16), Stroke::new(1.0, theme::alpha(accent, 0.5)), StrokeKind::Inside);
-        } else if resp.hovered() {
-            p.rect_filled(row, theme::radius(8.0), theme::white(0.06));
-        }
-        let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
+        let color = components::surface(p, row, 6.0, components::State::of(&resp).selected(selected), accent);
         p.text(pos2(row.left() + 14.0, row.center().y), Align2::LEFT_CENTER, section.label(), if selected { theme::bold(14.0) } else { theme::body(14.0) }, color);
         if resp.clicked() {
             state.settings = section;
@@ -235,16 +246,22 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
 #[allow(clippy::too_many_arguments)]
 fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg: &Config, edit: &mut Config, monitor_count: usize, shell: &crate::shell::Status, accent: Color32) {
     let _ = cfg;
+    let low = edit.performance.low_end;
     match state.settings {
         Section::Look => {
             ui.label("Estilo");
             ui.horizontal_wrapped(|ui| {
                 for style in UiStyle::ALL {
-                    if style_card(ui, style, edit.style == style, theme::accent(edit.accent)) {
-                        edit.style = style;
-                    }
+                    ui.add_enabled_ui(!(low && style == UiStyle::Glass), |ui| {
+                        if style_card(ui, style, edit.style == style, theme::accent(edit.accent)) {
+                            edit.style = style;
+                        }
+                    });
                 }
             });
+            if low && edit.style == UiStyle::Glass {
+                low_end_note(ui, "Cristal se ve como Lumen, sin transparencias ni brillos.");
+            }
             note(
                 ui,
                 match edit.style {
@@ -273,31 +290,47 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             });
             ui.add_space(6.0);
             ui.label("Fondo dinámico");
-            ui.horizontal_wrapped(|ui| {
-                for style in WallpaperStyle::ALL {
-                    if wallpaper_card(ui, style, edit.desktop.wallpaper == style, accent) {
-                        edit.desktop.wallpaper = style;
-                    }
-                }
-            });
-            if edit.desktop.wallpaper == WallpaperStyle::Image {
-                ui.add(egui::TextEdit::singleline(&mut edit.desktop.image_path).hint_text("Ruta de la imagen (PNG o JPG)").desired_width(f32::INFINITY));
+            if low {
+                low_end_note(ui, "el fondo es un degradado quieto y nada se mueve. Se apaga en Rendimiento.");
             }
-            ui.add_space(6.0);
-            ui.checkbox(&mut edit.motion, "Movimiento y giros en 3D");
+            ui.add_enabled_ui(!low, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for style in WallpaperStyle::ALL {
+                        if wallpaper_card(ui, style, edit.desktop.wallpaper == style, accent) {
+                            edit.desktop.wallpaper = style;
+                        }
+                    }
+                });
+                if edit.desktop.wallpaper == WallpaperStyle::Image {
+                    ui.add(egui::TextEdit::singleline(&mut edit.desktop.image_path).hint_text("Ruta de la imagen (PNG o JPG)").desired_width(f32::INFINITY));
+                }
+                ui.add_space(6.0);
+                ui.checkbox(&mut edit.motion, "Movimiento y giros en 3D");
+            });
             note(ui, "Sin marcar, los sólidos del Director se quedan quietos. También se paran solos si Windows tiene las animaciones apagadas o si el equipo no llega a dibujarlos con soltura.");
         }
         Section::Performance => {
-            ui.checkbox(&mut edit.performance.gpu, "Medir también la GPU");
-            ui.add_space(2.0);
-            ui.label("Con un juego abierto");
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut edit.performance.game_mode, GameMode::Off, "Medir igual");
-                ui.selectable_value(&mut edit.performance.game_mode, GameMode::Slow, "Medir despacio");
-                ui.selectable_value(&mut edit.performance.game_mode, GameMode::Pause, "No medir");
+            low_end_settings(ui, shared, edit, accent);
+            let low = edit.performance.low_end;
+            ui.add_space(8.0);
+            if low {
+                low_end_note(ui, &format!("la GPU no se mide; CPU y memoria, cada {} s o al abrir Dispositivo. Jugando, nada.", crate::state::LOW_END_SECS));
+            }
+            ui.add_enabled_ui(!low, |ui| {
+                ui.checkbox(&mut edit.performance.gpu, "Medir también la GPU");
+                ui.add_space(2.0);
+                ui.label("Con un juego abierto");
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut edit.performance.game_mode, GameMode::Off, "Medir igual");
+                    ui.selectable_value(&mut edit.performance.game_mode, GameMode::Slow, "Medir despacio");
+                    ui.selectable_value(&mut edit.performance.game_mode, GameMode::Pause, "No medir");
+                });
+                if edit.performance.game_mode == GameMode::Slow {
+                    ui.add(egui::Slider::new(&mut edit.performance.game_interval_secs, 2..=120).logarithmic(true).text("s entre medidas"));
+                }
             });
-            if edit.performance.game_mode == GameMode::Slow {
-                ui.add(egui::Slider::new(&mut edit.performance.game_interval_secs, 2..=120).logarithmic(true).text("s entre medidas"));
+            if low {
+                return;
             }
             let game = shared.game.read().clone();
             note(
@@ -321,14 +354,17 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             ui.add(egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0).text("alto"));
             ui.label("Con una aplicación a pantalla completa").on_hover_text("Qué hace la barra cuando un juego, un vídeo u otra aplicación ocupa toda la pantalla.");
             ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::Reveal, "Aparece con el ratón")
+                ui.add_enabled_ui(!low, |ui| ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::Reveal, "Aparece con el ratón"))
+                    .inner
                     .on_hover_text("Se esconde y sale al llevar el ratón al borde de la pantalla donde está la barra.");
                 ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::OnTop, "Siempre encima")
                     .on_hover_text("No se esconde nunca: tapa esa franja de la aplicación.");
                 ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::Yield, "Se aparta")
                     .on_hover_text("Se queda detrás hasta que la aplicación deja la pantalla completa.");
             });
-            if edit.bar.on_fullscreen == FullscreenBar::Reveal {
+            if low && edit.bar.on_fullscreen == FullscreenBar::Reveal {
+                low_end_note(ui, "la barra se aparta del todo, para no vigilar el ratón mientras juegas.");
+            } else if edit.bar.on_fullscreen == FullscreenBar::Reveal {
                 ui.add(egui::Slider::new(&mut edit.bar.reveal_delay_ms, 0..=1000).step_by(50.0).suffix(" ms").text("de espera"))
                     .on_hover_text("Tiempo que el ratón tiene que quedarse en el borde antes de que salga la barra. Súbelo si te aparece sin querer.");
             }
@@ -347,7 +383,17 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     },
                 );
             }
+            ui.label("Ventanas de una misma aplicación");
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut edit.bar.same_app, SameApp::WhenFull, "Un botón si no caben")
+                    .on_hover_text("Cada ventana tiene su botón mientras quepan con su título; si no, las de cada aplicación se juntan en uno.");
+                ui.selectable_value(&mut edit.bar.same_app, SameApp::Always, "Siempre un botón");
+                ui.selectable_value(&mut edit.bar.same_app, SameApp::Never, "Un botón por ventana");
+            });
             ui.checkbox(&mut edit.bar.show_metrics, "Mostrar CPU, GPU, RAM y batería");
+            if low && edit.bar.show_metrics {
+                low_end_note(ui, &format!("sin GPU, y las cifras cambian cada {} s.", crate::state::LOW_END_SECS));
+            }
             if monitor_count > 1 {
                 ui.checkbox(&mut edit.bar.all_monitors, "Una barra en cada pantalla");
                 ui.add_enabled(edit.bar.all_monitors, egui::Checkbox::new(&mut edit.bar.windows_per_monitor, "Cada barra muestra las ventanas de su pantalla"));
@@ -371,18 +417,23 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             ui.columns(2, |cols| {
                 cols[0].checkbox(&mut edit.desktop.widgets.clock, "Reloj");
                 cols[0].checkbox(&mut edit.desktop.widgets.agents, "Agentes");
-                cols[0].checkbox(&mut edit.desktop.widgets.system, "Sistema");
-                cols[1].checkbox(&mut edit.desktop.widgets.health, "Salud");
+                cols[0].add_enabled(!low, egui::Checkbox::new(&mut edit.desktop.widgets.system, "Sistema"));
+                cols[1].add_enabled(!low, egui::Checkbox::new(&mut edit.desktop.widgets.health, "Salud"));
                 cols[1].checkbox(&mut edit.desktop.widgets.storage, "Espacio");
                 cols[1].checkbox(&mut edit.desktop.widgets.usage, "Uso de hoy");
             });
+            if low {
+                low_end_note(ui, "Sistema y Salud no salen en el escritorio (siguen en Director › Dispositivo) y el fondo no se mueve.");
+            }
             ui.add_space(6.0);
-            ui.label("Fondo dinámico");
-            ui.add(egui::Slider::new(&mut edit.desktop.fps, 5..=60).text("fps"));
-            note(ui, "Fotogramas por segundo del fondo. Menos fotogramas, menos consumo; 30 es fluido de sobra.");
-            ui.checkbox(&mut edit.desktop.reactive, "El fondo reacciona a la carga y a los agentes");
-            ui.checkbox(&mut edit.desktop.pause_when_covered, "Pausar si una ventana maximizada lo tapa");
-            ui.checkbox(&mut edit.desktop.pause_on_battery, "Pausar con batería");
+            ui.add_enabled_ui(!low, |ui| {
+                ui.label("Fondo dinámico");
+                ui.add(egui::Slider::new(&mut edit.desktop.fps, 5..=60).text("fps"));
+                note(ui, "Fotogramas por segundo del fondo. Menos fotogramas, menos consumo; 30 es fluido de sobra.");
+                ui.checkbox(&mut edit.desktop.reactive, "El fondo reacciona a la carga y a los agentes");
+                ui.checkbox(&mut edit.desktop.pause_when_covered, "Pausar si una ventana maximizada lo tapa");
+                ui.checkbox(&mut edit.desktop.pause_on_battery, "Pausar con batería");
+            });
         }
         Section::Startup => {
             if ui.checkbox(&mut edit.autostart, "Iniciar LightDesktop con Windows").changed() {
@@ -409,7 +460,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 let c = shared.catalog.read();
                 (c.apps.len(), c.last_scan_ms, c.scanning)
             };
-            note(ui, &if scanning { "Escaneando…".to_string() } else { format!("{count} entradas detectadas · último escaneo en {ms} ms · se repite cada 3 minutos") });
+            note(ui, &if scanning { "Escaneando…".to_string() } else { format!("{count} entradas detectadas · último escaneo en {ms} ms · se repite cada {} minutos", crate::workers::scan_interval(low).as_secs() / 60) });
             update_settings(ui, shared, state, edit);
         }
         Section::Shell => {

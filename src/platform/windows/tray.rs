@@ -14,9 +14,12 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Arc;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 
 const TIMER_KEEP_ON_TOP: usize = 1;
 const TIMER_REANNOUNCE: usize = 2;
+/// Solo por si se escapa algún aviso de `watch_explorer`.
+const KEEP_ON_TOP_MS: u32 = 1000;
 /// Mensaje interno de la bandeja de Explorer que hay que reenviar sin esperar respuesta.
 const WM_TRAY_POSTED: u32 = WM_USER + 372;
 
@@ -33,9 +36,10 @@ struct Host {
 }
 
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
-/// Globos de aviso pendientes de enseñar: (título, texto). Solo se guardan en modo shell.
-static BALLOONS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// Globos de aviso pendientes de enseñar: (título, texto, icono). Solo se guardan en modo shell.
+static BALLOONS: Mutex<Vec<(String, String, u64)>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static ORDER_HOOK: AtomicIsize = AtomicIsize::new(0);
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static NOTIFY_HWND: AtomicIsize = AtomicIsize::new(0);
 static FORWARD_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -61,7 +65,7 @@ pub fn tray_active() -> bool {
 
 /// Los globos de aviso que han pedido los programas desde la última vez. Con Explorer los
 /// dibuja él; sin Explorer se perderían.
-pub fn tray_take_balloons() -> Vec<(String, String)> {
+pub fn tray_take_balloons() -> Vec<(String, String, u64)> {
     std::mem::take(&mut *BALLOONS.lock())
 }
 
@@ -170,6 +174,26 @@ unsafe fn keep_on_top(own: HWND) {
     }
 }
 
+/// Windows avisa en cuanto Explorer cambia el orden de sus ventanas. Un icono puesto mientras su
+/// bandeja está encima de la nuestra no nos llega nunca, así que no vale con mirar cada tanto.
+unsafe fn watch_explorer() {
+    let old = ORDER_HOOK.swap(0, Ordering::Relaxed);
+    if old != 0 {
+        let _ = UnhookWinEvent(HWINEVENTHOOK(old as *mut c_void));
+    }
+    let Some(explorer) = tray_window() else { return };
+    let hook = SetWinEventHook(EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER, None, Some(on_reorder), pid_of(explorer), 0, WINEVENT_OUTOFCONTEXT);
+    ORDER_HOOK.store(hook.0 as isize, Ordering::Relaxed);
+}
+
+unsafe extern "system" fn on_reorder(_hook: HWINEVENTHOOK, _event: u32, hwnd: HWND, _object: i32, _child: i32, _thread: u32, _time: u32) {
+    let own = TRAY_HWND.load(Ordering::SeqCst);
+    // El orden de las ventanas principales es cosa del escritorio; lo demás son controles de dentro.
+    if own != 0 && hwnd == GetDesktopWindow() {
+        keep_on_top(hwnd_of(own));
+    }
+}
+
 unsafe fn run_host() {
     let instance: HINSTANCE = GetModuleHandleW(None).map(|m| m.into()).unwrap_or_default();
     let tray_class = WNDCLASSW {
@@ -233,6 +257,7 @@ unsafe fn run_host() {
         );
         NOTIFY_HWND.store(child.map_or(0, id_of), Ordering::SeqCst);
     }
+    taskband::attach(hwnd, instance);
     TRAY_HWND.store(id_of(hwnd), Ordering::SeqCst);
     apply_bounds();
     TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
@@ -245,7 +270,8 @@ unsafe fn run_host() {
     keep_on_top(hwnd);
     // Como shell no hay bandeja de Explorer con la que disputarse el sitio: sobra vigilar.
     if !crate::platform::is_shell() {
-        SetTimer(Some(hwnd), TIMER_KEEP_ON_TOP, 100, None);
+        watch_explorer();
+        SetTimer(Some(hwnd), TIMER_KEEP_ON_TOP, KEEP_ON_TOP_MS, None);
     }
     // Pide a todos los programas que vuelvan a registrar sus iconos.
     announce_taskbar();
@@ -381,6 +407,7 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             } else if wparam.0 == TIMER_REANNOUNCE {
                 let _ = KillTimer(Some(hwnd), TIMER_REANNOUNCE);
                 keep_on_top(hwnd);
+                watch_explorer(); // es otro proceso
                 announce_taskbar();
             }
             LRESULT(0)
@@ -396,6 +423,11 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         }
         WM_CLOSE => {
             let _ = KillTimer(Some(hwnd), TIMER_KEEP_ON_TOP);
+            let hook = ORDER_HOOK.swap(0, Ordering::Relaxed);
+            if hook != 0 {
+                let _ = UnhookWinEvent(HWINEVENTHOOK(hook as *mut c_void));
+            }
+            taskband::detach(hwnd);
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
@@ -457,16 +489,12 @@ unsafe fn on_icon_message(bytes: &[u8]) -> bool {
     };
     let balloon = crate::platform::is_shell() && message.flags & wire::NIF_INFO != 0 && !message.info.trim().is_empty();
     if balloon {
+        let (tip, id) = HOST.lock().as_ref().and_then(|host| host.model.find(message.hwnd, message.uid, &message.guid)).map(|entry| (entry.tip.clone(), entry.id)).unwrap_or_default();
         // Sin título, el nombre del icono dice al menos de quién viene.
-        let title = if message.info_title.trim().is_empty() {
-            let host = HOST.lock();
-            host.as_ref().and_then(|host| host.model.find(message.hwnd, message.uid, &message.guid)).map(|entry| entry.tip.clone()).unwrap_or_default()
-        } else {
-            message.info_title.clone()
-        };
+        let title = if message.info_title.trim().is_empty() { tip } else { message.info_title.clone() };
         let mut balloons = BALLOONS.lock();
         if balloons.len() < 8 {
-            balloons.push((title, message.info.clone()));
+            balloons.push((title, message.info.clone(), id));
         }
     }
     if applied.changed || balloon {
@@ -492,7 +520,7 @@ fn icon_corner(bytes: &[u8]) -> Option<isize> {
 
 /// Copia un HICON a RGBA premultiplicado. Se dibuja sobre negro y sobre blanco: lo que cambia
 /// entre los dos es transparencia. Vale igual para iconos con canal alfa y con máscara.
-unsafe fn icon_to_image(icon: HICON) -> Option<IconImage> {
+pub(super) unsafe fn icon_to_image(icon: HICON) -> Option<IconImage> {
     let mut info = ICONINFO::default();
     GetIconInfo(icon, &mut info).ok()?;
     let has_color = !info.hbmColor.is_invalid();
@@ -601,6 +629,11 @@ pub fn tray_click(id: u64, button: TrayButton, double: bool) {
         }
         events
     });
+}
+
+/// Se ha pulsado el globo de aviso de un programa: él sabrá qué abrir.
+pub fn tray_balloon_click(id: u64) {
+    send_events(id, |_| vec![wire::NIN_BALLOONUSERCLICK]);
 }
 
 /// El ratón pasa por encima: algunos programas actualizan entonces su texto.

@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       solo:
-        description: "«comparativa»: solo mide Explorer frente a LightDesktop; «win-tab»: solo abre el selector muchas veces"
+        description: "«comparativa»: solo mide Explorer frente a LightDesktop; «win-tab»: solo abre el selector muchas veces; «prueba-X»: solo .github/scripts/pruebas/X.ps1"
         default: ""
 
 concurrency:
@@ -86,6 +86,15 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/win-tab.ps1 -Exe target\release\LightDesktop.exe -Out ci-out
 
+      # Pruebas sueltas, cada una en su fichero de `.github/scripts/pruebas/`: con `solo` se lanza una
+      # (prueba-X), y sin él pasan todas, antes de la de humo porque esa acaba cerrando Explorer.
+      - name: Pruebas sueltas
+        if: inputs.solo == '' || startsWith(inputs.solo, 'prueba-')
+        shell: pwsh
+        env:
+          SOLO: ${{ inputs.solo }}
+        run: ./.github/scripts/pruebas.ps1 -Exe target\release\LightDesktop.exe -Out ci-out -Solo ($env:SOLO -replace '^prueba-', '')
+
       - name: Prueba de humo
         if: inputs.solo == ''
         shell: pwsh
@@ -153,7 +162,7 @@ jobs:
       # Deja el último informe (logs, selftest y capturas) en la rama `ci-results` (o `ci-results-dev`),
       # para poder verlo desde el propio repositorio sin descargar artefactos.
       - name: Publicar informe en la rama de resultados
-        if: always() && !startsWith(inputs.solo, 'win-tab') && github.event_name != 'pull_request'
+        if: always() && !startsWith(inputs.solo, 'win-tab') && !startsWith(inputs.solo, 'prueba-') && github.event_name != 'pull_request'
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

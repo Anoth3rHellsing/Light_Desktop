@@ -37,6 +37,21 @@ fn text_result(text: impl Into<String>, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": text.into() }], "isError": is_error })
 }
 
+/// Progreso e insignia de una ventana. De la insignia, el tamaño y el color del centro: basta para
+/// saber si la imagen ha llegado bien.
+fn window_marks_json(window: &crate::state::WinInfo) -> Value {
+    let badge = (window.badge != 0).then(|| crate::platform::window_badge(window.hwnd)).flatten().map(|image| {
+        let at = ((image.height / 2 * image.width + image.width / 2) * 4) as usize;
+        json!({ "size": image.width, "center": image.rgba[at..at + 3].iter().map(|c| format!("{c:02x}")).collect::<String>() })
+    });
+    json!({
+        "exe": window.exe.rsplit(['\\', '/']).next().unwrap_or_default(),
+        "hwnd": window.hwnd,
+        "progress": window.progress.map(|p| json!({ "kind": format!("{:?}", p.kind).to_lowercase(), "percent": (p.value * 100.0).round() as u32 })),
+        "badge": badge,
+    })
+}
+
 /// Definición de las herramientas. Es estática: el puente stdio puede anunciarla sin la app abierta.
 pub fn tool_definitions() -> Value {
     let task_items = json!({
@@ -96,14 +111,15 @@ pub fn tool_definitions() -> Value {
         {
             "name": "notify",
             "title": "Aviso en pantalla",
-            "description": "Muestra un aviso breve en el escritorio del usuario (por ejemplo, al terminar una tarea larga).",
+            "description": "Muestra un aviso breve en una esquina de la pantalla, por encima de las ventanas (por ejemplo, al terminar una tarea larga). Con un juego o un vídeo a pantalla completa espera a que termine.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "title": { "type": "string" },
                     "message": { "type": "string" },
                     "level": { "type": "string", "enum": ["info", "success", "warning", "error"] },
-                    "seconds": { "type": "integer", "description": "Duración en pantalla (2-60, por defecto 8)." }
+                    "seconds": { "type": "integer", "description": "Duración en pantalla (2-60, por defecto 8)." },
+                    "open": { "type": "string", "enum": ["director", "library", "agents", "device", "optimize", "settings"], "description": "Pestaña del Director que se abre al pulsarlo (opcional)." }
                 },
                 "required": ["title"]
             }
@@ -271,6 +287,7 @@ pub fn system_status_json(shared: &Arc<Shared>) -> Value {
             crate::system::Sampling::Live => json!({ "mode": "live", "every_secs": 1 }),
             crate::system::Sampling::Slow(secs) => json!({ "mode": "slow", "every_secs": secs }),
             crate::system::Sampling::Paused => json!({ "mode": "paused" }),
+            crate::system::Sampling::Spaced(secs) => json!({ "mode": "low_end", "every_secs": secs }),
         },
         "game": shared.game.read().as_ref().map(|g| json!({ "name": g.name, "foreground": g.foreground })),
         "disks": m.disks.iter().map(|d| json!({
@@ -324,8 +341,8 @@ fn call_tool(shared: &Arc<Shared>, name: &str, args: &Value) -> Result<String, S
                 return Err("falta 'title'".into());
             }
             let seconds = args.get("seconds").and_then(Value::as_u64).unwrap_or(8);
-            shared.widgets.write().toast(title, arg_str(args, "message"), ToastLevel::parse(arg_str(args, "level")), seconds);
-            shared.repaint_all();
+            let link = crate::state::Tab::parse(arg_str(args, "open")).map(crate::widgets::ToastLink::Tab);
+            shared.toast(title, arg_str(args, "message"), ToastLevel::parse(arg_str(args, "level")), seconds, link);
             Ok("Aviso mostrado.".into())
         }
         "system_status" => serde_json::to_string_pretty(&system_status_json(shared)).map_err(|e| e.to_string()),
@@ -573,6 +590,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "minimized": beat.minimized.load(Relaxed),
                     "director_open": shared.ui.lock().launcher_open,
                     "director_frames": beat.director_frames.load(Relaxed),
+                    "desktop_frames": beat.desktop_frames.load(Relaxed),
                     "software_drawing": crate::theme::software_drawing(),
                     "director_ms": beat.director_ms.load(Relaxed),
                     "turns_given": beat.turns_given.load(Relaxed),
@@ -586,11 +604,21 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "volume": quick.volume.map(|v| json!({ "percent": (v.level * 100.0).round() as u32, "muted": v.muted })),
                     "network": quick.network.id(),
                 });
+                let info = shared.panel_info.read();
+                state["shell"]["panel"] = json!({
+                    "monitor": shared.panel_monitor(),
+                    "closed": *shared.panel_closed.lock(),
+                    "output": info.output.is_some(),
+                    "network": info.network.is_some(),
+                    "brightness": info.brightness.map(|level| (level * 100.0).round() as u32),
+                    "bluetooth": info.bluetooth.as_ref().map(|b| b.on),
+                });
             }
             {
                 let items = shared.desktop_items.read();
                 state["shell"]["desktop"] = json!({ "items": items.len(), "names": items.iter().take(60).map(|item| item.name.clone()).collect::<Vec<_>>() });
             }
+            state["jump_lists"] = crate::ui::jump::stats();
             state["startup"] = shared.startup.read().to_json();
             {
                 // Sin títulos: solo cuántas ventanas hay y qué programas piden atención.
@@ -598,6 +626,15 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 state["shell"]["windows"] = json!({
                     "count": shell.windows.len(),
                     "attention": shell.windows.iter().filter(|w| w.attention).map(|w| w.exe.rsplit(['\\', '/']).next().unwrap_or_default().to_string()).collect::<Vec<_>>(),
+                    "marks": shell.windows.iter().filter(|w| w.progress.is_some() || w.badge != 0).map(window_marks_json).collect::<Vec<_>>(),
+                });
+            }
+            {
+                // Qué hay dibujado y dónde, para las pruebas; tampoco lleva títulos.
+                let bar = shared.taskbar.lock();
+                state["shell"]["taskbar"] = json!({
+                    "buttons": bar.buttons.iter().map(|b| json!({ "monitor": b.monitor, "exe": b.exe.rsplit(['\\', '/']).next().unwrap_or_default(), "windows": b.windows, "rect": b.rect })).collect::<Vec<_>>(),
+                    "cards": bar.cards.iter().map(|(hwnd, rect)| json!({ "window": hwnd, "rect": rect })).collect::<Vec<_>>(),
                 });
             }
             state["update"] = shared.update.read().to_json();
@@ -630,11 +667,12 @@ pub fn spawn_server(shared: Arc<Shared>) {
         }
         let Some((server, port)) = server else {
             eprintln!("MCP: no hay ningún puerto libre entre {base} y {}", base.saturating_add(9));
-            shared.widgets.write().toast(
+            shared.toast(
                 "MCP sin puerto libre",
                 &format!("No se pudo abrir ningún puerto entre {base} y {}.", base.saturating_add(9)),
                 ToastLevel::Warning,
                 12,
+                None,
             );
             return;
         };

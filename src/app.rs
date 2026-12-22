@@ -3,9 +3,10 @@
 
 use crate::config::FullscreenBar;
 use crate::platform::{self, BarLayer, Monitor};
-use crate::state::{bar_viewport, desktop_viewport, launcher_viewport, peek_viewport, switcher_viewport, Shared};
+use crate::state::{bar_viewport, desktop_viewport, launcher_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
 use crate::theme;
-use crate::ui::{bar, desktop, launcher, switcher};
+use crate::ui::{bar, desktop, launcher, quick_panel, switcher, toasts};
+use crate::widgets::{ToastLevel, ToastLink};
 use eframe::egui;
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -18,9 +19,11 @@ pub struct LightDesktopApp {
     desktops: Vec<Arc<Mutex<desktop::DesktopUi>>>,
     launcher: Arc<Mutex<launcher::LauncherUi>>,
     switcher: Arc<Mutex<switcher::SwitcherUi>>,
-    peek_placed: Arc<Mutex<Option<[i32; 4]>>>,
+    peek_ui: Arc<Mutex<switcher::PeekUi>>,
+    toasts: Arc<Mutex<toasts::ToastsUi>>,
+    panel: Arc<Mutex<quick_panel::PanelUi>>,
     last_maintenance: Instant,
-    styled: Option<(crate::config::Accent, crate::config::UiStyle)>,
+    styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
     bar_hidden: bool,
     /// Barras secundarias que tienen hueco reservado en pantalla.
     placed_bars: usize,
@@ -49,7 +52,9 @@ impl LightDesktopApp {
             desktops: Vec::new(),
             launcher: Arc::new(Mutex::new(launcher::LauncherUi::default())),
             switcher: Default::default(),
-            peek_placed: Default::default(),
+            peek_ui: Default::default(),
+            toasts: Default::default(),
+            panel: Default::default(),
             last_maintenance: Instant::now() - Duration::from_secs(10),
             styled: None,
             bar_hidden: false,
@@ -78,7 +83,7 @@ impl LightDesktopApp {
             return;
         }
         self.last_maintenance = Instant::now();
-        let bar_cfg = self.shared.config.read().bar.clone();
+        let bar_cfg = self.shared.view_config().bar;
 
         let bars = if !bar_cfg.enabled {
             0
@@ -109,6 +114,8 @@ impl LightDesktopApp {
                     (FullscreenBar::Reveal, true) => BarLayer::Reveal,
                 };
                 platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height, layer);
+                let shared = self.shared.clone();
+                platform::watch_drags(&platform::bar_title(index), move || shared.repaint_bar());
             }
             // Monitores desconectados o barras desactivadas: devuelven su hueco.
             for index in bars..self.placed_bars.max(bars) {
@@ -139,7 +146,7 @@ impl LightDesktopApp {
             };
             if self.removable.as_ref() != Some(&now) {
                 for name in self.removable.iter().flat_map(|before| now.iter().filter(|name| !before.contains(name))) {
-                    self.shared.widgets.write().toast(&format!("Se ha conectado {name}"), "Ábrelo desde el Explorador de archivos; se expulsa en Director › Dispositivo.", crate::widgets::ToastLevel::Info, 8);
+                    self.shared.toast(&format!("Se ha conectado {name}"), "Pulsa aquí para abrirlo. Se expulsa en Director › Dispositivo.", ToastLevel::Info, 8, Some(ToastLink::Path(format!("{name}\\"))));
                 }
                 // Hasta la primera lectura de discos no se sabe qué estaba ya puesto.
                 if !self.shared.metrics.read().disks.is_empty() {
@@ -169,19 +176,16 @@ impl LightDesktopApp {
             self.shared.repaint_bar();
         } else if want_tray {
             self.tray_prune_tick = self.tray_prune_tick.wrapping_add(1);
-            if self.tray_prune_tick % 12 == 0 {
+            if self.tray_prune_tick % 4 == 0 || theme::low_end() {
                 platform::tray_prune();
             }
             // Los globos de aviso de los programas salen como avisos de LightDesktop.
             let balloons = platform::tray_take_balloons();
             if !balloons.is_empty() {
-                let mut widgets = self.shared.widgets.write();
-                for (title, text) in balloons {
+                for (title, text, icon) in balloons {
                     let title = if title.trim().is_empty() { "Aviso" } else { title.as_str() };
-                    widgets.toast(title, &text, crate::widgets::ToastLevel::Info, 8);
+                    self.shared.toast(title, &text, ToastLevel::Info, 8, Some(ToastLink::TrayIcon(icon)));
                 }
-                drop(widgets);
-                self.shared.repaint_all();
             }
         }
     }
@@ -201,7 +205,7 @@ impl eframe::App for LightDesktopApp {
         beat.minimized.store(ctx.input(|i| i.viewport().minimized) == Some(true), std::sync::atomic::Ordering::Relaxed);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.shared.ui_beat.frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.shared.ui_beat.bar_wanted.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -211,14 +215,15 @@ impl eframe::App for LightDesktopApp {
             return;
         }
         // El estilo visual se fija antes de dibujar nada: todas las ventanas leen la misma paleta.
-        let look = {
-            let cfg = self.shared.config.read();
-            (cfg.accent, cfg.style)
-        };
+        let cfg = self.shared.view_config();
+        let look = (cfg.accent, cfg.style, cfg.performance.low_end);
         theme::set_style(look.1);
+        theme::set_low_end(look.2);
         if self.styled != Some(look) {
             theme::install_style(&ctx, theme::accent(look.0));
             self.styled = Some(look);
+            // Sin nada que se mueva basta una imagen en cola: una pantalla menos de memoria por ventana.
+            frame.set_wgpu_surface_config(if look.2 { eframe::SurfaceConfig::LOW_LATENCY } else { eframe::WgpuConfiguration::default().surface });
             self.shared.repaint_all();
         }
         let monitors = self.monitors();
@@ -231,9 +236,10 @@ impl eframe::App for LightDesktopApp {
         // La barra del monitor principal es esta misma ventana.
         bar::draw(ui, &self.shared, &mut self.bars[0].lock(), 0);
 
-        let cfg = self.shared.config.read().clone();
         let bar_height = if cfg.bar.enabled { cfg.bar.height } else { 0.0 };
         let bar_top = cfg.bar.position == crate::config::BarPosition::Top;
+
+        let mut viewports = Vec::new();
 
         // Barras de los demás monitores.
         if cfg.bar.enabled && cfg.bar.all_monitors {
@@ -242,6 +248,7 @@ impl eframe::App for LightDesktopApp {
                 let y = if bar_top { pos.y } else { pos.y + size.y - bar_height };
                 let shared = self.shared.clone();
                 let state = self.bars[index].clone();
+                viewports.push(bar_viewport(index));
                 ctx.show_viewport_deferred(
                     bar_viewport(index),
                     egui::ViewportBuilder::default()
@@ -278,6 +285,7 @@ impl eframe::App for LightDesktopApp {
                 }
                 let shared = self.shared.clone();
                 let state = self.desktops[index].clone();
+                viewports.push(desktop_viewport(index));
                 ctx.show_viewport_deferred(
                     desktop_viewport(index),
                     egui::ViewportBuilder::default()
@@ -302,6 +310,7 @@ impl eframe::App for LightDesktopApp {
             let rect = switcher::geometry(count, &monitors[monitor]);
             let shared = self.shared.clone();
             let state = self.switcher.clone();
+            viewports.push(switcher_viewport());
             ctx.show_viewport_deferred(
                 switcher_viewport(),
                 egui::ViewportBuilder::default()
@@ -319,13 +328,15 @@ impl eframe::App for LightDesktopApp {
             platform::show_previews(platform::SWITCHER_TITLE, &[]);
         }
 
-        // La miniatura del botón que tiene el ratón encima.
+        // Las miniaturas del botón que tiene el ratón encima.
         let peek = self.shared.peek.lock().clone().filter(|p| cfg.bar.enabled && p.monitor < monitors.len());
         if let Some(peek) = peek {
             let monitor = &monitors[peek.monitor];
-            let (rect, scale) = (switcher::peek_geometry(&peek, monitor, bar_height, bar_top), monitor.scale);
+            let (rect, layout) = switcher::peek_geometry(&peek, monitor, bar_height, bar_top);
+            let scale = monitor.scale;
             let shared = self.shared.clone();
-            let placed = self.peek_placed.clone();
+            let state = self.peek_ui.clone();
+            viewports.push(peek_viewport());
             ctx.show_viewport_deferred(
                 peek_viewport(),
                 egui::ViewportBuilder::default()
@@ -334,15 +345,69 @@ impl eframe::App for LightDesktopApp {
                     .with_taskbar(false)
                     .with_resizable(false)
                     .with_active(false)
-                    .with_mouse_passthrough(true)
                     .with_always_on_top()
                     .with_position(rect.min)
                     .with_inner_size(rect.size()),
-                move |ui, _class| switcher::draw_peek(ui, &shared, &mut placed.lock(), &peek, rect, scale),
+                move |ui, _class| switcher::draw_peek(ui, &shared, &mut state.lock(), &peek, &layout, rect, scale),
             );
         } else {
-            *self.peek_placed.lock() = None;
+            self.peek_ui.lock().closed();
             platform::show_previews(platform::PEEK_TITLE, &[]);
+        }
+
+        // El panel rápido, junto al reloj que lo abrió.
+        let mut beside = None;
+        let panel = self.shared.panel_monitor();
+        if panel.is_some_and(|index| !cfg.bar.enabled || index >= monitors.len()) {
+            self.shared.close_panel("sin barra");
+        } else if let Some(index) = panel {
+            let scale = monitors[index].scale;
+            let (rect, wide) = quick_panel::geometry(quick_panel::parts(&self.shared), &monitors[index], bar_height, bar_top);
+            let shared = self.shared.clone();
+            let state = self.panel.clone();
+            viewports.push(panel_viewport());
+            if index == 0 {
+                beside = Some(rect.left());
+            }
+            ctx.show_viewport_deferred(
+                panel_viewport(),
+                egui::ViewportBuilder::default()
+                    .with_title(platform::PANEL_TITLE)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_resizable(false)
+                    .with_always_on_top()
+                    .with_position(rect.min)
+                    .with_inner_size(rect.size()),
+                move |ui, _class| quick_panel::draw(ui, &shared, &mut state.lock(), rect, scale, wide),
+            );
+        }
+
+        // Los avisos: su ventana solo existe mientras hay alguno que enseñar.
+        if let Some(stack) = toasts::stack(&ctx, &self.shared, &monitors[0], bar_height, cfg.bar.enabled && bar_top, beside) {
+            let shared = self.shared.clone();
+            let state = self.toasts.clone();
+            if state.lock().is_new(&stack) {
+                ctx.request_repaint_of(toasts_viewport());
+            }
+            viewports.push(toasts_viewport());
+            ctx.show_viewport_deferred(
+                toasts_viewport(),
+                egui::ViewportBuilder::default()
+                    .with_title(platform::TOASTS_TITLE)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_resizable(false)
+                    .with_active(false)
+                    // Solo hasta el primer dibujo: lo quita `place_toasts`.
+                    .with_mouse_passthrough(cfg!(windows))
+                    .with_always_on_top()
+                    .with_position(stack.rect.min)
+                    .with_inner_size(stack.rect.size()),
+                move |ui, _class| toasts::draw(ui, &shared, &mut state.lock(), &stack),
+            );
+        } else {
+            *self.toasts.lock() = Default::default();
         }
 
         let (launcher_open, launcher_monitor) = {
@@ -353,6 +418,7 @@ impl eframe::App for LightDesktopApp {
             let (pos, size) = monitor_geometry(&monitors[launcher_monitor]);
             let shared = self.shared.clone();
             let state = self.launcher.clone();
+            viewports.push(launcher_viewport());
             ctx.show_viewport_deferred(
                 launcher_viewport(),
                 egui::ViewportBuilder::default()
@@ -368,6 +434,7 @@ impl eframe::App for LightDesktopApp {
                 },
             );
         }
+        self.shared.set_viewports(&ctx, viewports);
     }
 
     fn on_exit(&mut self) {

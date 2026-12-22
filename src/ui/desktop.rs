@@ -1,19 +1,19 @@
 //! Capa de escritorio: fondo dinámico, widgets e iconos del Escritorio agrupados por tipo.
 
-use super::components::{self, Icon};
+use super::components::{self, Icon, State};
 use super::{cards, wallpaper};
 use crate::config::{BarPosition, Config, WallpaperStyle};
 use crate::state::{DesktopItem, Shared, Tab, DESKTOP_GROUPS};
 use crate::system::{self, health};
 use crate::theme;
-use crate::widgets::{AgentStatus, ToastLevel};
+use crate::widgets::AgentStatus;
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, StrokeKind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const MARGIN: f32 = 28.0;
+const MARGIN: f32 = 24.0;
 pub const WIDGET_W: f32 = 340.0;
-const GAP: f32 = 14.0;
+const GAP: f32 = 12.0;
 const PAD: f32 = 18.0;
 
 pub struct DesktopUi {
@@ -80,7 +80,10 @@ pub fn w_clock(p: &Painter, _shared: &Shared, o: Pos2, accent: Color32, _t: f64)
     components::panel(p, rect, 0.62);
     let now = chrono::Local::now();
     let time = p.text(pos2(o.x + PAD, o.y + 54.0), Align2::LEFT_CENTER, now.format("%H:%M").to_string(), theme::display(58.0), theme::text());
-    p.text(pos2(time.right() + 8.0, o.y + 68.0), Align2::LEFT_CENTER, now.format("%S").to_string(), theme::display(18.0), theme::alpha(accent, 0.9));
+    // El segundero obliga a redibujar la pantalla entera cada segundo.
+    if !theme::still() {
+        p.text(pos2(time.right() + 8.0, o.y + 68.0), Align2::LEFT_CENTER, now.format("%S").to_string(), theme::display(18.0), theme::alpha(accent, 0.9));
+    }
     let date = super::long_date(&now);
     components::caps(p, pos2(o.x + PAD + 2.0, o.y + 102.0), Align2::LEFT_CENTER, &date, 11.0, theme::text_dim());
     h
@@ -133,6 +136,7 @@ pub fn w_system(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64)
         &match m.sampling {
             system::Sampling::Live => format!("{} de {} · encendido {}", system::fmt_bytes(m.mem_used), system::fmt_bytes(m.mem_total), system::fmt_duration(m.uptime_secs)),
             system::Sampling::Slow(secs) => format!("{} de {} · juego abierto, cada {secs} s", system::fmt_bytes(m.mem_used), system::fmt_bytes(m.mem_total)),
+            system::Sampling::Spaced(secs) => format!("{} de {} · cada {secs} s", system::fmt_bytes(m.mem_used), system::fmt_bytes(m.mem_total)),
             system::Sampling::Paused => "Juego abierto · medición en pausa".to_string(),
         },
         theme::body(11.0),
@@ -166,7 +170,7 @@ pub fn w_storage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64
             theme::body(11.5),
             theme::text_dim(),
         );
-        components::meter(p, Rect::from_min_size(pos2(o.x + PAD, y + 19.0), vec2(WIDGET_W - PAD * 2.0, 5.0)), used, components::disk_color(used, accent));
+        components::meter(p, Rect::from_min_size(pos2(o.x + PAD, y + 19.0), vec2(WIDGET_W - PAD * 2.0, 5.0)), used, if health::counts(d) { components::disk_color(used, accent) } else { accent });
         y += 40.0;
     }
     h
@@ -317,11 +321,7 @@ fn draw_stack(
         let cell = Rect::from_min_size(pos2(origin.x + 8.0 + col as f32 * CELL, origin.y + 44.0 + row as f32 * CELL), vec2(CELL, CELL)).shrink(3.0);
         let resp = ui.interact(cell, ui.scope_id().with(("desk", &item.path)), Sense::click());
         let selected = state.selected.as_deref() == Some(item.path.as_str());
-        if selected {
-            p.rect(cell, theme::radius(8.0), theme::alpha(accent, 0.14), Stroke::new(1.0, theme::alpha(accent, 0.55)), StrokeKind::Inside);
-        } else if resp.hovered() {
-            p.rect_filled(cell, theme::radius(8.0), theme::white(0.07));
-        }
+        components::surface(&p, cell, 6.0, State::of(&resp).selected(selected), accent);
         let icon_rect = Rect::from_center_size(pos2(cell.center().x, cell.top() + 30.0), vec2(40.0, 40.0));
         match shared.icons.get(&item.path) {
             Some(texture) => {
@@ -349,39 +349,6 @@ fn draw_stack(
 
 // ---------------------------------------------------------------------------
 
-fn toast_color(level: ToastLevel, accent: Color32) -> Color32 {
-    match level {
-        ToastLevel::Info => accent,
-        ToastLevel::Success => theme::OK,
-        ToastLevel::Warning => theme::WARN,
-        ToastLevel::Error => theme::BAD,
-    }
-}
-
-/// Avisos (herramienta `notify` y errores propios), centrados arriba.
-pub fn draw_toasts(p: &Painter, shared: &Shared, area: Rect, accent: Color32) {
-    let toasts = shared.widgets.read().toasts.clone();
-    let mut y = area.top() + 8.0;
-    for toast in toasts.iter().rev().take(3) {
-        let w = 420.0f32.min(area.width() - 40.0);
-        let h = if toast.message.is_empty() { 44.0 } else { 62.0 };
-        // Entra y sale con un fundido corto.
-        let age = toast.created.elapsed().as_secs_f32();
-        let left = toast.until.saturating_duration_since(Instant::now()).as_secs_f32();
-        let fade = (age / 0.2).min(1.0).min(left / 0.4).clamp(0.0, 1.0);
-        let rect = Rect::from_min_size(pos2(area.center().x - w / 2.0, y - (1.0 - fade) * 8.0), vec2(w, h));
-        let color = toast_color(toast.level, accent);
-        p.rect(rect, theme::radius(10.0), theme::alpha(theme::panel(), 0.96 * fade), Stroke::new(1.0, theme::alpha(color, 0.5 * fade)), StrokeKind::Inside);
-        components::gloss(p, rect, 10.0, fade);
-        p.rect_filled(Rect::from_min_size(rect.left_top() + vec2(0.0, 10.0), vec2(3.0, h - 20.0)), 1.5, theme::alpha(color, fade));
-        components::text_fit(p, pos2(rect.left() + 18.0, rect.top() + 22.0), Align2::LEFT_CENTER, w - 36.0, &toast.title, theme::bold(13.5), theme::alpha(theme::text(), fade));
-        if !toast.message.is_empty() {
-            components::text_fit(p, pos2(rect.left() + 18.0, rect.top() + 42.0), Align2::LEFT_CENTER, w - 36.0, &toast.message, theme::body(12.5), theme::alpha(theme::text_dim(), fade));
-        }
-        y += h + 8.0;
-    }
-}
-
 fn animating(cfg: &Config, shared: &Shared, monitor: usize) -> bool {
     if !wallpaper::is_animated(cfg.desktop.wallpaper) {
         return false;
@@ -408,7 +375,7 @@ fn animating(cfg: &Config, shared: &Shared, monitor: usize) -> bool {
 }
 
 /// Dibuja la capa de escritorio de un monitor: el fondo siempre y, en el monitor elegido
-/// en Ajustes, también los iconos, los widgets y los avisos.
+/// en Ajustes, también los iconos y los widgets.
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, monitor: usize) {
     let (target, monitor_count) = {
         let shell = shared.shell.read();
@@ -421,11 +388,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         state.last_place = Instant::now();
     }
 
-    let cfg = shared.config.read().clone();
+    shared.ui_beat.desktop_frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let cfg = shared.view_config();
     let accent = theme::accent(cfg.accent);
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
     let p = ui.painter().clone();
+    // El escritorio tampoco toma el foco: un clic en él cierra el panel rápido desde aquí.
+    if shared.panel_monitor().is_some() && ui.input(|i| i.pointer.any_pressed()) {
+        shared.close_panel("clic en el escritorio");
+    }
 
     // --- Fondo ---------------------------------------------------------------------------
     let moving = animating(&cfg, shared, monitor);
@@ -440,6 +412,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let image = if cfg.desktop.wallpaper == WallpaperStyle::Image {
         wallpaper_image(&ctx, &mut state.image, &cfg.desktop.image_path)
     } else {
+        state.image = None;
         None
     };
     wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image });
@@ -455,14 +428,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
             shared.open_launcher(Some(Tab::Director));
             ui.close();
         }
-        ui.menu_button("Fondo", |ui| {
-            for style in WallpaperStyle::ALL {
-                if ui.radio(cfg.desktop.wallpaper == style, style.label()).clicked() {
-                    shared.update_config(|c| c.desktop.wallpaper = style);
-                    ui.close();
+        if !cfg.performance.low_end {
+            ui.menu_button("Fondo", |ui| {
+                for style in WallpaperStyle::ALL {
+                    if ui.radio(cfg.desktop.wallpaper == style, style.label()).clicked() {
+                        shared.update_config(|c| c.desktop.wallpaper = style);
+                        ui.close();
+                    }
                 }
-            }
-        });
+            });
+        }
         if ui.button("Dispositivo").clicked() {
             shared.open_launcher(Some(Tab::Device));
             ui.close();
@@ -488,7 +463,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         }
     }
 
-    // Iconos, widgets y avisos viven en un solo monitor; los demás solo llevan el fondo.
+    // Iconos y widgets viven en un solo monitor; los demás solo llevan el fondo.
     if monitor == cfg.desktop.content_monitor.min(monitor_count - 1) {
         // --- Widgets: columnas desde la derecha ----------------------------------------------
         let toggles = &cfg.desktop.widgets;
@@ -529,7 +504,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
                 let rect = Rect::from_min_size(origin, vec2(WIDGET_W, height));
                 let resp = ui.interact(rect, ui.scope_id().with(("widget", name)), Sense::click());
                 if resp.hovered() {
-                    p.rect_stroke(rect, 10.0, Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
+                    p.rect_stroke(rect, theme::radius(10.0), Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
                 }
                 if resp.clicked() {
                     shared.open_launcher(Some(tab));
@@ -561,24 +536,21 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
                 sy += height + GAP;
             }
         }
-
-        draw_toasts(&p, shared, area, accent);
     }
 
     // --- Cuándo repintar -------------------------------------------------------------------
-    let has_toasts = !shared.widgets.read().toasts.is_empty();
     let covered = shared.shell.read().is_covered(monitor);
     let wait = if moving {
         Duration::from_secs_f32(1.0 / cfg.desktop.fps.max(1) as f32)
-    } else if has_toasts {
-        Duration::from_millis(50)
     } else if covered {
-        // Nadie lo ve. Cuando se destapa, o cambia cualquier ventana, el sondeo lo despierta.
-        Duration::from_secs(60)
+        // Nadie lo ve, ni siquiera la hora: ni una vez por minuto, que sin gráfica cada dibujo a
+        // pantalla completa cuesta más de un segundo de procesador. Al destaparse lo despierta el sondeo.
+        return ctx.request_repaint_after(Duration::from_secs(600));
     } else if shared.playing() {
         Duration::from_secs(5)
     } else {
-        Duration::from_secs(1)
+        Duration::from_secs(if theme::still() { 5 } else { 1 })
     };
-    ctx.request_repaint_after(wait);
+    // Los avisos los retira el hilo de sondeo, que ya pide repintar.
+    ctx.request_repaint_after(super::rest(wait, wait.max(Duration::from_secs(60))));
 }
