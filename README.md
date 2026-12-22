@@ -292,9 +292,9 @@ No cambia tus ajustes: al apagarlo vuelven como estaban. En la máquina de la CI
 
 | CPU de LightDesktop | Normal | LowEnd |
 |---|---|---|
-| Escritorio a la vista | 8,2 % | 0,3 % |
-| Una ventana delante | 1,2 % | 0,2 % |
-| Un juego delante | 1,1 % | 0 % |
+| Escritorio a la vista | 8 – 9,5 % | 0,3 % |
+| Una ventana delante | 1 – 1,2 % | 0,1 – 0,2 % |
+| Un juego delante | 1 – 1,1 % | menos de 0,5 % |
 
 No se ha probado en un equipo antiguo de verdad.
 
