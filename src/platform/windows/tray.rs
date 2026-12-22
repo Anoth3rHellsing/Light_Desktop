@@ -233,6 +233,7 @@ unsafe fn run_host() {
         );
         NOTIFY_HWND.store(child.map_or(0, id_of), Ordering::SeqCst);
     }
+    taskband::attach(hwnd, instance);
     TRAY_HWND.store(id_of(hwnd), Ordering::SeqCst);
     apply_bounds();
     TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
@@ -337,6 +338,7 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         }
         WM_CLOSE => {
             let _ = KillTimer(Some(hwnd), TIMER_KEEP_ON_TOP);
+            taskband::detach(hwnd);
             let _ = DestroyWindow(hwnd);
             LRESULT(0)
         }
@@ -433,7 +435,7 @@ fn icon_corner(bytes: &[u8]) -> Option<isize> {
 
 /// Copia un HICON a RGBA premultiplicado. Se dibuja sobre negro y sobre blanco: lo que cambia
 /// entre los dos es transparencia. Vale igual para iconos con canal alfa y con máscara.
-unsafe fn icon_to_image(icon: HICON) -> Option<IconImage> {
+pub(super) unsafe fn icon_to_image(icon: HICON) -> Option<IconImage> {
     let mut info = ICONINFO::default();
     GetIconInfo(icon, &mut info).ok()?;
     let has_color = !info.hbmColor.is_invalid();

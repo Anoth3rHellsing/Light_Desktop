@@ -120,12 +120,13 @@ fn shell_poller(shared: Arc<Shared>) {
         if snapshot.idle_secs < 120 && !snapshot.foreground_exe.is_empty() {
             shared.usage.lock().record(&usage::today_key(), &snapshot.foreground_exe, dt);
         }
-        let changed = {
+        let (changed, marks_changed) = {
             let mut current = shared.shell.write();
             let relevant = !current.same_layout(&snapshot);
+            let marks = !current.same_marks(&snapshot);
             shared.monitor_count.store(snapshot.monitors.len().max(1), std::sync::atomic::Ordering::Relaxed);
             *current = snapshot;
-            relevant
+            (relevant, marks)
         };
 
         // Juego en marcha: se recalcula cuando cambian las ventanas, el catálogo o los ajustes.
@@ -166,6 +167,8 @@ fn shell_poller(shared: Arc<Shared>) {
         let pruned = shared.widgets.write().prune();
         if changed || pruned {
             shared.repaint_all();
+        } else if marks_changed {
+            shared.repaint_bar();
         }
 
         // La barra de Windows vuelve a esconderse sola al acabar el vistazo a la bandeja.
