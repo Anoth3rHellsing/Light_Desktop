@@ -79,14 +79,19 @@ unsafe extern "system" fn taskband_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
             log.remove(0);
         }
         {
-            log.push(format!("{:+} {:x} {:x}", msg as i64 - WM_USER as i64, wparam.0, lparam.0));
+            log.push(format!("{}{:+} {:x} {:x}", if InSendMessage().as_bool() { "" } else { "p" }, msg as i64 - WM_USER as i64, wparam.0, lparam.0));
         }
     }
     if let Some((window, request)) = wire::parse(msg, wparam.0, lparam.0) {
         apply(window, request);
     }
     if let Some(explorer) = explorer_taskband() {
-        // Esperando a que acabe: el programa puede destruir su icono en cuanto volvamos.
+        // Como ha llegado: los valores van sin esperar respuesta (así una avalancha no se atasca
+        // en el camino) y las imágenes sí, porque el programa las destruye en cuanto volvamos.
+        if !InSendMessage().as_bool() {
+            let _ = PostMessageW(Some(explorer), msg, wparam, lparam);
+            return LRESULT(0);
+        }
         let mut result = 0usize;
         SendMessageTimeoutW(explorer, msg, wparam, lparam, SMTO_ABORTIFHUNG, 1000, Some(&mut result));
         return LRESULT(result as isize);
