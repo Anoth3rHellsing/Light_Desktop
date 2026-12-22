@@ -17,10 +17,12 @@ Lleva dentro un servidor **MCP** local: Claude Code y cualquier otra aplicación
 | **Iconos ordenados** | Lo que hay en tu carpeta Escritorio aparece agrupado en Accesos, Carpetas, Documentos, Imágenes, Código, Comprimidos… No mueve ni renombra ningún archivo: solo cambia cómo se ven. |
 | **Widgets** | Reloj, agentes, sistema, salud, espacio en disco y uso de hoy. Más los que publique cualquier programa por MCP o por HTTP. |
 | **Director** | Lanzador a pantalla completa con seis pestañas: Director, Biblioteca, Agentes, Dispositivo, Optimizar y Ajustes. `Ctrl+Alt+Espacio` lo abre desde cualquier sitio. |
-| **Catálogo de apps** | Lee las aplicaciones instaladas en el primer arranque y vuelve a mirar cada 3 minutos: menú Inicio, apps de la Store, Steam y Epic Games. Las clasifica solo y tú (o un agente) puedes corregirlo con clic derecho › *Mover a…* |
+| **Catálogo de apps** | Lee las aplicaciones instaladas en el primer arranque y vuelve a mirar cada 3 minutos: menú Inicio, apps de la Store, Steam y Epic Games. Las clasifica solo y tú (o un agente) puedes corregirlo con clic derecho › *Mover a…* Ese mismo menú trae lo que la app ofrece en la barra de Windows: sus tareas, lo anclado y lo último que abrió. |
+| **Avisos** | Los de LightDesktop, los agentes y los programas salen junto a la barra, por encima de lo que tengas abierto y sin quitarte el teclado. Con el ratón encima no se van; a pantalla completa esperan a que acabes. |
 | **3D** | Cada categoría del Director es un sólido de cristal con su propia forma, y las fichas de las apps se inclinan hacia el ratón. Son unas decenas de triángulos por sólido, sin sombreadores: alrededor de 0,1 ms de CPU por fotograma en la prueba automática, y nada con el Director cerrado. Se paran solos si Windows tiene las animaciones apagadas o si el equipo no llega, y se apagan en Ajustes › Apariencia. |
 | **Estilos** | Tres aspectos para toda la interfaz, además del color de acento: *Lumen* (el original), *Cristal* (vidrio translúcido con brillo, al estilo Aero) y *Grafito* (gris neutro, opaco, esquinas rectas). |
 | **Modo juego** | Cuando hay abierto un juego de tu categoría Juegos, la medición del equipo baja de ritmo o se pausa, y el fondo animado y el repaso de aplicaciones se detienen. |
+| **LowEnd** | Un interruptor para equipos muy modestos: fondo quieto, nada animado y casi nada de medición. Ver [LowEnd](#lowend). |
 | **Salud y uso** | Nota de 0 a 100 a partir del estado de salud que Windows da de los discos, espacio libre, memoria, desgaste de la batería y reinicios pendientes. Tiempo de pantalla por aplicación, hoy y los últimos días. Todo se queda en tu equipo. |
 
 ![El Director: categorías, apps sugeridas y lo que está pasando ahora](docs/director.jpg)
@@ -63,6 +65,7 @@ LightDesktop.exe                 Inicia LightDesktop
   --update-check                 Mira si hay una versión más nueva publicada, sin instalarla (JSON)
   --update-install               Descarga e instala la última versión si es más nueva (JSON)
   --update-token                 Guarda el token de GitHub que le llegue por la entrada estándar (vacío: lo borra)
+  --jump-list <aplicación>       Lo que esa app ofrece en su menú: tareas, anclados y recientes (JSON)
   --search <texto>               Lo que encuentra el buscador además de las aplicaciones (JSON)
   --toolkit                      Abre Another's Toolbox (pide permiso de administrador)
   --toolkit-status               Dice si está instalado y si es la versión que lleva el programa (JSON)
@@ -277,6 +280,24 @@ Mientras el juego es la ventana activa, además: el fondo animado se queda quiet
 
 **Qué cuenta como juego:** todo lo que esté en la categoría Juegos de la Biblioteca —lo que LightDesktop clasifica solo (Steam, Epic, juegos de la Store, accesos directos reconocidos) y lo que tú muevas ahí con clic derecho › *Mover a…*—, menos los lanzadores de las tiendas (tener Steam abierto no es estar jugando). Se reconoce por el ejecutable que está en marcha: el del acceso directo, cualquiera dentro de la carpeta de instalación del juego o el paquete de la Store. Si un juego no se detecta, muévelo a Juegos; si algo que no es un juego activa el modo, sácalo de esa categoría.
 
+### LowEnd
+
+*Ajustes › Rendimiento › LowEnd* (también se ofrece en la bienvenida). Para un equipo con poca memoria, sin tarjeta gráfica o que solo se usa para jugar:
+
+- El fondo es un degradado quieto y nada se mueve: ni transiciones ni 3D. Cristal se ve como Lumen, sin transparencias.
+- La GPU no se mide; CPU y memoria, cada 15 s. Los widgets Sistema y Salud no salen en el escritorio; siguen en Director › Dispositivo.
+- Con algo a pantalla completa no se mide nada, la barra se aparta del todo y LightDesktop baja su prioridad y devuelve a Windows la memoria que no usa.
+
+No cambia tus ajustes: al apagarlo vuelven como estaban. En la máquina de la CI (2 hilos, dibujando por software):
+
+| CPU de LightDesktop | Normal | LowEnd |
+|---|---|---|
+| Escritorio a la vista | 8,2 % | 0,3 % |
+| Una ventana delante | 1,2 % | 0,2 % |
+| Un juego delante | 1,1 % | 0 % |
+
+No se ha probado en un equipo antiguo de verdad.
+
 ## Bandeja del sistema (experimental)
 
 *Ajustes › Barra › Bandeja en la barra.* Requiere tener oculta la barra de Windows.
@@ -284,6 +305,8 @@ Mientras el juego es la ventana activa, además: el fondo animado se queda quiet
 Los iconos de segundo plano (Discord, Steam, la nube, el antivirus…) pasan a dibujarse en la barra de LightDesktop, a la izquierda de los ajustes rápidos. Clic, doble clic, clic derecho y clic central llegan al programa como en la bandeja de Windows; al pasar el ratón se ve su texto. Si hay más de seis, una flecha despliega el resto.
 
 Cómo funciona: cuando un programa llama a `Shell_NotifyIcon`, Windows entrega el mensaje a la ventana de clase `Shell_TrayWnd` que esté más arriba. LightDesktop crea una invisible, la mantiene por encima de la de Explorer y atiende ese protocolo. Es la misma técnica que usa [RetroBar](https://github.com/dremin/RetroBar) a través de [ManagedShell](https://github.com/cairoshell/ManagedShell), cuyo código sirvió de referencia del protocolo. Todo lo que llega se reenvía además a Explorer, que conserva su propia bandeja al día: al apagar la opción o cerrar LightDesktop no se pierde ningún icono.
+
+Con ella llegan también el **progreso** (una descarga, una copia) y las **insignias** (mensajes sin leer) que los programas ponen en su botón de la barra de Windows. Sin ella, con Explorer debajo, no hay forma de verlos.
 
 Lo que no hace:
 
@@ -326,10 +349,20 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 - **El Explorador de archivos sigue disponible** como aplicación: las carpetas se abren en sus ventanas de siempre sin que Explorer vuelva a quedarse con el escritorio.
 - **La bandeja del sistema es la de LightDesktop**, siempre encendida (sin Explorer no hay otra). Los globos de aviso de los programas salen como avisos de LightDesktop.
 - **Volumen y red en la barra**, junto al reloj: la rueda sube y baja el volumen, un clic silencia y el botón derecho abre los ajustes de sonido; el icono de red dice si hay internet, solo red local o nada, y abre los ajustes de red.
+- **El reloj abre un panel propio** en la pantalla donde se pulsa: calendario, volumen, brillo, red, Bluetooth y batería. Lo que el equipo no tiene no sale. La salida de sonido se ve, pero se cambia en los ajustes de sonido: Windows no da una forma documentada de hacerlo.
 - **Las ventanas que piden atención** (un mensaje nuevo, una descarga terminada) laten en ámbar en la barra hasta que las miras.
 - **Unidades USB.** Avisa al conectar una y la expulsa desde *Director › Dispositivo*: la desmonta con todo guardado y, si algún programa tiene archivos abiertos en ella, lo dice en vez de forzarla. (Sin probar todavía con una unidad de verdad: las pruebas automáticas no tienen ninguna.)
 
-**Lo que todavía no hace como shell** (cada punto es un issue del plan): los iconos del escritorio no tienen el menú contextual de Windows ni se pueden renombrar o arrastrar; no hay calendario al pulsar el reloj, ni controles de Bluetooth, brillo o idioma del teclado; `Win+V` no hace nada; no hay escritorios virtuales; y las notificaciones modernas y las apps de la Store pueden no funcionar.
+**Lo que todavía no hace como shell** (cada punto es un issue del plan): los iconos del escritorio no tienen el menú contextual de Windows ni se pueden renombrar o arrastrar; no se puede cambiar el idioma del teclado desde la barra; y `Win+V` no hace nada.
+
+**Límites que no dependen de nosotros,** medidos en la CI:
+
+- **Notificaciones modernas** (correo, Teams, el antivirus): Windows no deja leerlas a un programa sin empaquetar. Los globos clásicos de la bandeja sí salen.
+- **La Configuración moderna no se abre sin Explorer.** LightDesktop abre el panel clásico de cada cosa cuando lo hay; pantalla e impresoras no tienen.
+- **Escritorios virtuales:** los lleva Explorer y no hay una forma documentada de sustituirlo.
+- **Apps de la Store:** se abren, pero Game Bar y las de Xbox están sin probar.
+
+Si necesitas algo de esto, usa LightDesktop encima de Explorer, que es como viene.
 
 ## Actualizaciones
 
