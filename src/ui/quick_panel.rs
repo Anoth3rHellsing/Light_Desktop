@@ -70,12 +70,6 @@ pub struct Info {
     pub bluetooth_stuck: bool,
 }
 
-pub static TRACE: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
-pub fn trace(what: String) {
-    let mut t = TRACE.lock();
-    if t.last().is_none_or(|l| l.split_once(' ').map(|x| x.1) != Some(what.as_str())) { t.push(format!("{} {what}", chrono::Local::now().format("%S%.3f"))); }
-}
-
 impl Shared {
     /// El monitor en el que está abierto.
     pub fn panel_monitor(&self) -> Option<usize> {
@@ -310,8 +304,13 @@ fn settle(ctx: &egui::Context, shared: &Shared, state: &mut PanelUi, opened: Ins
             state.had_focus = true;
             state.away = None;
         }
-        // Un clic en la barra o en el escritorio lo cierra desde allí; si no ha habido, es que
-        // Windows se lo ha dado por su cuenta.
+        // Lo cierra también el propio escritorio, pero a veces el clic solo le llega como foco.
+        PanelFocus::Desktop => {
+            shared.close_panel("clic en el escritorio");
+            return false;
+        }
+        // Un clic en la barra lo cierra desde allí; si no ha habido, es que Windows se lo ha dado
+        // por su cuenta.
         PanelFocus::Lost => {
             state.away.get_or_insert_with(Instant::now);
             if !platform::mouse_pressed() {
@@ -332,7 +331,6 @@ fn settle(ctx: &egui::Context, shared: &Shared, state: &mut PanelUi, opened: Ins
         }
         PanelFocus::Moving => {}
     }
-    trace(format!("PANEL {:?} pulsado {} fuera {} retomado {}", platform::panel_focus(), state.pressed, state.away.is_some(), state.retaken));
     // Perder el foco despierta a la ventana; a partir de ahí se mira hasta saber en qué queda.
     if state.away.is_some() || !state.had_focus {
         ctx.request_repaint_after(Duration::from_millis(80));

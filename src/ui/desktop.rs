@@ -427,10 +427,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let ctx = ui.ctx().clone();
     let p = ui.painter().clone();
     // El escritorio tampoco toma el foco: un clic en él cierra el panel rápido desde aquí.
-    let seen: Vec<String> = ui.input(|i| i.events.iter().filter(|e| matches!(e, egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::PointerMoved(_) | egui::Event::WindowFocused(_))).map(|e| format!("{e:?}")).collect());
-    if !seen.is_empty() {
-        super::quick_panel::trace(format!("ESCRITORIO {monitor} panel {:?} pulsado {} {}", shared.panel_monitor(), ui.input(|i| i.pointer.any_pressed()), seen.join(";")));
-    }
     if shared.panel_monitor().is_some() && ui.input(|i| i.pointer.any_pressed()) {
         shared.close_panel("clic en el escritorio");
     }

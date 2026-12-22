@@ -3,7 +3,7 @@
 
 use super::index::call;
 use super::*;
-use crate::platform::{Bluetooth, PanelFocus, PANEL_TITLE};
+use crate::platform::{Bluetooth, PanelFocus, DESKTOP_TITLE, PANEL_TITLE};
 use windows::core::{s, PCSTR};
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
 use windows::Devices::Enumeration::DeviceInformation;
@@ -305,7 +305,11 @@ pub fn panel_focus() -> PanelFocus {
         match own_window(PANEL_TITLE) {
             Some(own) if own == front => PanelFocus::Own,
             Some(_) if front.is_invalid() => PanelFocus::Moving,
-            Some(_) if is_backstage(front) => PanelFocus::Lost,
+            Some(_) if is_backstage(front) => {
+                let mut at = POINT::default();
+                let over = GetCursorPos(&mut at).is_ok() && WindowFromPoint(at) == front;
+                if over && title_of(front).starts_with(DESKTOP_TITLE) { PanelFocus::Desktop } else { PanelFocus::Lost }
+            }
             Some(_) => PanelFocus::Other,
             None => PanelFocus::Moving,
         }

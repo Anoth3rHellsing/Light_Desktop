@@ -175,6 +175,8 @@ pub enum PanelFocus {
     Moving,
     /// Lo tiene la barra o el escritorio, que no lo quieren para nada.
     Lost,
+    /// El escritorio, con el ratón encima: han pulsado en él.
+    Desktop,
     /// Otra ventana.
     Other,
 }
