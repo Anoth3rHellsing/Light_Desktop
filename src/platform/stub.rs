@@ -405,6 +405,9 @@ pub fn hotkey_report() -> Vec<(super::Hotkey, &'static str, bool)> {
 pub fn hide_minimized_windows() -> bool {
     true
 }
+pub fn yield_to_game(on: bool) {
+    preview_note("preview-actions.log", &format!("yield_to_game {on}"));
+}
 pub fn animations_enabled() -> bool {
     true
 }

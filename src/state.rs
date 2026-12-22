@@ -202,6 +202,9 @@ impl IconCache {
     }
 }
 
+/// Con LowEnd, segundos entre medidas de CPU y memoria si nadie las está mirando.
+pub const LOW_END_SECS: u32 = 15;
+
 /// Peticiones de la interfaz que cruzan ventanas (barra -> lanzador, etc.).
 pub struct UiState {
     pub launcher_open: bool,
@@ -292,6 +295,8 @@ pub struct UiBeat {
     pub bar_wanted: std::sync::atomic::AtomicBool,
     /// Fotogramas del Director, lo que tardó el último (ms) y turnos cedidos a la barra.
     pub director_frames: AtomicU64,
+    /// Fotogramas de la capa de escritorio, sumando todos los monitores.
+    pub desktop_frames: AtomicU64,
     pub director_ms: AtomicU64,
     pub turns_given: AtomicU64,
 }
@@ -305,6 +310,7 @@ impl Default for UiBeat {
             minimized: Default::default(),
             bar_wanted: Default::default(),
             director_frames: AtomicU64::new(0),
+            desktop_frames: AtomicU64::new(0),
             director_ms: AtomicU64::new(0),
             turns_given: AtomicU64::new(0),
         }
@@ -423,10 +429,22 @@ impl Shared {
         }
     }
 
-    pub fn repaint_desktop(&self) {
+    /// Solo han cambiado unas cifras: basta un dibujo. (`request_repaint` pide siempre dos, por si
+    /// algo tiene que recolocarse, y con esto se pagaría el doble cada segundo.)
+    pub fn repaint_bar_once(&self) {
         if let Some(ctx) = self.ctx.get() {
             for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_of(desktop_viewport(monitor));
+                ctx.request_repaint_after_for(std::time::Duration::from_millis(1), bar_viewport(monitor));
+            }
+        }
+    }
+
+    pub fn repaint_desktop(&self) {
+        if let Some(ctx) = self.ctx.get() {
+            // Un dibujo y no dos cuando la pantalla entera sale cara (ver `repaint_bar_once`).
+            let wait = std::time::Duration::from_millis(crate::theme::still() as u64);
+            for monitor in 0..self.monitor_count() {
+                ctx.request_repaint_after_for(wait, desktop_viewport(monitor));
             }
         }
     }
@@ -466,14 +484,40 @@ impl Shared {
         *self.detail_until.lock() > Instant::now()
     }
 
+    /// La configuración que se aplica, con lo que LowEnd simplifica (ver `Config::effective`).
+    pub fn view_config(&self) -> Config {
+        self.config.read().effective()
+    }
+
+    pub fn low_end(&self) -> bool {
+        self.config.read().performance.low_end
+    }
+
+    /// Por qué convendría encender LowEnd en este equipo, si es que conviene.
+    pub fn modest(&self) -> Option<String> {
+        let m = self.metrics.read();
+        crate::system::modest(m.physical_cores, m.mem_total, crate::theme::software_drawing())
+    }
+
     /// Juego abierto, si el modo juego está activado en Ajustes.
     pub fn active_game(&self) -> Option<GameState> {
         let game = self.game.read().clone()?;
+        if self.low_end() {
+            return Some(game);
+        }
         (self.config.read().performance.game_mode != crate::config::GameMode::Off).then_some(game)
     }
 
     /// Ritmo de medición que toca: normal, o el del modo juego mientras haya un juego abierto.
     pub fn sampling(&self) -> Sampling {
+        if self.low_end() {
+            // Mientras se juega, nada; y si no, casi nada salvo que se esté mirando.
+            return match (self.playing(), self.detail_wanted()) {
+                (true, _) => Sampling::Paused,
+                (_, true) => Sampling::Live,
+                _ => Sampling::Spaced(LOW_END_SECS),
+            };
+        }
         if self.game.read().is_none() {
             return Sampling::Live;
         }
@@ -486,7 +530,11 @@ impl Shared {
     }
 
     /// Se está jugando ahora mismo (juego delante y modo juego activo): la interfaz también afloja.
+    /// Con LowEnd cuenta como juego cualquier cosa a pantalla completa: no hace falta conocerlo.
     pub fn playing(&self) -> bool {
+        if self.low_end() && self.shell.read().fullscreen_monitor.is_some() {
+            return true;
+        }
         self.active_game().is_some_and(|g| g.foreground)
     }
 

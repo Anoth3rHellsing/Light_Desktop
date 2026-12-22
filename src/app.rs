@@ -20,7 +20,7 @@ pub struct LightDesktopApp {
     switcher: Arc<Mutex<switcher::SwitcherUi>>,
     peek_placed: Arc<Mutex<Option<[i32; 4]>>>,
     last_maintenance: Instant,
-    styled: Option<(crate::config::Accent, crate::config::UiStyle)>,
+    styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
     bar_hidden: bool,
     /// Barras secundarias que tienen hueco reservado en pantalla.
     placed_bars: usize,
@@ -78,7 +78,7 @@ impl LightDesktopApp {
             return;
         }
         self.last_maintenance = Instant::now();
-        let bar_cfg = self.shared.config.read().bar.clone();
+        let bar_cfg = self.shared.view_config().bar;
 
         let bars = if !bar_cfg.enabled {
             0
@@ -169,7 +169,7 @@ impl LightDesktopApp {
             self.shared.repaint_bar();
         } else if want_tray {
             self.tray_prune_tick = self.tray_prune_tick.wrapping_add(1);
-            if self.tray_prune_tick % 12 == 0 {
+            if self.tray_prune_tick % 4 == 0 || theme::low_end() {
                 platform::tray_prune();
             }
             // Los globos de aviso de los programas salen como avisos de LightDesktop.
@@ -201,7 +201,7 @@ impl eframe::App for LightDesktopApp {
         beat.minimized.store(ctx.input(|i| i.viewport().minimized) == Some(true), std::sync::atomic::Ordering::Relaxed);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.shared.ui_beat.frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.shared.ui_beat.bar_wanted.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -211,14 +211,15 @@ impl eframe::App for LightDesktopApp {
             return;
         }
         // El estilo visual se fija antes de dibujar nada: todas las ventanas leen la misma paleta.
-        let look = {
-            let cfg = self.shared.config.read();
-            (cfg.accent, cfg.style)
-        };
+        let cfg = self.shared.view_config();
+        let look = (cfg.accent, cfg.style, cfg.performance.low_end);
         theme::set_style(look.1);
+        theme::set_low_end(look.2);
         if self.styled != Some(look) {
             theme::install_style(&ctx, theme::accent(look.0));
             self.styled = Some(look);
+            // Sin nada que se mueva basta una imagen en cola: una pantalla menos de memoria por ventana.
+            frame.set_wgpu_surface_config(if look.2 { eframe::SurfaceConfig::LOW_LATENCY } else { eframe::WgpuConfiguration::default().surface });
             self.shared.repaint_all();
         }
         let monitors = self.monitors();
@@ -231,7 +232,6 @@ impl eframe::App for LightDesktopApp {
         // La barra del monitor principal es esta misma ventana.
         bar::draw(ui, &self.shared, &mut self.bars[0].lock(), 0);
 
-        let cfg = self.shared.config.read().clone();
         let bar_height = if cfg.bar.enabled { cfg.bar.height } else { 0.0 };
         let bar_top = cfg.bar.position == crate::config::BarPosition::Top;
 

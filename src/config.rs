@@ -226,6 +226,8 @@ pub enum GameMode {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct PerformanceConfig {
+    /// Para equipos modestos: manda sobre otros ajustes sin tocarlos (ver `Config::effective`).
+    pub low_end: bool,
     pub game_mode: GameMode,
     /// Segundos entre muestras con `GameMode::Slow`.
     pub game_interval_secs: u32,
@@ -235,7 +237,7 @@ pub struct PerformanceConfig {
 
 impl Default for PerformanceConfig {
     fn default() -> Self {
-        Self { game_mode: GameMode::Slow, game_interval_secs: 10, gpu: true }
+        Self { low_end: false, game_mode: GameMode::Slow, game_interval_secs: 10, gpu: true }
     }
 }
 
@@ -420,6 +422,33 @@ impl Config {
         }
     }
 
+    /// La configuración que se aplica de verdad. Con LowEnd encendido se simplifica aquí, y solo
+    /// aquí: lo que eligió el usuario sigue guardado tal cual y vuelve al apagarlo. Lo que dibuja
+    /// lee esta; lo que guarda (Ajustes), la original.
+    pub fn effective(&self) -> Config {
+        let mut cfg = self.clone();
+        if !cfg.performance.low_end {
+            return cfg;
+        }
+        cfg.motion = false;
+        if cfg.style == UiStyle::Glass {
+            cfg.style = UiStyle::Lumen;
+        }
+        cfg.desktop.wallpaper = WallpaperStyle::Static;
+        cfg.desktop.reactive = false;
+        // Uno vive de medir a cada segundo y el otro, de una consulta larga a Windows.
+        cfg.desktop.widgets.system = false;
+        cfg.desktop.widgets.health = false;
+        cfg.performance.gpu = false;
+        cfg.performance.game_mode = GameMode::Pause;
+        // Quien deja la barra encima lo sigue teniendo; lo que se ahorra es vigilar el ratón
+        // mientras se juega (y que la barra salga al mover la cámara contra el borde).
+        if cfg.bar.on_fullscreen == FullscreenBar::Reveal {
+            cfg.bar.on_fullscreen = FullscreenBar::Yield;
+        }
+        cfg
+    }
+
     pub fn same_as(&self, other: &Config) -> bool {
         serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
     }
@@ -521,6 +550,26 @@ mod tests {
         kept.sanitize();
         assert_eq!(kept.bar.on_fullscreen, FullscreenBar::OnTop);
         assert!(!serde_json::to_string(&kept).unwrap().contains("always_on_top"));
+    }
+
+    #[test]
+    fn low_end_rules_without_losing_anything() {
+        let mut cfg = Config { style: UiStyle::Glass, ..Default::default() };
+        cfg.desktop.wallpaper = WallpaperStyle::Terrain;
+        assert!(cfg.effective().same_as(&cfg), "apagado no cambia nada");
+        cfg.performance.low_end = true;
+        let now = cfg.effective();
+        assert_eq!((now.style, now.desktop.wallpaper, now.motion, now.performance.gpu), (UiStyle::Lumen, WallpaperStyle::Static, false, false));
+        assert_eq!(now.bar.on_fullscreen, FullscreenBar::Yield);
+        assert!(!now.desktop.widgets.system && now.desktop.widgets.clock);
+        // Lo elegido sigue en su sitio, también después de guardarlo y leerlo.
+        let mut back: Config = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        back.performance.low_end = false;
+        assert_eq!((back.style, back.desktop.wallpaper, back.motion), (UiStyle::Glass, WallpaperStyle::Terrain, true));
+        // Con la barra siempre encima no se discute.
+        cfg.bar.on_fullscreen = FullscreenBar::OnTop;
+        assert_eq!(cfg.effective().bar.on_fullscreen, FullscreenBar::OnTop);
+        assert!(!serde_json::from_str::<Config>(r#"{"performance":{"gpu":false}}"#).unwrap().performance.low_end);
     }
 
     #[test]

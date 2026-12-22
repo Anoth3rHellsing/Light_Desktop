@@ -11,6 +11,8 @@ pub mod solid;
 pub mod switcher;
 pub mod wallpaper;
 
+use std::time::Duration;
+
 const WEEKDAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 const MONTHS: [&str; 12] = [
     "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
@@ -34,6 +36,19 @@ pub fn short_date(now: &chrono::DateTime<chrono::Local>) -> String {
     let day: String = WEEKDAYS[now.weekday().num_days_from_monday() as usize].chars().take(3).collect();
     let month: String = MONTHS[now.month0() as usize].chars().take(3).collect();
     format!("{day} {} {month}", now.day())
+}
+
+/// Cuánto puede dormir una ventana que solo enseña la hora y lo que le avisen los demás hilos.
+/// Nunca más allá del cambio de minuto; con LowEnd cuenta `check` en vez de `normal`.
+pub fn rest(normal: Duration, check: Duration) -> Duration {
+    use chrono::Timelike;
+    let now = chrono::Local::now();
+    to_next_minute(now.second(), now.timestamp_subsec_millis()).min(if crate::theme::low_end() { check } else { normal })
+}
+
+fn to_next_minute(second: u32, millis: u32) -> Duration {
+    // Un pelo después, para no dibujar otra vez la hora vieja.
+    Duration::from_millis(60_050u64.saturating_sub(second as u64 * 1000 + millis as u64).max(50))
 }
 
 /// "hace 12 s", "hace 4 min", "hace 2 h"
@@ -60,6 +75,13 @@ mod tests {
         let d = chrono::Local.with_ymd_and_hms(2026, 12, 16, 9, 5, 0).unwrap();
         assert_eq!(long_date(&d), "miércoles, 16 de diciembre");
         assert_eq!(short_date(&d), "mié 16 dic");
+    }
+
+    #[test]
+    fn waits_for_the_next_minute() {
+        assert_eq!(to_next_minute(0, 0), Duration::from_millis(60_050));
+        assert_eq!(to_next_minute(59, 900), Duration::from_millis(150));
+        assert_eq!(to_next_minute(60, 500), Duration::from_millis(50)); // segundo intercalar
     }
 
     #[test]

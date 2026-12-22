@@ -176,7 +176,7 @@ pub fn exe_label(exe: &str) -> String {
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor: usize) {
     let primary = monitor == 0;
     let rect = ui.max_rect();
-    let cfg = shared.config.read().clone();
+    let cfg = shared.view_config();
     let accent = theme::accent(cfg.accent);
     let painter = ui.painter().clone();
     let top_bar = cfg.bar.position == crate::config::BarPosition::Top;
@@ -426,7 +426,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         right = area.left() - 6.0;
 
         // Modo juego: avisa de que las cifras de al lado ya no van en tiempo real.
-        if metrics.sampling != Sampling::Live {
+        if metrics.sampling.for_game() {
             let detail = match metrics.sampling {
                 Sampling::Slow(secs) => format!("cada {secs} s"),
                 _ => "en pausa".to_string(),
@@ -535,7 +535,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
                 // Pide atención: un latido ámbar, como el botón que parpadea en la barra de Windows.
                 let pulse = 0.5 + 0.5 * (ui.input(|i| i.time) * 3.2).sin() as f32;
                 painter.rect(r, theme::radius(6.0), theme::alpha(theme::WARN, 0.14 + 0.16 * pulse), Stroke::new(1.0, theme::alpha(theme::WARN, 0.55 + 0.35 * pulse)), StrokeKind::Inside);
-                ui.ctx().request_repaint_after(Duration::from_millis(50));
+                ui.ctx().request_repaint_after(super::rest(Duration::from_millis(50), Duration::MAX));
             } else {
                 hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
             }
@@ -590,8 +590,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     }
     shared.set_peek(monitor, peek);
 
-    // El latido del agente necesita repintar; el reloj y las métricas, una vez por segundo.
-    // Mientras se juega la barra apenas se redibuja (los cambios de ventanas la despiertan igual).
-    let wait = if playing { 5000 } else if working { 80 } else { 1000 };
-    ui.ctx().request_repaint_after(Duration::from_millis(wait));
+    // El latido del agente necesita repintar. Lo demás la despierta al cambiar (ventanas, avisos y
+    // cifras: ver `spawn_sampler`), así que sola solo repasa que siga en su sitio y da la hora.
+    let glass = theme::style() == UiStyle::Glass && theme::motion();
+    let wait = if playing { 5000 } else if working { 80 } else if glass { 1000 } else { 3000 };
+    ui.ctx().request_repaint_after(super::rest(Duration::from_millis(wait), Duration::from_secs(if playing { 60 } else { 10 })));
 }

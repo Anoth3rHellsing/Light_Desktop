@@ -65,6 +65,28 @@ static STYLE: AtomicU8 = AtomicU8::new(0);
 static MOTION: AtomicBool = AtomicBool::new(true);
 static SOFTWARE: AtomicBool = AtomicBool::new(false);
 
+/// LowEnd: todo quieto y plano. Es lo único que hay que preguntar al dibujar algo nuevo.
+static LOW_END: AtomicBool = AtomicBool::new(false);
+
+pub fn low_end() -> bool {
+    LOW_END.load(Ordering::Relaxed)
+}
+
+pub fn set_low_end(on: bool) {
+    LOW_END.store(on, Ordering::Relaxed);
+}
+
+/// ¿Conviene que la pantalla entera no se redibuje sola? Con LowEnd, y también sin gráfica que
+/// ayude: cada pasada por software cuesta más de un segundo de procesador.
+pub fn still() -> bool {
+    low_end() || software_drawing()
+}
+
+/// Duración de una transición: con LowEnd, ninguna.
+pub fn secs(normal: f32) -> f32 {
+    if low_end() { 0.0 } else { normal }
+}
+
 /// ¿Se dibuja por CPU? Pasa en máquinas virtuales y equipos sin tarjeta gráfica.
 pub fn software_drawing() -> bool {
     SOFTWARE.load(Ordering::Relaxed)
@@ -79,7 +101,7 @@ pub fn set_motion(on: bool) {
 }
 
 pub fn motion() -> bool {
-    MOTION.load(Ordering::Relaxed)
+    MOTION.load(Ordering::Relaxed) && !low_end()
 }
 
 pub fn set_style(style: UiStyle) {
@@ -264,7 +286,10 @@ pub fn install_style(ctx: &egui::Context, accent_color: Color32) {
         let window_radius = egui::CornerRadius::same(radius(8.0) as u8);
         v.window_corner_radius = window_radius;
         v.menu_corner_radius = window_radius;
-        v.popup_shadow = egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(140) };
+        v.popup_shadow = if low_end() { egui::Shadow::NONE } else { egui::Shadow { offset: [0, 6], blur: 18, spread: 0, color: Color32::from_black_alpha(140) } };
+        // Un cursor que parpadea redibuja la ventana entera dos veces por segundo.
+        v.text_cursor.blink = !low_end();
+        style.animation_time = secs(egui::Style::default().animation_time);
 
         // En Cristal los controles son vidrio claro sobre el panel; en el resto, relleno opaco.
         let control = if glass { alpha(mix(p.panel_hi, Color32::WHITE, 0.10), 0.55) } else { p.panel_hi };

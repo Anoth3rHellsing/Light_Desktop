@@ -271,6 +271,7 @@ pub fn system_status_json(shared: &Arc<Shared>) -> Value {
             crate::system::Sampling::Live => json!({ "mode": "live", "every_secs": 1 }),
             crate::system::Sampling::Slow(secs) => json!({ "mode": "slow", "every_secs": secs }),
             crate::system::Sampling::Paused => json!({ "mode": "paused" }),
+            crate::system::Sampling::Spaced(secs) => json!({ "mode": "low_end", "every_secs": secs }),
         },
         "game": shared.game.read().as_ref().map(|g| json!({ "name": g.name, "foreground": g.foreground })),
         "disks": m.disks.iter().map(|d| json!({
@@ -573,6 +574,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "minimized": beat.minimized.load(Relaxed),
                     "director_open": shared.ui.lock().launcher_open,
                     "director_frames": beat.director_frames.load(Relaxed),
+                    "desktop_frames": beat.desktop_frames.load(Relaxed),
                     "software_drawing": crate::theme::software_drawing(),
                     "director_ms": beat.director_ms.load(Relaxed),
                     "turns_given": beat.turns_given.load(Relaxed),
