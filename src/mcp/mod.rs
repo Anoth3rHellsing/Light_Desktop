@@ -586,6 +586,15 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "volume": quick.volume.map(|v| json!({ "percent": (v.level * 100.0).round() as u32, "muted": v.muted })),
                     "network": quick.network.id(),
                 });
+                let info = shared.panel_info.read();
+                state["shell"]["panel"] = json!({
+                    "monitor": shared.panel_monitor(),
+                    "closed": *shared.panel_closed.lock(),
+                    "output": info.output.is_some(),
+                    "network": info.network.is_some(),
+                    "brightness": info.brightness.map(|level| (level * 100.0).round() as u32),
+                    "bluetooth": info.bluetooth.as_ref().map(|b| b.on),
+                });
             }
             {
                 let items = shared.desktop_items.read();

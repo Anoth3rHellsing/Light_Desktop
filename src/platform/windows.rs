@@ -32,6 +32,7 @@ mod admin;
 mod gpu;
 mod index;
 mod net;
+mod panel;
 mod quick;
 mod shellmode;
 mod tray;
@@ -39,6 +40,7 @@ pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powers
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
+pub use panel::*;
 pub use quick::*;
 pub use shellmode::*;
 pub use tray::{tray_active, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};

@@ -261,6 +261,10 @@ pub enum Icon {
     File,
     Star,
     Pin,
+    Sun,
+    Bluetooth,
+    /// Con su carga, de 0 a 100.
+    Battery(u8),
     Power,
     Volume,
     VolumeMuted,
@@ -340,6 +344,23 @@ pub fn icon(painter: &Painter, icon: Icon, rect: Rect, color: Color32) {
             painter.circle_stroke(p(0.0, -0.3), s * 0.26, stroke);
             painter.line_segment([p(0.0, 0.0), p(0.0, 0.85)], stroke);
         }
+        Icon::Sun => {
+            painter.circle_stroke(c, s * 0.20, stroke);
+            for i in 0..8 {
+                let (y, x) = (TAU * i as f32 / 8.0).sin_cos();
+                painter.line_segment([p(0.68 * x, 0.68 * y), p(0.94 * x, 0.94 * y)], stroke);
+            }
+        }
+        Icon::Bluetooth => {
+            painter.add(Shape::line(vec![p(-0.48, -0.44), p(0.48, 0.44), p(0.0, 0.90), p(0.0, -0.90), p(0.48, -0.44), p(-0.48, 0.44)], stroke));
+        }
+        Icon::Battery(percent) => {
+            let body = Rect::from_min_max(p(-0.95, -0.48), p(0.75, 0.48));
+            painter.rect_stroke(body, s * 0.10, stroke, StrokeKind::Middle);
+            painter.line_segment([p(0.95, -0.16), p(0.95, 0.16)], stroke);
+            let inner = body.shrink(stroke.width + s * 0.05);
+            painter.rect_filled(Rect::from_min_size(inner.min, vec2(inner.width() * percent.min(100) as f32 / 100.0, inner.height())), 0.0, color);
+        }
         Icon::Volume | Icon::VolumeMuted => {
             // Altavoz: caja y cono; a la derecha, ondas o una cruz si está en silencio.
             let body = vec![p(-0.85, -0.28), p(-0.5, -0.28), p(-0.1, -0.68), p(-0.1, 0.68), p(-0.5, 0.28), p(-0.85, 0.28)];
@@ -383,6 +404,21 @@ pub fn icon(painter: &Painter, icon: Icon, rect: Rect, color: Color32) {
             painter.line_segment([p(0.0, -0.85), p(0.0, -0.05)], stroke);
         }
     }
+}
+
+/// Muescas que ha girado la rueda en este fotograma: hacia arriba, en positivo.
+pub fn wheel_notches(ui: &egui::Ui) -> f32 {
+    ui.input(|i| {
+        i.events
+            .iter()
+            .map(|event| match event {
+                egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta, .. } => delta.y,
+                egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, .. } => delta.y / 50.0,
+                egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Page, delta, .. } => delta.y * 5.0,
+                _ => 0.0,
+            })
+            .sum()
+    })
 }
 
 /// Color de un disco: avisa con el mismo criterio que «Salud del equipo».

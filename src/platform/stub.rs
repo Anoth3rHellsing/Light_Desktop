@@ -293,7 +293,7 @@ pub fn desktop_items() -> Vec<DesktopItem> {
 }
 
 pub fn battery() -> Option<Battery> {
-    Some(Battery { percent: 82, charging: false, plugged: true, saver: false })
+    (!preview_panel_min()).then_some(Battery { percent: 82, charging: false, plugged: std::env::var("LD_PREVIEW_UNPLUGGED").is_err(), saver: false })
 }
 
 pub fn health_probe() -> Probe {
@@ -460,6 +460,62 @@ pub fn open_sound_settings() -> bool {
 pub fn open_network_settings() -> bool {
     preview_note("preview-actions.log", "network-settings")
 }
+
+// Lo del panel rápido. LD_PREVIEW_PANEL=min: un equipo de sobremesa, sin brillo, batería ni Bluetooth.
+fn preview_panel_min() -> bool {
+    std::env::var("LD_PREVIEW_PANEL").as_deref() == Ok("min")
+}
+static PREVIEW_BLUETOOTH: AtomicBool = AtomicBool::new(true);
+
+pub fn output_name() -> Option<String> {
+    volume().map(|_| "Altavoces (Realtek Audio)".into())
+}
+pub fn network_name() -> Option<String> {
+    (network() != super::Network::Offline).then(|| "Casa".into())
+}
+pub fn battery_left() -> Option<u32> {
+    Some(3 * 3600 + 25 * 60)
+}
+pub fn bluetooth() -> Option<super::Bluetooth> {
+    let on = PREVIEW_BLUETOOTH.load(Ordering::Relaxed);
+    let devices = if on { vec!["Auriculares de diadema".into(), "Ratón".into()] } else { Vec::new() };
+    (!preview_panel_min()).then_some(super::Bluetooth { on, devices })
+}
+pub fn set_bluetooth(on: bool) -> bool {
+    PREVIEW_BLUETOOTH.store(on, Ordering::Relaxed);
+    true
+}
+pub fn open_bluetooth_settings() -> bool {
+    preview_note("preview-actions.log", "bluetooth-settings")
+}
+
+pub struct Backlight;
+
+impl Backlight {
+    pub fn open(_monitor: usize) -> Option<(Backlight, f32)> {
+        (!preview_panel_min()).then_some((Backlight, 0.7))
+    }
+    pub fn level(&self) -> Option<f32> {
+        None
+    }
+    pub fn set(&self, _level: f32) -> bool {
+        true
+    }
+}
+
+pub fn front_id() -> isize {
+    0
+}
+pub fn place_panel(_at: [i32; 4], _focus: bool) -> bool {
+    true
+}
+pub fn panel_shown() -> bool {
+    true
+}
+pub fn panel_has_focus() -> Option<bool> {
+    Some(true)
+}
+pub fn hide_panel(_before: isize) {}
 
 pub fn power_available() -> Vec<super::PowerAction> {
     super::PowerAction::ALL.to_vec()

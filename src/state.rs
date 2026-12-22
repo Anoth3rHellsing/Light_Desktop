@@ -251,6 +251,10 @@ pub struct Shared {
     pub switcher_closed: Mutex<Option<(&'static str, u64)>>,
     /// La ventana cuyo botón de la barra tiene el ratón encima.
     pub peek: Mutex<Option<crate::ui::switcher::Peek>>,
+    /// El panel rápido, si está abierto; lo que enseña, y por qué se cerró la última vez (diagnóstico).
+    pub panel: Mutex<Option<crate::ui::quick_panel::Panel>>,
+    pub panel_info: RwLock<crate::ui::quick_panel::Info>,
+    pub panel_closed: Mutex<Option<&'static str>>,
     /// Archivos, ajustes y recientes que encajan con lo escrito en el buscador del Director.
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
@@ -342,6 +346,10 @@ pub fn peek_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-peek")
 }
 
+pub fn panel_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-panel")
+}
+
 pub fn switcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-switcher")
 }
@@ -375,6 +383,9 @@ impl Shared {
             switcher_focus: Mutex::new(None),
             switcher_closed: Mutex::new(None),
             peek: Mutex::new(None),
+            panel: Mutex::new(None),
+            panel_info: Default::default(),
+            panel_closed: Mutex::new(None),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
             update: RwLock::new(crate::update::Status::default()),

@@ -105,7 +105,7 @@ fn shell_poller(shared: Arc<Shared>) {
             }
             if quick != *shared.quick.read() {
                 *shared.quick.write() = quick;
-                shared.repaint_bar();
+                shared.repaint_panel(); // y la barra
             }
         }
 

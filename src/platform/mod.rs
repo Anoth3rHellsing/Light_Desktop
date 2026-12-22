@@ -6,6 +6,7 @@ pub const DESKTOP_TITLE: &str = "LightDesktop Desktop";
 pub const LAUNCHER_TITLE: &str = "LightDesktop Director";
 pub const SWITCHER_TITLE: &str = "LightDesktop Ventanas";
 pub const PEEK_TITLE: &str = "LightDesktop Miniatura";
+pub const PANEL_TITLE: &str = "LightDesktop Panel";
 
 /// En Windows la capa de escritorio ocupa toda la pantalla y la barra va encima;
 /// en la vista previa (sin gestor de ventanas) se coloca al lado para que no la tape.
@@ -156,6 +157,14 @@ impl Network {
             Network::Internet => "Conectado a internet",
         }
     }
+}
+
+/// Un equipo sin Bluetooth no tiene ninguno.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bluetooth {
+    pub on: bool,
+    /// Los dispositivos conectados ahora mismo.
+    pub devices: Vec<String>,
 }
 
 /// Acciones de sesión y energía.

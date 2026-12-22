@@ -249,16 +249,29 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     let mut right = rect.right() - 8.0;
     let now = chrono::Local::now();
 
-    // Reloj (clic: centro de notificaciones y calendario de Windows).
+    // Reloj. Clic: el panel rápido; con Explorer debajo, sus notificaciones y su calendario.
     {
         let w = 78.0;
         let r = cell(right - w, w);
         let resp = ui.interact(r, ui.scope_id().with("clock"), Sense::click());
-        hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
+        let panel = shared.panel_monitor();
+        if panel == Some(monitor) {
+            painter.rect_filled(r, theme::radius(6.0), theme::alpha(accent, 0.16));
+        } else {
+            hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
+        }
+        // Pulsar en otra parte de la barra lo cierra: como la barra no toma el foco, él no se entera.
+        if panel.is_some() && !resp.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
+            shared.close_panel("clic en la barra");
+        }
         painter.text(pos2(r.center().x, cy - 7.0), Align2::CENTER_CENTER, now.format("%H:%M").to_string(), theme::display(15.0), theme::text());
         painter.text(pos2(r.center().x, cy + 9.0), Align2::CENTER_CENTER, super::short_date(&now), theme::body(10.5), theme::text_dim());
         if resp.clicked() {
-            crate::platform::send_win_combo('N');
+            if platform::is_shell() {
+                shared.toggle_panel(monitor);
+            } else {
+                platform::send_win_combo('N');
+            }
         }
         right = r.left() - 4.0;
     }
@@ -278,17 +291,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
             // Rueda: dos puntos por muesca, como Windows. Clic: silencio. Clic derecho: Sonido.
             let mut changed = volume;
             if resp.hovered() {
-                let notches: f32 = ui.input(|i| {
-                    i.events
-                        .iter()
-                        .filter_map(|event| match event {
-                            egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta, .. } => Some(delta.y),
-                            egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, .. } => Some(delta.y / 50.0),
-                            egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Page, delta, .. } => Some(delta.y * 5.0),
-                            _ => None,
-                        })
-                        .sum()
-                });
+                let notches = components::wheel_notches(ui);
                 if notches != 0.0 {
                     changed.level = (volume.level + notches * 0.02).clamp(0.0, 1.0);
                     // Subir el volumen con el sonido apagado lo vuelve a encender.

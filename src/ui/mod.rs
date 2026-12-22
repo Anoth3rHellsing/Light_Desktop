@@ -6,6 +6,7 @@ pub mod components;
 pub mod desktop;
 pub mod launcher;
 pub mod optimize;
+pub mod quick_panel;
 pub mod settings;
 pub mod solid;
 pub mod switcher;
