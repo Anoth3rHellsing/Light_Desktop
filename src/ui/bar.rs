@@ -254,7 +254,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         let w = 78.0;
         let r = cell(right - w, w);
         let resp = ui.interact(r, ui.scope_id().with("clock"), Sense::click());
-        super::quick_panel::trace_events("barra", ui);
         let panel = shared.panel_monitor();
         if panel == Some(monitor) {
             painter.rect_filled(r, theme::radius(6.0), theme::alpha(accent, 0.16));

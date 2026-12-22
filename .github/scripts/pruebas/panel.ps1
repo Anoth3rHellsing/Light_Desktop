@@ -10,14 +10,24 @@ public static class P {
     [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint id);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr h, out IntPtr text);
-    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long p);
+    delegate bool Each(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
-    [StructLayout(LayoutKind.Sequential)] public struct GUI { public int size, flags; public IntPtr active, focus, capture, menu, move, caret; public RECT rc; }
-    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint t, ref GUI g);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
-    public static string Name(IntPtr h) { if (h == IntPtr.Zero) return "-"; var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); return s.ToString(); }
-    public static string At(int x, int y) { return Name(WindowFromPoint(((long)y << 32) | (uint)x)); }
-    public static string Capture(IntPtr bar) { var g = new GUI(); g.size = Marshal.SizeOf(typeof(GUI)); GetGUIThreadInfo(GetWindowThreadProcessId(bar, IntPtr.Zero), ref g); return "captura " + Name(g.capture) + " activa " + Name(g.active); }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+    // Ventanas nuestras a la vista que no son ninguna de las conocidas (todas llevan título).
+    public static int Blank() {
+        int found = 0; var ours = new System.Collections.Generic.HashSet<int>();
+        foreach (Process p in Process.GetProcessesByName("LightDesktop")) ours.Add(p.Id);
+        EnumWindows((h, l) => {
+            int pid; GetWindowThreadProcessId(h, out pid); if (!ours.Contains(pid) || !IsWindowVisible(h)) return true;
+            var t = new System.Text.StringBuilder(200); GetWindowTextW(h, t, 200); var c = new System.Text.StringBuilder(200); GetClassNameW(h, c, 200);
+            if (c.ToString() == "Window Class" && !t.ToString().StartsWith("LightDesktop ")) found++;
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
     public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.L, r.T, r.R, r.B }; }
     // Hilos de LightDesktop con ese nombre.
     public static int Threads(string name) {
@@ -70,7 +80,7 @@ Shot 'panel-abierto'
 
 # Volumen: lo que dice /api/state lo vuelve a leer de Windows cuatro veces por segundo.
 $volume = (State).shell.quick.volume
-if ($null -eq $volume) { & Data 'panel-volumen' 'esta máquina no tiene salida de sonido: sin comprobar' } else {
+if ($null -eq $volume) { Dato 'panel-volumen' 'esta máquina no tiene salida de sonido: sin comprobar' } else {
     # La barra va de x=58 a x=278 dentro del panel; se pulsa a un cuarto y luego a tres.
     $rows = $r[1] + 313
     foreach ($to in 25, 75) { [T]::Click($r[0] + 58 + [int](220 * $to / 100), $rows); Start-Sleep -Milliseconds 1500; $now = (State).shell.quick.volume.percent; Check "panel-volumen-$to" ([math]::Abs($now - $to) -le 2) "Windows: $now" }
@@ -93,14 +103,16 @@ foreach ($place in @(@('ventana', 500, 450), @('escritorio', 1200, 900), @('barr
     Check "panel-clic-en-$($place[0])" ($opened -and $closed -and (Front 'Ventana de prueba')) "abierto: $opened, cerrado: $closed · $((Panel).closed)"
 }
 
-foreach ($k in 1..14) {
-    $n = @((Panel).trace).Count; $under = [P]::At($clock[0], $clock[1]); $cap = [P]::Capture([T]::ByTitle('LightDesktop Bar'))
-    $opened = OpenPanel
-    & Data "vuelta $k abierto $opened" "bajo el reloj: $under | $cap | delante $([P]::Name([T]::GetForegroundWindow()))"
-    if (-not $opened -or $k -le 2) { & Data 'traza' @((Panel).trace | Select-Object -Skip ([math]::Max(0, $n - 8))) }
-    [T]::Click(1200, 900); $closed = Closed
-    if (-not $closed) { & Data "vuelta $k NO CIERRA" @((Panel).trace | Select-Object -Last 12); [T]::Tap(0x1B); Start-Sleep 1 }
+# Una y otra vez: el fallo que hubo aquí (el reloj no respondía tras cerrarlo) salía solo a veces.
+$bad = 0; $blank = [P]::Blank()
+foreach ($n in 1..10) {
+    if (-not (OpenPanel)) { $bad++ }
+    [T]::Click(1200, 900)
+    foreach ($wait in 1..12) { $blank = [math]::Max($blank, [P]::Blank()); Start-Sleep -Milliseconds 100 }
+    if (Open) { $bad++; [T]::Tap(0x1B); Start-Sleep -Seconds 1 }
 }
+Check 'panel-diez-veces' ($bad -eq 0) "$bad fallos"
+Check 'panel-sin-ventanas-en-blanco' ($blank -eq 0) "$blank a la vez"
 
 # La fila de la red abre las conexiones de Windows y aparta el panel.
 $opened = OpenPanel

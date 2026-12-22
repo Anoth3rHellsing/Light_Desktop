@@ -35,7 +35,7 @@ function Check([string]$name, [bool]$ok, [string]$detail = '') {
     if (-not $ok) { $script:failures++ }
     Write-Host ("[{0}] {1} {2}" -f $(if ($ok) { 'OK' } else { 'FALLO' }), $name, $detail)
 }
-function Data([string]$name, $value) { Write-Host ("[DATO] {0}: {1}" -f $name, $(if ($value -is [string]) { $value } else { $value | ConvertTo-Json -Compress -Depth 8 })) }
+function Dato([string]$name, $value) { Write-Host ("[DATO] {0}: {1}" -f $name, $(if ($value -is [string]) { $value } else { $value | ConvertTo-Json -Compress -Depth 8 })) }
 function Shot([string]$name) {
     $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($bmp)

@@ -70,22 +70,6 @@ pub struct Info {
     pub bluetooth_stuck: bool,
 }
 
-pub static TRACE: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
-pub fn trace(what: String) {
-    let mut t = TRACE.lock();
-    if t.last().is_none_or(|l| l.split_once(' ').map(|x| x.1) != Some(what.as_str())) { t.push(format!("{} {what}", chrono::Local::now().format("%S%.3f"))); }
-}
-pub fn trace_events(who: &str, ui: &Ui) {
-    let seen: Vec<String> = ui.input(|i| i.events.iter().filter_map(|e| match e {
-        egui::Event::PointerButton { pos, pressed, .. } => Some(format!("{}{pos:?}", if *pressed { "BAJA" } else { "SUBE" })),
-        egui::Event::PointerGone => Some("sale".into()),
-        egui::Event::PointerMoved(p) => Some(format!("mueve{p:?}")),
-        egui::Event::WindowFocused(f) => Some(format!("foco {f}")),
-        _ => None,
-    }).collect());
-    if !seen.is_empty() { trace(format!("{who} {}", seen.join(";"))); }
-}
-
 impl Shared {
     /// El monitor en el que está abierto.
     pub fn panel_monitor(&self) -> Option<usize> {
@@ -93,7 +77,6 @@ impl Shared {
     }
 
     pub fn toggle_panel(self: &Arc<Self>, monitor: usize) {
-        trace("RELOJ pulsado".into());
         let before = match self.panel.lock().take() {
             Some(open) if open.monitor == monitor => {
                 platform::hide_panel(open.before);
@@ -113,7 +96,6 @@ impl Shared {
     }
 
     pub fn close_panel(&self, why: &'static str) {
-        trace(format!("CIERRA {why}"));
         if let Some(open) = self.panel.lock().take() {
             platform::hide_panel(open.before);
             *self.panel_closed.lock() = Some(why);
@@ -316,7 +298,6 @@ fn settle(ctx: &egui::Context, shared: &Shared, state: &mut PanelUi, opened: Ins
             state.placed = Some(at);
         }
     }
-    trace(format!("PANEL {:?} colocado {}", platform::panel_focus(), state.placed.is_some()));
     use platform::PanelFocus;
     match if state.placed.is_some() { platform::panel_focus() } else { PanelFocus::Moving } {
         PanelFocus::Own => {
@@ -358,7 +339,6 @@ fn settle(ctx: &egui::Context, shared: &Shared, state: &mut PanelUi, opened: Ins
 }
 
 pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut PanelUi, at: Rect, scale: f32, wide: bool) {
-    trace_events("panel", ui);
     let ctx = ui.ctx().clone();
     let Some(opened) = shared.panel.lock().as_ref().map(|panel| panel.opened) else { return };
     let px = [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * scale).round() as i32);
