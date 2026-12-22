@@ -373,6 +373,7 @@ pub fn draw_peek(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut PeekUi, pe
     // Pararse encima con algo a cuestas trae esa ventana, igual que en su botón.
     let (fire, wait) = state.drop.step(Instant::now(), under, foreground);
     if let Some(hwnd) = fire {
+        platform::DRAG_TRACE.lock().push(format!("traer(mini) {hwnd} con {foreground}"));
         platform::bring_window(hwnd);
     }
     if let Some(wait) = wait {

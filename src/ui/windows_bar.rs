@@ -640,6 +640,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     let single = carried_over.as_ref().filter(|b| b.windows.len() == 1).map(Button::key);
     let (fire, drop_wait) = state.drop.step(now, single, shell.foreground);
     if let Some(hwnd) = fire {
+        platform::DRAG_TRACE.lock().push(format!("traer {hwnd} con {}", shell.foreground));
         platform::bring_window(hwnd);
     }
 

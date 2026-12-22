@@ -44,9 +44,18 @@ unsafe extern "system" fn count(_this: *mut c_void) -> u32 {
     1
 }
 
+pub static TRACE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+fn trace(what: &str, title: &str, at: Option<POINTL>) {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() % 1_000_000;
+    let mut list = TRACE.lock();
+    list.push(format!("{t} {what} {title} {:?}", at.map(|p| (p.x, p.y))));
+    if list.len() > 400 { list.remove(0); }
+}
+
 unsafe fn moved(this: *mut c_void, to: Option<POINTL>, effect: *mut DROPEFFECT) -> HRESULT {
     let target = &*(this as *const Target);
     let new = to.map(|p| (target.title.clone(), [p.x, p.y]));
+    trace(if new.is_some() { "encima" } else { "fuera" }, &target.title, to);
     let changed = {
         let mut over = OVER.lock();
         // Al pasar de una ventana a otra, la que se deja no borra lo que ya ha apuntado la nueva.
@@ -79,7 +88,8 @@ unsafe extern "system" fn leave(this: *mut c_void) -> HRESULT {
     moved(this, None, std::ptr::null_mut())
 }
 
-unsafe extern "system" fn dropped(this: *mut c_void, _data: *mut c_void, _keys: MODIFIERKEYS_FLAGS, _at: POINTL, effect: *mut DROPEFFECT) -> HRESULT {
+unsafe extern "system" fn dropped(this: *mut c_void, _data: *mut c_void, _keys: MODIFIERKEYS_FLAGS, at: POINTL, effect: *mut DROPEFFECT) -> HRESULT {
+    trace("SOLTADO", &(*(this as *const Target)).title, Some(at));
     moved(this, None, effect)
 }
 
@@ -102,7 +112,9 @@ pub fn watch_drags(title: &str, wake: impl Fn() + Send + Sync + 'static) {
         let _ = RevokeDragDrop(hwnd);
         let raw = target as *const Target as *mut c_void;
         if let Some(target) = IDropTarget::from_raw_borrowed(&raw) {
-            if RegisterDragDrop(hwnd, target).is_ok() {
+            let r = RegisterDragDrop(hwnd, target);
+            trace(&format!("registro {r:?}"), title, None);
+            if r.is_ok() {
                 let _ = SetPropW(hwnd, mark, Some(HANDLE(1 as *mut c_void)));
             }
         }

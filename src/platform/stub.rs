@@ -704,3 +704,5 @@ pub fn create_admin_dir(path: &std::path::Path) -> Result<(), String> {
 pub fn own_by_admins(_path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
+
+pub static DRAG_TRACE: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
