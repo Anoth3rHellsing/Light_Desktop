@@ -10,6 +10,10 @@ public static class P {
     [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint id);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr h, out IntPtr text);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long p);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+    public static string At(int x, int y) { IntPtr h = WindowFromPoint(((long)y << 32) | (uint)x); int pid; GetWindowThreadProcessId(h, out pid); var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); return h + " " + pid + " " + s; }
     public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.L, r.T, r.R, r.B }; }
     // Hilos de LightDesktop con ese nombre.
     public static int Threads(string name) {
@@ -80,14 +84,20 @@ Check 'panel-segundo-clic' ($opened -and $closed -and (Front 'Ventana de prueba'
 
 # Clic fuera: en otra ventana, en el escritorio y en otra parte de la barra.
 foreach ($place in @(@('ventana', 500, 450), @('escritorio', 1200, 900), @('barra', 900, 22))) {
-    $opened = OpenPanel; & Data "antes de $($place[0])" (Panel).trace; [T]::Click($place[1], $place[2]); $closed = Closed; & Data "después" (Panel).trace
+    $opened = OpenPanel; [T]::Click($place[1], $place[2]); $closed = Closed
     Check "panel-clic-en-$($place[0])" ($opened -and $closed -and (Front 'Ventana de prueba')) "abierto: $opened, cerrado: $closed · $((Panel).closed)"
 }
 
-foreach ($n in 1..10) {
-    $opened = OpenPanel; & Data "vuelta $n abierto $opened" ((Panel).trace)
-    if ($n % 2) { [T]::Tap(0x1B) } else { [T]::Click($clock[0], $clock[1]) }
-    $closed = Closed; $f = Front 'Ventana de prueba'; & Data "vuelta $n cerrado $closed foco $f" @((Panel).trace | Select-Object -Last 3)
+foreach ($case in @(@('clic-escritorio', 1200, 900, 1, 0), @('clic-escritorio-espera', 1200, 900, 1, 1500), @('solo-mover', 1200, 900, 0, 0), @('solo-mover-espera', 1200, 900, 0, 1500), @('clic-ventana', 500, 450, 1, 0), @('clic-ventana-espera', 500, 450, 1, 1500), @('desde-barra', 900, 22, 1, 0))) {
+    if ($case[3]) { [T]::Click($case[1], $case[2]) } else { [T]::Move($case[1], $case[2]) }
+    Start-Sleep -Milliseconds 800; $under = [P]::At($clock[0], $clock[1])
+    [T]::Move($clock[0], $clock[1]); Start-Sleep -Milliseconds $case[4]; $under2 = [P]::At($clock[0], $clock[1])
+    [T]::Click($clock[0], $clock[1]); Start-Sleep -Seconds 2; $first = Open
+    & Data "caso $($case[0])" "primer clic abre: $first | debajo: $under | tras mover: $under2"
+    & Data "traza" @((Panel).trace | Select-Object -Last 14)
+    if (-not $first) { [T]::Click($clock[0], $clock[1]); Start-Sleep -Seconds 2; & Data "segundo clic abre" "$(Open)" }
+    [T]::Tap(0x1B); Start-Sleep -Milliseconds 1200
+    if (Open) { [T]::Click($clock[0], $clock[1]); Start-Sleep -Milliseconds 1200 }
 }
 
 # La fila de la red abre las conexiones de Windows y aparta el panel.
