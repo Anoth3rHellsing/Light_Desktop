@@ -48,6 +48,8 @@ pub struct Panel {
     /// La ventana que estaba delante: recupera el teclado al cerrarlo.
     before: isize,
     orders: Sender<Order>,
+    /// Su ventana ya existe.
+    registered: bool,
 }
 
 enum Order {
@@ -77,7 +79,9 @@ impl Shared {
     }
 
     pub fn toggle_panel(self: &Arc<Self>, monitor: usize) {
-        let before = match self.panel.lock().take() {
+        // Fuera del `match`: ahí el candado duraría hasta el final, y repintar vuelve a pedirlo.
+        let open = self.panel.lock().take();
+        let before = match open {
             Some(open) if open.monitor == monitor => {
                 platform::hide_panel(open.before);
                 *self.panel_closed.lock() = Some("segunda pulsación");
@@ -89,14 +93,15 @@ impl Shared {
         };
         let (orders, received) = std::sync::mpsc::channel();
         let opened = Instant::now();
-        *self.panel.lock() = Some(Panel { monitor, opened, before, orders });
+        *self.panel.lock() = Some(Panel { monitor, opened, before, orders, registered: false });
         let shared = self.clone();
         let _ = std::thread::Builder::new().name("ld-panel".into()).spawn(move || attend(&shared, monitor, opened, received));
         self.repaint_panel();
     }
 
     pub fn close_panel(&self, why: &'static str) {
-        if let Some(open) = self.panel.lock().take() {
+        let open = self.panel.lock().take();
+        if let Some(open) = open {
             platform::hide_panel(open.before);
             *self.panel_closed.lock() = Some(why);
         }
@@ -112,6 +117,11 @@ impl Shared {
         self.repaint_panel();
     }
 
+    /// La barra principal acaba de crear (o mover) la ventana. `true` la primera vez.
+    pub fn register_panel(&self) -> bool {
+        self.panel.lock().as_mut().is_some_and(|panel| !std::mem::replace(&mut panel.registered, true))
+    }
+
     fn order(&self, order: Order) {
         if let Some(panel) = &*self.panel.lock() {
             let _ = panel.orders.send(order);
@@ -122,7 +132,10 @@ impl Shared {
         if let Some(ctx) = self.ctx() {
             // La ventana la crea y la retira la barra principal, y la barra marca el reloj.
             self.repaint_bar();
-            ctx.request_repaint_of(panel_viewport());
+            // Pedir que se repinte una ventana que no existe la crea en blanco, y roba el foco.
+            if self.panel.lock().as_ref().is_some_and(|panel| panel.registered) {
+                ctx.request_repaint_of(panel_viewport());
+            }
         }
     }
 }

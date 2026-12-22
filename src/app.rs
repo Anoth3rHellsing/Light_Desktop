@@ -368,6 +368,9 @@ impl eframe::App for LightDesktopApp {
                     .with_inner_size(rect.size()),
                 move |ui, _class| quick_panel::draw(ui, &shared, &mut state.lock(), rect, scale, wide),
             );
+            if self.shared.register_panel() {
+                ctx.request_repaint_of(panel_viewport());
+            }
         }
 
         let (launcher_open, launcher_monitor) = {
