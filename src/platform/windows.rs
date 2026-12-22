@@ -1191,11 +1191,11 @@ pub fn place_switcher(at: [i32; 4], focus: bool) -> bool {
     }
 }
 
-/// ¿Está el ratón ahora mismo dentro de ese rectángulo de la pantalla?
-pub fn cursor_in([left, top, right, bottom]: [i32; 4]) -> Option<bool> {
+/// Dónde está el ratón ahora mismo, en píxeles de pantalla.
+pub fn cursor_at() -> Option<[i32; 2]> {
     let mut at = POINT::default();
     unsafe { GetCursorPos(&mut at) }.ok()?;
-    Some(at.x >= left && at.x < right && at.y >= top && at.y < bottom)
+    Some([at.x, at.y])
 }
 
 /// La miniatura de un botón de la barra: encima de todo y sin tomar el foco.

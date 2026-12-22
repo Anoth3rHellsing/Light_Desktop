@@ -643,12 +643,25 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     // La ventana que daba nombre al grupo puede haberse cerrado.
     let current = |hwnd: isize| row.buttons.iter().find(|b| b.windows.contains(&hwnd)).map(Button::key);
     let before = shared.peek.lock().as_ref().filter(|p| p.monitor == monitor).and_then(|p| p.wins.iter().find_map(|w| current(w.hwnd)));
-    // Se le pregunta a Windows: el aviso de esa otra ventana puede llegar tarde.
-    let inside = shared.taskbar.lock().peek.and_then(platform::cursor_in).unwrap_or_else(|| shared.peek_hover.load(std::sync::atomic::Ordering::Relaxed));
-    let y = carried.or(pointer).map(|at| if top_bar { at.y } else { -at.y });
+    // Se le pregunta a Windows dónde está el ratón: con el equipo lento, los avisos de que ha salido
+    // de la barra o de que ha entrado en las miniaturas llegan tarde, y se cambiaba a las del botón
+    // que solo había cruzado.
+    let real = platform::cursor_at();
+    let within = |[left, top, right, bottom]: [i32; 4], [x, y]: [i32; 2]| x >= left && x < right && y >= top && y < bottom;
+    if real.is_some_and(|at| !within(pixels.rect(bar), at)) {
+        over = None;
+    }
+    let told = shared.peek_hover.load(std::sync::atomic::Ordering::Relaxed);
+    let inside = match (real, shared.taskbar.lock().peek) {
+        (Some(at), Some(peek)) => within(peek, at),
+        _ => told,
+    };
+    let y = real.map(|at| pixels.point(at)).or(carried).or(pointer).map(|at| if top_bar { at.y } else { -at.y });
     let toward = matches!((state.last_y, y), (Some(before), Some(now)) if now > before);
     state.last_y = y;
     let (key, wait) = if moving.is_some() { (None, None) } else { state.hover.step(now, over, before, inside, toward) };
+    // Si las miniaturas aún no saben que tienen el ratón, tampoco avisarán de que se va.
+    let wait = wait.or((inside && !told && key.is_some()).then_some(PEEK_LINGER));
     let peek = key.and_then(|key| {
         let slot = row.buttons.iter().take(row.shown).position(|b| b.key() == key)?;
         let wins = row.buttons[slot].windows.iter().filter_map(|h| shell.windows.iter().find(|w| w.hwnd == *h)).cloned().collect();

@@ -380,7 +380,7 @@ pub fn switcher_has_focus() -> Option<bool> {
     Some(true)
 }
 
-pub fn cursor_in(_rect: [i32; 4]) -> Option<bool> {
+pub fn cursor_at() -> Option<[i32; 2]> {
     None
 }
 
