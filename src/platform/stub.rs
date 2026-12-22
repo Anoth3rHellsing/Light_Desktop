@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use crate::apps::{Launch, RawApp};
 use crate::config::BarPosition;
-use crate::state::{desktop_group, DesktopItem, ShellSnapshot, WinInfo};
+use crate::state::{desktop_group, DesktopItem, ShellSnapshot, Progress, ProgressKind, WinInfo};
 use crate::system::health::{PhysicalDisk, Probe};
 use crate::system::Battery;
 
@@ -54,6 +54,7 @@ pub fn cursor_monitor() -> usize {
 pub fn snapshot() -> ShellSnapshot {
     let monitors = monitors();
     let second = monitors.len().min(2) - 1;
+    let progress = std::env::var("LD_PREVIEW_PROGRESS").is_ok();
     let win = |hwnd: isize, title: &str, exe: &str, minimized: bool, monitor: usize| WinInfo {
         hwnd,
         title: title.to_string(),
@@ -62,6 +63,13 @@ pub fn snapshot() -> ShellSnapshot {
         // LD_PREVIEW_ATTENTION: una ventana pide atención, para ver cómo queda en la barra.
         attention: hwnd == 3 && std::env::var("LD_PREVIEW_ATTENTION").is_ok(),
         monitor,
+        // LD_PREVIEW_PROGRESS: dos ventanas con progreso y una con insignia.
+        progress: match hwnd {
+            1 if progress => Some(Progress { kind: ProgressKind::Normal, value: 0.62 }),
+            3 if progress => Some(Progress { kind: ProgressKind::Error, value: 0.35 }),
+            _ => None,
+        },
+        badge: (progress && hwnd == 2) as u64,
     };
     let mut windows = vec![
         win(1, "lightdesktop — Visual Studio Code", "Code.exe", false, 0),
@@ -89,6 +97,18 @@ pub fn snapshot() -> ShellSnapshot {
         fullscreen_monitor: None,
         idle_secs: 0,
     }
+}
+
+/// Un círculo rojo, como el de los mensajes sin leer.
+pub fn window_badge(_hwnd: isize) -> Option<Arc<IconImage>> {
+    const SIDE: u32 = 16;
+    let rgba = (0..SIDE * SIDE)
+        .flat_map(|i| {
+            let (dx, dy) = ((i % SIDE) as f32 - 7.5, (i / SIDE) as f32 - 7.5);
+            if dx * dx + dy * dy <= 60.0 { [220, 60, 60, 255] } else { [0; 4] }
+        })
+        .collect();
+    Some(Arc::new(IconImage { width: SIDE, height: SIDE, rgba }))
 }
 
 pub fn activate_window(_hwnd: isize) {}

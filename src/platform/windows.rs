@@ -1106,7 +1106,7 @@ pub fn snapshot() -> ShellSnapshot {
                 }
             }
             let attention = hwnd != foreground && shellmode::wants_attention(id_of(hwnd));
-            snap.windows.push(WinInfo { hwnd: id_of(hwnd), title, exe: exe_of(pid), minimized, attention, monitor });
+            snap.windows.push(WinInfo { hwnd: id_of(hwnd), title, exe: exe_of(pid), minimized, attention, monitor, ..Default::default() });
         }
 
         let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
@@ -1115,6 +1115,11 @@ pub fn snapshot() -> ShellSnapshot {
         }
         snap
     }
+}
+
+/// Imagen de la insignia de una ventana (`WinInfo::badge`).
+pub fn window_badge(_hwnd: isize) -> Option<std::sync::Arc<IconImage>> {
+    None
 }
 
 /// Clic en una ventana de la barra: la trae al frente, o la minimiza si ya era la activa.

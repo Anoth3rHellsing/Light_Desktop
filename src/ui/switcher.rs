@@ -278,7 +278,7 @@ mod tests {
     use super::*;
 
     fn win(hwnd: isize, minimized: bool) -> WinInfo {
-        WinInfo { hwnd, title: String::new(), exe: String::new(), minimized, attention: false, monitor: 0 }
+        WinInfo { hwnd, title: String::new(), exe: String::new(), minimized, ..Default::default() }
     }
 
     #[test]

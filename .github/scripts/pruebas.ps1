@@ -1,0 +1,26 @@
+# Pasa las pruebas sueltas de `pruebas/`: una (-Solo nombre) o todas. Cada una va en su propio
+# proceso, con un tope de tiempo y con Explorer en marcha, y deja lo suyo en `Out\<nombre>`.
+param([string]$Exe = 'target\release\LightDesktop.exe', [string]$Out = 'ci-out', [string]$Solo = '', [int]$Minutes = 6)
+if (-not $env:GITHUB_ACTIONS) { throw 'Solo en la máquina de pruebas: algunas cierran Explorer.' }
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path; $Exe = (Resolve-Path $Exe).Path
+$scripts = @(Get-ChildItem (Join-Path $PSScriptRoot 'pruebas') -Filter '*.ps1' | Where-Object { $_.BaseName -ne 'comun' -and (-not $Solo -or $_.BaseName -eq $Solo) })
+if ($Solo -and -not $scripts) { throw "No existe la prueba '$Solo'" }
+$failed = @()
+foreach ($script in $scripts) {
+    $name = $script.BaseName
+    Write-Host "::group::Prueba $name"
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 6 }
+    $dir = Join-Path $Out $name; New-Item -ItemType Directory -Force $dir | Out-Null
+    $p = Start-Process pwsh -ArgumentList "-NoProfile -STA -File `"$($script.FullName)`" -Exe `"$Exe`" -Out `"$dir`"" -NoNewWindow -PassThru
+    # Sin leer Handle ahora, después no se sabría con qué código ha acabado.
+    $null = $p.Handle
+    if (-not $p.WaitForExit($Minutes * 60000)) { Stop-Process -Id $p.Id -Force; Write-Host "[FALLO] $name cortada a los $Minutes minutos"; $failed += $name }
+    elseif ($p.ExitCode -ne 0) { $failed += $name }
+    # El vigilante, el primero: si no, volvería a levantar lo que se está cerrando.
+    Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | Sort-Object { $_.CommandLine -notmatch '--shell-guard' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Write-Host '::endgroup::'
+}
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; Start-Sleep -Seconds 6 }
+Write-Host ("Pruebas sueltas: {0}, con fallos: {1} {2}" -f $scripts.Count, $failed.Count, ($failed -join ', '))
+if ($failed) { exit 1 }

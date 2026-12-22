@@ -62,6 +62,28 @@ pub struct WinInfo {
     pub attention: bool,
     /// Índice (en `ShellSnapshot::monitors`) del monitor donde está la ventana.
     pub monitor: usize,
+    /// Progreso que la aplicación enseña en su botón (una descarga, una copia…).
+    pub progress: Option<Progress>,
+    /// Insignia de la aplicación (mensajes sin leer…): versión de su imagen, 0 si no tiene.
+    /// La imagen se pide con `platform::window_badge`.
+    pub badge: u64,
+}
+
+/// Progreso en el botón de una ventana, como en la barra de tareas de Windows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Progress {
+    pub kind: ProgressKind,
+    /// De 0 a 1. Con `Busy` no significa nada.
+    pub value: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgressKind {
+    /// Trabajando, sin saber cuánto falta.
+    Busy,
+    Normal,
+    Paused,
+    Error,
 }
 
 /// Foto del escritorio de Windows que toma el hilo de sondeo.
