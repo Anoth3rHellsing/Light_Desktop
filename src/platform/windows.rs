@@ -965,8 +965,17 @@ pub fn hide_launcher() {
 /// o sin gráfica), a la barra no le llegaría nunca. Un aviso en la cola sí pasa por delante: la
 /// barra se dibuja en cuanto acaba el fotograma en curso. Se llama desde el hilo de la interfaz.
 pub fn give_bar_a_turn() {
+    give_a_turn(super::BAR_TITLE);
+}
+
+/// Lo mismo para el primer dibujo de los avisos.
+pub fn give_toasts_a_turn() {
+    give_a_turn(super::TOASTS_TITLE);
+}
+
+fn give_a_turn(title: &str) {
     unsafe {
-        if let Some(hwnd) = own_window(super::BAR_TITLE) {
+        if let Some(hwnd) = own_window(title) {
             let _ = PostMessageW(Some(hwnd), WM_PAINT, WPARAM(0), LPARAM(0));
         }
     }

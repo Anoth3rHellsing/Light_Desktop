@@ -1276,6 +1276,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         shared.ui_beat.turns_given.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::platform::give_bar_a_turn();
     }
+    if shared.ui_beat.toasts_wanted.load(std::sync::atomic::Ordering::Relaxed) {
+        crate::platform::give_toasts_a_turn();
+    }
 
     // --- Estado al abrir -----------------------------------------------------------------
     let (opened, onboarding_mode, mut tab, wanted_category, focus_search) = {

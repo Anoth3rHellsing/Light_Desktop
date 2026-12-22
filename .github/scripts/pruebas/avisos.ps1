@@ -48,7 +48,8 @@ function Toasts() { [T]::ByTitle($title) }
 function Pixel([int]$x, [int]$y) { $b = New-Object System.Drawing.Bitmap 1, 1; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($x, $y, 0, 0, $b.Size); $c = $b.GetPixel(0, 0); $g.Dispose(); $b.Dispose(); '{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B }
 function Middle() { $r = [A]::Rect((Toasts)); return @([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) }
 function Where-Is($seen, $m) { $s = State; "a la vista: {0} · en {1},{2} está «{3}» · delante: «{4}» · {5} · avisos: {6}" -f $seen, $m[0], $m[1], [A]::Name([A]::At($m[0], $m[1])), [A]::Name([T]::GetForegroundWindow()), ($s.ui | ConvertTo-Json -Compress), ($s.toasts | ConvertTo-Json -Compress) }
-function Shown([int]$seconds = 6) { WaitFor { [T]::Seen($title) } $seconds }
+# A la vista de verdad: hasta su primer dibujo la ventana está, pero transparente.
+function Shown([int]$seconds = 6) { WaitFor { [T]::Seen($title) -and [A]::Alpha((Toasts)) -gt 0 } $seconds }
 function Gone([int]$seconds = 6) { WaitFor { (Toasts) -eq [IntPtr]::Zero } $seconds }
 $long = 'Quedan 3 GB libres de 500 GB. Libera espacio desde Optimizar o mueve las carpetas grandes a otra unidad; si se llena del todo, algunos programas pueden dejar de guardar tu trabajo sin avisar.'
 
@@ -117,7 +118,8 @@ $null = Shown; Start-Sleep -Milliseconds 500; $m = Middle; [T]::Click($m[0], $m[
 Check 'clic-abre-su-destino' (WaitFor { (State).ui.director_open } 6)
 for ($i = 0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 500; Write-Host ("Director a los {0} ms: {1}, delante: «{2}»" -f (($i + 1) * 500), (State).ui.director_open, [A]::Name([T]::GetForegroundWindow())) }
 Notify @{ title = 'Con el Director abierto'; seconds = 30 }
-$seen = Shown 10; Start-Sleep -Seconds 1; $m = Middle
+$clock = [Diagnostics.Stopwatch]::StartNew(); $seen = Shown 10; & Data 'tarda en salir con el Director dibujando (ms)' $clock.ElapsedMilliseconds
+Start-Sleep -Seconds 1; $m = Middle
 Check 'encima-del-director' ($seen -and [A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is $seen $m); Shot 'aviso-sobre-el-director'
 [T]::Click($m[0], $m[1]); $closed = Gone 8
 Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open) (Where-Is $closed $m)

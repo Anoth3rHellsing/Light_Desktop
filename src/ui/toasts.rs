@@ -165,6 +165,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut ToastsUi, stack
     };
     let opacity = |t: &Toast| if animated { t.opacity(now) } else { 1.0 };
 
+    shared.ui_beat.toasts_wanted.store(false, std::sync::atomic::Ordering::Relaxed);
+
     let raise = !state.placed || state.is_new(stack);
     state.shown = Some(stack.clone());
     // La ventana sale antes que su primer dibujo: hasta entonces, invisible.

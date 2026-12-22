@@ -290,6 +290,8 @@ pub struct UiBeat {
     pub minimized: std::sync::atomic::AtomicBool,
     /// Alguien pidió repintar la barra y todavía no le ha llegado el turno.
     pub bar_wanted: std::sync::atomic::AtomicBool,
+    /// Hay avisos nuevos sin dibujar.
+    pub toasts_wanted: std::sync::atomic::AtomicBool,
     /// Fotogramas del Director, lo que tardó el último (ms) y turnos cedidos a la barra.
     pub director_frames: AtomicU64,
     pub director_ms: AtomicU64,
@@ -304,6 +306,7 @@ impl Default for UiBeat {
             last_frame: Mutex::new(Instant::now()),
             minimized: Default::default(),
             bar_wanted: Default::default(),
+            toasts_wanted: Default::default(),
             director_frames: AtomicU64::new(0),
             director_ms: AtomicU64::new(0),
             turns_given: AtomicU64::new(0),

@@ -350,6 +350,7 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.toasts.clone();
             if state.lock().is_new(&stack) {
+                self.shared.ui_beat.toasts_wanted.store(true, std::sync::atomic::Ordering::Relaxed);
                 ctx.request_repaint_of(toasts_viewport());
             }
             ctx.show_viewport_deferred(
@@ -369,6 +370,7 @@ impl eframe::App for LightDesktopApp {
             );
         } else {
             *self.toasts.lock() = Default::default();
+            self.shared.ui_beat.toasts_wanted.store(false, std::sync::atomic::Ordering::Relaxed);
         }
 
         let (launcher_open, launcher_monitor) = {
