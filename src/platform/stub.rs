@@ -229,7 +229,6 @@ pub fn place_desktop(_index: usize, _monitor: &Monitor) -> bool {
 }
 pub fn hide_launcher() {}
 pub fn give_bar_a_turn() {}
-pub fn give_toasts_a_turn() {}
 
 pub fn place_launcher(_monitor: &Monitor) -> bool {
     true

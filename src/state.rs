@@ -243,11 +243,10 @@ pub struct Shared {
     pub power_error: Mutex<Option<String>>,
     pub toolkit: Mutex<ToolkitView>,
     pub optimize: Mutex<crate::optimize::View>,
+    /// Las ventanas secundarias que existen ahora mismo.
+    viewports: Mutex<Vec<egui::ViewportId>>,
     /// El selector de ventanas, si está abierto.
     pub switcher: Mutex<Option<crate::ui::switcher::Switcher>>,
-    /// La última vez que el Director se cerró por perder el foco: ms desde que se puso en pantalla y
-    /// quién estaba delante (diagnóstico).
-    pub director_lost: Mutex<Option<(u64, String)>>,
     /// Las veces que se le devolvió el foco al abrirse, cuándo y quién lo tenía (diagnóstico).
     pub switcher_focus: Mutex<Option<(u32, u64, String)>>,
     /// Por qué se cerró la última vez y a los cuántos milisegundos (diagnóstico).
@@ -293,14 +292,10 @@ pub struct UiBeat {
     pub minimized: std::sync::atomic::AtomicBool,
     /// Alguien pidió repintar la barra y todavía no le ha llegado el turno.
     pub bar_wanted: std::sync::atomic::AtomicBool,
-    /// Hay avisos nuevos sin dibujar.
-    pub toasts_wanted: std::sync::atomic::AtomicBool,
     /// Fotogramas del Director, lo que tardó el último (ms) y turnos cedidos a la barra.
     pub director_frames: AtomicU64,
     pub director_ms: AtomicU64,
     pub turns_given: AtomicU64,
-    /// Veces que el Director perdió el foco nada más abrirse y lo recuperó.
-    pub director_refocused: AtomicU64,
 }
 
 impl Default for UiBeat {
@@ -311,11 +306,9 @@ impl Default for UiBeat {
             last_frame: Mutex::new(Instant::now()),
             minimized: Default::default(),
             bar_wanted: Default::default(),
-            toasts_wanted: Default::default(),
             director_frames: AtomicU64::new(0),
             director_ms: AtomicU64::new(0),
             turns_given: AtomicU64::new(0),
-            director_refocused: AtomicU64::new(0),
         }
     }
 }
@@ -385,7 +378,7 @@ impl Shared {
             toolkit: Mutex::new(ToolkitView::default()),
             optimize: Mutex::new(crate::optimize::View::default()),
             switcher: Mutex::new(None),
-            director_lost: Mutex::new(None),
+            viewports: Mutex::default(),
             switcher_focus: Mutex::new(None),
             switcher_closed: Mutex::new(None),
             peek: Mutex::new(None),
@@ -424,33 +417,45 @@ impl Shared {
         self.ctx.get()
     }
 
+    /// Pide repintar una ventana, solo si existe: egui crea en el acto la que no conoce y, si quien
+    /// acaba entonces su vuelta no es la barra, sale una ventana en blanco que se queda el foco.
+    fn repaint_of(&self, viewport: egui::ViewportId) {
+        if viewport == egui::ViewportId::ROOT || self.viewports.lock().contains(&viewport) {
+            if let Some(ctx) = self.ctx.get() {
+                ctx.request_repaint_of(viewport);
+            }
+        }
+    }
+
+    /// Las ventanas que la barra principal mantiene en esta vuelta. Las nuevas, a dibujar ya.
+    pub fn set_viewports(&self, ctx: &egui::Context, now: Vec<egui::ViewportId>) {
+        let before = std::mem::replace(&mut *self.viewports.lock(), now.clone());
+        for id in now.into_iter().filter(|id| !before.contains(id)) {
+            ctx.request_repaint_of(id);
+        }
+    }
+
     pub fn monitor_count(&self) -> usize {
         self.monitor_count.load(Ordering::Relaxed).max(1)
     }
 
     pub fn repaint_bar(&self) {
         self.ui_beat.bar_wanted.store(true, Ordering::Relaxed);
-        if let Some(ctx) = self.ctx.get() {
-            for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_of(bar_viewport(monitor));
-            }
+        for monitor in 0..self.monitor_count() {
+            self.repaint_of(bar_viewport(monitor));
         }
     }
 
     pub fn repaint_desktop(&self) {
-        if let Some(ctx) = self.ctx.get() {
-            for monitor in 0..self.monitor_count() {
-                ctx.request_repaint_of(desktop_viewport(monitor));
-            }
+        for monitor in 0..self.monitor_count() {
+            self.repaint_of(desktop_viewport(monitor));
         }
     }
 
     pub fn repaint_all(&self) {
         self.repaint_bar();
         self.repaint_desktop();
-        if let Some(ctx) = self.ctx.get() {
-            ctx.request_repaint_of(launcher_viewport());
-        }
+        self.repaint_of(launcher_viewport());
     }
 
     pub fn quitting(&self) -> bool {
@@ -558,11 +563,9 @@ impl Shared {
     }
 
     fn repaint_switcher(&self) {
-        if let Some(ctx) = self.ctx.get() {
-            // La ventana la crea y la retira la barra principal.
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
-            ctx.request_repaint_of(switcher_viewport());
-        }
+        // La ventana la crea y la retira la barra principal.
+        self.repaint_of(egui::ViewportId::ROOT);
+        self.repaint_of(switcher_viewport());
     }
 
     /// Enseña un aviso, o lo guarda si hay algo a pantalla completa. Su ventana la crea la barra.
@@ -593,10 +596,8 @@ impl Shared {
         }
         *shown = peek;
         drop(shown);
-        if let Some(ctx) = self.ctx.get() {
-            ctx.request_repaint_of(egui::ViewportId::ROOT);
-            ctx.request_repaint_of(peek_viewport());
-        }
+        self.repaint_of(egui::ViewportId::ROOT);
+        self.repaint_of(peek_viewport());
     }
 
     /// Un paso de Alt+Tab: abre el selector o avanza en él.

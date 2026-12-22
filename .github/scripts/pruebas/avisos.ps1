@@ -122,14 +122,16 @@ function Trace([int]$ms) {
     }
     $steps -join ' | '
 }
-$stays = @()
+$stays = @(); $ghost = $false
 for ($n = 1; $n -le 6; $n++) {
     Post '/api/close'; $null = WaitFor { [T]::ByTitle('LightDesktop Director') -eq [IntPtr]::Zero } 10; [T]::Click(600, 600)
     Notify @{ title = 'Mira el equipo'; message = 'Abre Dispositivo'; seconds = 30; open = 'device' }
     $null = Shown; Start-Sleep -Milliseconds 500; $m = Middle; [T]::Click($m[0], $m[1]); $trace = Trace 4000; $ui = (State).ui
-    $stays += $ui.director_open; Write-Host "  [DATO] apertura ${n}: $($ui.director_open) · $trace · perdido: $($ui.director_lost | ConvertTo-Json -Compress) · recuperado $($ui.director_refocused)"
+    if ($trace -match 'egui window') { $ghost = $true }
+    $stays += $ui.director_open; Write-Host "  [DATO] apertura ${n}: $($ui.director_open) · $trace"
 }
 Check 'clic-abre-su-destino' ($stays -notcontains $false) ($stays -join ' ')
+Check 'sin-ventanas-fantasma' (-not $ghost)
 Notify @{ title = 'Con el Director abierto'; seconds = 30 }
 $clock = [Diagnostics.Stopwatch]::StartNew(); $seen = Shown 10; & Data 'tarda en salir con el Director dibujando (ms)' $clock.ElapsedMilliseconds
 Start-Sleep -Seconds 1; $m = Middle
@@ -139,7 +141,7 @@ Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open) (
 # Al abrirse, el foco puede ir y volver un instante: no debe cerrarse solo.
 function Reopened() { Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 4; (State).ui.director_open }
 $plain = @(1..5 | ForEach-Object { Reopened }); $with = @(1..5 | ForEach-Object { Notify @{ title = "Reabrir $_"; seconds = 3 }; Reopened })
-Check 'reabierto-se-queda' (($plain + $with) -notcontains $false) ("sin avisos: {0} · con uno: {1} · foco recuperado {2} veces" -f ($plain -join ' '), ($with -join ' '), (State).ui.director_refocused)
+Check 'reabierto-se-queda' (($plain + $with) -notcontains $false) ("sin avisos: {0} · con uno: {1}" -f ($plain -join ' '), ($with -join ' '))
 Post '/api/close'; $null = WaitFor { [T]::ByTitle('LightDesktop Director') -eq [IntPtr]::Zero } 10; $null = Gone 10
 Notify @{ title = 'Antes de abrir el Director'; seconds = 30 }; $null = Shown; Post '/api/open' '{"tab":"director"}'
 $null = WaitFor { [A]::Name([T]::GetForegroundWindow()) -eq 'LightDesktop Director' } 10; $m = Middle; $over = WaitFor { [A]::At($m[0], $m[1]) -eq (Toasts) } 10; Start-Sleep -Seconds 2

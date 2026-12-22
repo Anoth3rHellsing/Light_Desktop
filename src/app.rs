@@ -235,6 +235,8 @@ impl eframe::App for LightDesktopApp {
         let bar_height = if cfg.bar.enabled { cfg.bar.height } else { 0.0 };
         let bar_top = cfg.bar.position == crate::config::BarPosition::Top;
 
+        let mut viewports = Vec::new();
+
         // Barras de los demás monitores.
         if cfg.bar.enabled && cfg.bar.all_monitors {
             for (index, monitor) in monitors.iter().enumerate().skip(1) {
@@ -242,6 +244,7 @@ impl eframe::App for LightDesktopApp {
                 let y = if bar_top { pos.y } else { pos.y + size.y - bar_height };
                 let shared = self.shared.clone();
                 let state = self.bars[index].clone();
+                viewports.push(bar_viewport(index));
                 ctx.show_viewport_deferred(
                     bar_viewport(index),
                     egui::ViewportBuilder::default()
@@ -278,6 +281,7 @@ impl eframe::App for LightDesktopApp {
                 }
                 let shared = self.shared.clone();
                 let state = self.desktops[index].clone();
+                viewports.push(desktop_viewport(index));
                 ctx.show_viewport_deferred(
                     desktop_viewport(index),
                     egui::ViewportBuilder::default()
@@ -302,6 +306,7 @@ impl eframe::App for LightDesktopApp {
             let rect = switcher::geometry(count, &monitors[monitor]);
             let shared = self.shared.clone();
             let state = self.switcher.clone();
+            viewports.push(switcher_viewport());
             ctx.show_viewport_deferred(
                 switcher_viewport(),
                 egui::ViewportBuilder::default()
@@ -326,6 +331,7 @@ impl eframe::App for LightDesktopApp {
             let (rect, scale) = (switcher::peek_geometry(&peek, monitor, bar_height, bar_top), monitor.scale);
             let shared = self.shared.clone();
             let placed = self.peek_placed.clone();
+            viewports.push(peek_viewport());
             ctx.show_viewport_deferred(
                 peek_viewport(),
                 egui::ViewportBuilder::default()
@@ -350,9 +356,9 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.toasts.clone();
             if state.lock().is_new(&stack) {
-                self.shared.ui_beat.toasts_wanted.store(true, std::sync::atomic::Ordering::Relaxed);
                 ctx.request_repaint_of(toasts_viewport());
             }
+            viewports.push(toasts_viewport());
             ctx.show_viewport_deferred(
                 toasts_viewport(),
                 egui::ViewportBuilder::default()
@@ -370,7 +376,6 @@ impl eframe::App for LightDesktopApp {
             );
         } else {
             *self.toasts.lock() = Default::default();
-            self.shared.ui_beat.toasts_wanted.store(false, std::sync::atomic::Ordering::Relaxed);
         }
 
         let (launcher_open, launcher_monitor) = {
@@ -381,6 +386,7 @@ impl eframe::App for LightDesktopApp {
             let (pos, size) = monitor_geometry(&monitors[launcher_monitor]);
             let shared = self.shared.clone();
             let state = self.launcher.clone();
+            viewports.push(launcher_viewport());
             ctx.show_viewport_deferred(
                 launcher_viewport(),
                 egui::ViewportBuilder::default()
@@ -396,6 +402,7 @@ impl eframe::App for LightDesktopApp {
                 },
             );
         }
+        self.shared.set_viewports(&ctx, viewports);
     }
 
     fn on_exit(&mut self) {

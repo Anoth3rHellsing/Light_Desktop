@@ -29,8 +29,6 @@ pub struct LauncherUi {
     placed: bool,
     place_tries: u32,
     had_focus: bool,
-    /// Cuándo se puso en pantalla y cuántas veces ha recuperado el foco desde entonces.
-    refocused: Option<(Instant, u32)>,
     /// Lo que tarda un fotograma cuando el equipo no llega a la cadencia (0 si llega).
     frame_cost: f64,
     last_pause: f64,
@@ -70,7 +68,6 @@ impl Default for LauncherUi {
             placed: false,
             place_tries: 0,
             had_focus: false,
-            refocused: None,
             frame_cost: 0.0,
             last_pause: FRAME_PAUSE,
             slow_frames: 0,
@@ -1279,9 +1276,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         shared.ui_beat.turns_given.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::platform::give_bar_a_turn();
     }
-    if shared.ui_beat.toasts_wanted.load(std::sync::atomic::Ordering::Relaxed) {
-        crate::platform::give_toasts_a_turn();
-    }
 
     // --- Estado al abrir -----------------------------------------------------------------
     let (opened, onboarding_mode, mut tab, wanted_category, focus_search) = {
@@ -1293,7 +1287,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         state.placed = false;
         state.place_tries = 0;
         state.had_focus = false;
-        state.refocused = None;
         state.search.clear();
         state.inspected = None;
         state.quit_hold = 0.0;
@@ -1313,10 +1306,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         };
         state.placed = target.map_or(true, |monitor| crate::platform::place_launcher(&monitor));
         state.place_tries += 1;
-        if state.placed && state.refocused.is_none() {
-            state.refocused = Some((Instant::now(), 0));
-            crate::platform::mouse_pressed(); // solo cuentan los clics de ahora en adelante
-        }
         ctx.request_repaint();
     }
 
@@ -1338,22 +1327,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     }
     if !onboarding_mode {
         let lost_focus = cfg!(windows) && state.had_focus && focused == Some(false);
-        // Al abrirse, el foco puede ir y volver un instante. Si nadie ha pulsado el ratón no es que
-        // se haya ido a otra cosa: lo recupera, en vez de cerrarse nada más abrirse.
-        if let Some((_, times)) = state.refocused.as_mut().filter(|(since, times)| {
-            lost_focus && !close_requested && *times < 2 && since.elapsed() < Duration::from_secs(2)
-                && shared.switcher.lock().is_none() && !crate::platform::mouse_pressed()
-        }) {
-            *times += 1;
-            state.placed = false;
-            state.had_focus = false;
-            shared.ui_beat.director_refocused.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            ctx.request_repaint();
-        } else if close_requested || lost_focus {
-            if lost_focus {
-                let after = state.refocused.map_or(0, |(since, _)| since.elapsed().as_millis() as u64);
-                *shared.director_lost.lock() = Some((after, crate::platform::front_window()));
-            }
+        if close_requested || lost_focus {
             shared.close_launcher();
             return;
         }
