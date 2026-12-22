@@ -68,22 +68,20 @@ $app32 = BuildApp 'progreso32' $source @('/platform:x86')
 # Los de menos privilegio tienen que poder leer y escribir aquí.
 & icacls.exe $Out /grant '*S-1-1-0:(OI)(CI)F' /T /Q | Out-Null
 $own = @()
-function App([string]$path, [string]$title, [int]$x, [string]$extra = '') { $script:own += Start-Process $path -ArgumentList "`"$title`" $x 700 $extra" -PassThru; [void](WaitFor { [T]::Seen($title) } 15); Start-Sleep -Milliseconds 400 }
+function App([string]$path, [string]$title, [int]$x, [string]$extra = '') {
+    # Sin pasar por el shell: a un programa de nivel bajo le pondría delante un aviso de seguridad.
+    $start = New-Object System.Diagnostics.ProcessStartInfo $path, "`"$title`" $x 700 $extra"; $start.UseShellExecute = $false
+    $script:own += [System.Diagnostics.Process]::Start($start); [void](WaitFor { [T]::Seen($title) } 15); Start-Sleep -Milliseconds 400
+}
 function Mark([string]$title) { $h = [int64][T]::ByTitle($title); (State).shell.windows.marks | Where-Object { $_.hwnd -eq $h } }
 function Show($m) { if ($m) { $m | Select-Object progress, badge | ConvertTo-Json -Compress -Depth 5 } else { 'nada' } }
-# Hace algo en el programa y espera a que LightDesktop lo cuente.
-# Foto de la barra de Explorer, y cuántos puntos cambian de una a otra: así se ve si pinta lo que se le reenvía.
+# Lo que enseña la barra de Explorer: el progreso y el texto de la insignia salen en la ayuda de cada botón.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-function Taskbar() {
-    $bmp = New-Object System.Drawing.Bitmap 1920, 60; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 1020, 0, 0, $bmp.Size); $g.Dispose()
-    $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, 'Bmp'); $bmp.Dispose(); , $ms.ToArray()
-}
-function Diff($a, $b) { $n = 0; for ($i = 54; $i -lt $a.Length; $i += 4) { if ([math]::Abs($a[$i] - $b[$i]) + [math]::Abs($a[$i + 1] - $b[$i + 1]) + [math]::Abs($a[$i + 2] - $b[$i + 2]) -gt 60) { $n++ } }; $n }
 function Buttons() {
     $tray = [System.Windows.Automation.AutomationElement]::FromHandle([T]::ByClass('Shell_TrayWnd'))
-    $all = $tray.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition)
-    (@($all | ForEach-Object { $_.Current } | Where-Object { $_.Name -match 'rogreso|ensaje' -or $_.ItemStatus } | ForEach-Object { "{0} [{1}] {2} {3}" -f $_.Name, $_.HelpText, $_.ItemStatus, $_.BoundingRectangle }) -join ' | ') + " (de $($all.Count))"
+    @($tray.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current } | Where-Object { $_.Name -match '^progreso' } | ForEach-Object { "{0} [{1}]" -f ($_.Name -replace ' - .*'), $_.HelpText }) -join ' | '
 }
+# Hace algo en el programa y espera a que LightDesktop lo cuente.
 function Step([string]$name, [string]$title, [int]$what, [int]$arg, [scriptblock]$want) {
     $hr = [P]::Do($title, $what, $arg); $script:m = $null
     $ok = WaitFor { $script:m = Mark $title; & $want $script:m } 4
@@ -110,8 +108,8 @@ function Battery([string]$how, [string]$title) {
 App $app64 'Progreso 64' 100; App $app32 'Progreso 32' 600
 Dato 'Explorer solo' ([P]::Band())
 Dato 'avisos de botón con Explorer solo' ([P]::Do('Progreso 64', 0, 0))
-Dato 'botones de Explorer' (Buttons); $a = Taskbar; [void][P]::Do('Progreso 64', 1, 30); [void][P]::Do('Progreso 64', 3, 1); Start-Sleep -Seconds 2
-Dato 'puntos que cambian en la barra de Explorer con un 30 % y una insignia' (Diff $a (Taskbar)); Dato 'botones con insignia' (Buttons); [void][P]::Do('Progreso 64', 2, 0); [void][P]::Do('Progreso 64', 4, 0)
+[void][P]::Do('Progreso 64', 1, 30); [void][P]::Do('Progreso 64', 3, 1); Start-Sleep -Seconds 1
+Dato 'botones de Explorer' (Buttons); [void][P]::Do('Progreso 64', 2, 0); [void][P]::Do('Progreso 64', 4, 0)
 
 # ---- Encima de Explorer, con la bandeja propia.
 StartLightDesktop @{ bar = @{ tray = $true } }
@@ -147,10 +145,11 @@ CloseLightDesktop; Start-Sleep -Seconds 1
 Dato 'tras la caída' ([P]::Band())
 Check 'caida-explorer-recupera-lo-suyo' ([P]::Band() -match 'viva') ''
 Start-Process $Exe -ArgumentList '--restore' -Wait; Start-Sleep -Seconds 2
-Shot '2-explorer-despues'
-Dato 'botones tras la caída, con una insignia reenviada' (Buttons); $a = Taskbar
-Dato 'el mismo objeto tras la caída' ("0x{0:x}, 0x{1:x}, 0x{2:x}" -f [P]::Do('Progreso 32', 2, 0), [P]::Do('Progreso 32', 4, 0), [P]::Do('Progreso 64', 3, 1))
-Start-Sleep -Seconds 2; Dato 'puntos que cambian al quitar los del 32 y poner una insignia al 64' (Diff $a (Taskbar)); Dato 'botones después' (Buttons); Shot '3-explorer-recibe'
+$buttons = Buttons
+Check 'caida-explorer-tenia-lo-reenviado' ($buttons -match 'progreso32 \[[^\]]*60[^\]]*Mensajes sin leer') $buttons
+# El mismo objeto que hablaba con LightDesktop vuelve a encontrar a Explorer.
+$hr = [P]::Do('Progreso 32', 1, 80), [P]::Do('Progreso 32', 4, 0), [P]::Do('Progreso 64', 3, 1); Start-Sleep -Seconds 1; $buttons = Buttons
+Check 'caida-explorer-recibe' ($buttons -match 'progreso32 \[[^\]]*80' -and $buttons -match 'progreso64 \[[^\]]*Mensajes') ("{0} · {1}" -f ($hr -join ','), $buttons); Shot '2-explorer-despues'
 [void][P]::Do('Progreso 64', 4, 0)
 
 # LightDesktop con menos privilegio que los programas.
