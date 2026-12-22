@@ -48,7 +48,7 @@ static class P {
 $alfa = BuildApp 'alfa' $source; $beta = BuildApp 'beta' $source; $origen = BuildApp 'origen' $dragger
 $log = Join-Path $Out 'recibido.txt'; $ends = Join-Path $Out 'arrastres.txt'; $file = Join-Path $Out 'nota.txt'
 Set-Content $file 'hola'; Set-Content $log '' -NoNewline; Set-Content $ends '' -NoNewline
-function H([string]$title) { [long][T]::ByTitle($title) }
+function Hwnd([string]$title) { [long][T]::ByTitle($title) }
 function Front() { [long][T]::GetForegroundWindow() }
 function Buttons() { @((State).shell.taskbar.buttons) }
 function Cards() { @((State).shell.taskbar.cards) }
@@ -59,18 +59,18 @@ function Order() { (Buttons | Where-Object { $_.exe -in 'alfa.exe', 'beta.exe', 
 function OpenApp([string]$exe, [int]$first, [int]$count) {
     $name = [IO.Path]::GetFileNameWithoutExtension($exe)
     Start-Process $exe -ArgumentList $name, $first, $count, "`"$log`""
-    [void](WaitFor { (H "$name $($first + $count - 1)") -ne 0 -and (ButtonOf (H "$name $($first + $count - 1)")) } 10)
+    [void](WaitFor { (Hwnd "$name $($first + $count - 1)") -ne 0 -and (ButtonOf (Hwnd "$name $($first + $count - 1)")) } 10)
 }
 function DropLine() { @(Get-Content $log | Where-Object { $_ }) | Select-Object -Last 1 }
 
 StartLightDesktop
 OpenApp $alfa 1 1; OpenApp $beta 1 1; OpenApp $alfa 2 1
-Start-Process $origen -ArgumentList "`"$file`"", "`"$ends`""; [void](WaitFor { (H 'origen') -ne 0 -and (ButtonOf (H 'origen')) } 10)
+Start-Process $origen -ArgumentList "`"$file`"", "`"$ends`""; [void](WaitFor { (Hwnd 'origen') -ne 0 -and (ButtonOf (Hwnd 'origen')) } 10)
 & 'Data' 'botones' (Order)
 Check 'juntas' ((Order) -match 'alfa×1 alfa×1 beta×1') (Order)
 
 # --- Clic normal: trae, minimiza y vuelve ---
-$one = H 'alfa 1'; $at = Middle (ButtonOf $one).rect
+$one = Hwnd 'alfa 1'; $at = Middle (ButtonOf $one).rect
 [T]::Click($at[0], $at[1]); $came = WaitFor { (Front) -eq $one } 4
 [T]::Click($at[0], $at[1]); $down = WaitFor { [M]::IsIconic([IntPtr]$one) } 4
 [T]::Click($at[0], $at[1]); $back = WaitFor { (Front) -eq $one -and -not [M]::IsIconic([IntPtr]$one) } 4
@@ -78,19 +78,19 @@ Check 'clic' ($came -and $down -and $back) "la trae: $came · la minimiza: $down
 
 # --- Arrastrar un botón ---
 $before = Front
-$from = Middle (ButtonOf (H 'beta 1')).rect; $to = Middle (ButtonOf $one).rect
+$from = Middle (ButtonOf (Hwnd 'beta 1')).rect; $to = Middle (ButtonOf $one).rect
 [T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 20, $to[1]); Start-Sleep -Milliseconds 300; Shot 'arrastrando'; [T]::Release()
 $moved = WaitFor { (Order) -match '^beta×1 alfa×1 alfa×1' } 4
 Check 'ordenar' ($moved -and (Front) -eq $before) ("{0} · la ventana de delante no cambia: {1}" -f (Order), ((Front) -eq $before))
-$from = Middle (ButtonOf (H 'alfa 2')).rect; $to = Middle (ButtonOf $one).rect
+$from = Middle (ButtonOf (Hwnd 'alfa 2')).rect; $to = Middle (ButtonOf $one).rect
 [T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] - 10, $to[1]); [T]::Release(); Start-Sleep -Milliseconds 600
-$inside = (ButtonOf (H 'alfa 2')).rect[0] -lt (ButtonOf $one).rect[0]
+$inside = (ButtonOf (Hwnd 'alfa 2')).rect[0] -lt (ButtonOf $one).rect[0]
 Check 'ordenar-dentro' $inside (Order)
 OpenApp $beta 2 1
 Check 'orden-se-mantiene' ((Order) -match '^beta×1 beta×1 alfa×1 alfa×1') (Order)
 
 # --- Clic central: cierra ---
-$two = H 'beta 2'; $at = Middle (ButtonOf $two).rect; [T]::Move($at[0], $at[1]); [M]::MiddleClick()
+$two = Hwnd 'beta 2'; $at = Middle (ButtonOf $two).rect; [T]::Move($at[0], $at[1]); [M]::MiddleClick()
 Check 'clic-central' (WaitFor { -not [M]::IsWindow([IntPtr]$two) } 5)
 
 # --- Un archivo parado sobre un botón ---
@@ -99,8 +99,8 @@ function DragTo([int[]]$button, [scriptblock]$then) {
     [T]::Move($home0[0], $home0[1]); [T]::Press($home0[0], $home0[1]); [T]::Glide($home0[0], $home0[1], $button[0], $button[1])
     & $then
 }
-$target = H 'beta 1'; $at = Middle (ButtonOf $target).rect
-[void][T]::SetForegroundWindow([IntPtr](H 'alfa 1')); Start-Sleep -Milliseconds 500
+$target = Hwnd 'beta 1'; $at = Middle (ButtonOf $target).rect
+[void][T]::SetForegroundWindow([IntPtr](Hwnd 'alfa 1')); Start-Sleep -Milliseconds 500
 DragTo $at {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $script:dragged = WaitFor { (Front) -eq $target } 5; $script:took = $clock.ElapsedMilliseconds
@@ -120,7 +120,7 @@ Check 'soltar-en-la-barra' ($end -eq 'None' -and (Test-Path $file)) "el origen r
 # --- Muchas ventanas: la aplicación, en un botón ---
 [T]::Move(960, 900)
 OpenApp $alfa 3 8
-$merged = ButtonOf (H 'alfa 1')
+$merged = ButtonOf (Hwnd 'alfa 1')
 Check 'fundidas' ($merged.windows.Count -eq 10) (Order)
 $at = Middle $merged.rect
 function PickFrom([string]$title, [string]$shot) {
@@ -128,12 +128,12 @@ function PickFrom([string]$title, [string]$shot) {
     [T]::Move($at[0], $at[1]); [void](WaitFor { @(Cards).Count -ge 2 } 4); Start-Sleep -Milliseconds 700
     $all = Cards; $script:cards = $all.Count; $script:previews = (State).shell.switcher.previews
     Shot $shot
-    $c = Middle ($all | Where-Object { $_.window -eq (H $title) }).rect
+    $c = Middle ($all | Where-Object { $_.window -eq (Hwnd $title) }).rect
     # Despacio, cruzando el hueco y rozando los botones de al lado.
     [T]::Glide($at[0], $at[1], $c[0], $c[1]); Start-Sleep -Milliseconds 900
     $script:alive = @(Cards).Count -eq $all.Count
     [T]::Click($c[0], $c[1])
-    $script:picked = WaitFor { (Front) -eq (H $title) } 4
+    $script:picked = WaitFor { (Front) -eq (Hwnd $title) } 4
     $script:gone = WaitFor { @(Cards).Count -eq 0 -and -not [T]::Seen('LightDesktop Miniatura') } 4
 }
 PickFrom 'alfa 4' 'miniaturas-del-grupo'
@@ -146,14 +146,14 @@ Check 'miniaturas' ($cards -eq 10 -and $previews -ge 9 -and $alive -and $picked 
 Check 'clic-fundido' ($opened -and $closed -and (Front) -eq $before) "abre: $opened · cierra: $closed"
 
 # Una app fundida se mueve entera.
-$from = $at; $to = Middle (ButtonOf (H 'origen')).rect
+$from = $at; $to = Middle (ButtonOf (Hwnd 'origen')).rect
 [T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0], $to[1]); [T]::Release()
 Check 'mover-fundido' (WaitFor { (Order) -match '^beta×1 origen×1 alfa×10' } 4) (Order)
 
 # Con un archivo: el botón enseña las miniaturas y pararse en una la trae.
 function FileToGroup([string]$title, [string]$name) {
-    $script:at = Middle (ButtonOf (H $title)).rect; $target = H $title
-    [T]::Move(960, 900); [void][T]::SetForegroundWindow([IntPtr](H 'origen')); Start-Sleep -Milliseconds 600
+    $script:at = Middle (ButtonOf (Hwnd $title)).rect; $target = Hwnd $title
+    [T]::Move(960, 900); [void][T]::SetForegroundWindow([IntPtr](Hwnd 'origen')); Start-Sleep -Milliseconds 600
     DragTo $at {
         [void](WaitFor { @(Cards).Count -ge 2 } 4); Start-Sleep -Milliseconds 300
         $c = Middle (Cards | Where-Object { $_.window -eq $target }).rect
@@ -169,8 +169,8 @@ FileToGroup 'alfa 6' 'archivo-sobre-grupo'
 
 # --- Lo mismo como shell, lo justo ---
 StartLightDesktop -Shell
-[void](WaitFor { ButtonOf (H 'alfa 1') } 10)
-$at = Middle (ButtonOf (H 'alfa 1')).rect
+[void](WaitFor { ButtonOf (Hwnd 'alfa 1') } 10)
+$at = Middle (ButtonOf (Hwnd 'alfa 1')).rect
 PickFrom 'alfa 8' 'shell-miniaturas'
 Check 'shell-miniaturas' ($cards -eq 10 -and $alive -and $picked -and $gone) "a la vista: $cards ($previews imágenes) · aguantan: $alive · clic la trae: $picked · se van: $gone"
 FileToGroup 'alfa 3' 'shell-archivo-sobre-grupo'
