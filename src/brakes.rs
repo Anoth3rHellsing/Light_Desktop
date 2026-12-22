@@ -219,7 +219,7 @@ pub fn find(facts: &Facts, now: &Moment) -> Vec<Brake> {
         );
     }
     if let Some(why) = &now.modest {
-        add("modesto", Weight::Medium, "Es un equipo modesto: LowEnd le quita trabajo".into(), format!("Tiene {why}. Con LowEnd, LightDesktop deja los efectos, apenas mide nada y se aparta del todo al jugar."), Fix::LowEnd);
+        add("modesto", Weight::Medium, "Es un equipo modesto: LowEnd le quita trabajo".into(), format!("Por esto: {why}. Con LowEnd, LightDesktop deja los efectos, apenas mide nada y se aparta del todo al jugar."), Fix::LowEnd);
     }
     if now.pending_reboot {
         add("reinicio", Weight::Low, "Windows espera un reinicio".into(), "Hay una actualización a medio instalar. Hasta reiniciar puede ir más lento.".into(), Fix::Page("ms-settings:windowsupdate", "Ver actualización"));
