@@ -89,6 +89,10 @@ pub struct SwitcherUi {
     had_focus: bool,
     /// Desde cuándo está delante otra ventana.
     away: Option<Instant>,
+    /// Fotogramas esperando a que la ventana exista de verdad.
+    waited: u32,
+    /// Cuántas veces se le ha devuelto el foco en esta apertura.
+    retaken: (Option<Instant>, u32),
 }
 
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
@@ -98,7 +102,11 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
         Some(s) => (s.windows.clone(), s.index, s.monitor, s.pinned, s.opened),
         None => return platform::hide_switcher(),
     };
-    if state.placed != Some(opened) {
+    if state.placed != Some(opened) && !platform::switcher_shown() && state.waited < 20 {
+        state.waited += 1;
+        ctx.request_repaint();
+    } else if state.placed != Some(opened) {
+        state.waited = 0;
         state.had_focus = false;
         state.away = None;
         // En píxeles de verdad: con pantallas de distinta escala, los puntos lógicos no bastan.
@@ -106,6 +114,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
         let monitor = monitors.get(monitor).or(monitors.first()).cloned().unwrap_or_else(Monitor::fallback);
         let at = geometry(windows.len(), &monitor);
         let at = [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * monitor.scale).round() as i32);
+        if pinned {
+            platform::mouse_pressed(); // solo cuentan los clics de ahora en adelante
+        }
         if platform::place_switcher(at, pinned) {
             state.placed = Some(opened);
         } else {
@@ -124,12 +135,24 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
         }
         // Al abrirse, el foco puede ir y volver un instante: solo cuenta como "se ha ido a otra
         // cosa" si otra ventana se queda delante. Y si nunca llegó a tenerlo, lo vuelve a pedir.
-        match platform::switcher_has_focus() {
+        // Mientras no está colocado no se mira nada: el foco todavía no le toca.
+        let focus = if state.placed == Some(opened) { platform::switcher_has_focus() } else { None };
+        match focus {
             Some(true) => {
                 state.had_focus = true;
                 state.away = None;
             }
             Some(false) => {
+                if state.retaken.0 != Some(opened) {
+                    state.retaken = (Some(opened), 0);
+                }
+                // Recién abierto y sin que nadie haya pulsado el ratón: no es que se haya ido a
+                // otra cosa, es que Windows le ha dado el foco a otra. Lo recupera.
+                if state.retaken.1 < 3 && opened.elapsed() < Duration::from_secs(2) && !platform::mouse_pressed() {
+                    state.retaken.1 += 1;
+                    state.placed = None;
+                    *shared.switcher_focus.lock() = Some((state.retaken.1, opened.elapsed().as_millis() as u64, platform::front_window()));
+                }
                 let away = state.away.get_or_insert_with(Instant::now).elapsed();
                 if state.had_focus && away > AWAY {
                     return shared.switcher_cancel("otra ventana delante");
@@ -140,7 +163,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
             }
             None => {}
         }
-        if state.away.is_some() || !state.had_focus {
+        if state.away.is_some() || !state.had_focus || state.placed.is_none() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         if enter {

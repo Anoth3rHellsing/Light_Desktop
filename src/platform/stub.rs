@@ -337,6 +337,15 @@ pub fn place_switcher(_at: [i32; 4], _focus: bool) -> bool {
 }
 
 pub fn hide_switcher() {}
+pub fn switcher_shown() -> bool {
+    true
+}
+pub fn front_window() -> String {
+    String::new()
+}
+pub fn mouse_pressed() -> bool {
+    false
+}
 pub fn switcher_has_focus() -> Option<bool> {
     Some(true)
 }

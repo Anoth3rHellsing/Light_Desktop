@@ -1200,6 +1200,27 @@ pub fn switcher_has_focus() -> Option<bool> {
     }
 }
 
+/// ¿Ha enseñado ya la biblioteca de ventanas la del selector? Hasta terminar el primer dibujo la da
+/// por escondida: enseñarla antes desde aquí acaba en que la vuelve a esconder y pierde el foco.
+pub fn switcher_shown() -> bool {
+    unsafe { own_window(super::SWITCHER_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool()) }
+}
+
+/// El programa que está delante y la clase de su ventana (diagnóstico; sin el título).
+pub fn front_window() -> String {
+    unsafe {
+        let front = GetForegroundWindow();
+        let exe = exe_of(pid_of(front));
+        format!("{} ({})", exe.rsplit('\\').next().unwrap_or_default(), class_of(front))
+    }
+}
+
+/// ¿Se ha pulsado algún botón del ratón desde la última vez que se preguntó?
+pub fn mouse_pressed() -> bool {
+    // Sin parar en el primero: preguntar es lo que borra la marca de cada botón.
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().filter(|key| unsafe { GetAsyncKeyState(key.0 as i32) } != 0).count() > 0
+}
+
 pub fn hide_switcher() {
     show_previews(super::SWITCHER_TITLE, &[]);
     unsafe {

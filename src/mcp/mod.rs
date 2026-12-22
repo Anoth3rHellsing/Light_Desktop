@@ -553,7 +553,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
             let mut state = shared.widgets.read().to_json();
             state["system"] = system_status_json(shared);
             state["shell"] = crate::shell::status_json();
-            state["shell"]["switcher"] = json!({ "open": shared.switcher.lock().as_ref().map(|s| json!({ "windows": s.windows.len(), "index": s.index, "title": s.windows[s.index].title })), "previews": crate::platform::preview_count(), "closed": shared.switcher_closed.lock().map(|(why, ms)| json!({ "why": why, "after_ms": ms })) });
+            state["shell"]["switcher"] = json!({ "open": shared.switcher.lock().as_ref().map(|s| json!({ "windows": s.windows.len(), "index": s.index, "title": s.windows[s.index].title })), "previews": crate::platform::preview_count(), "closed": shared.switcher_closed.lock().map(|(why, ms)| json!({ "why": why, "after_ms": ms })), "focus": shared.switcher_focus.lock().as_ref().map(|(times, ms, front)| json!({ "retaken": times, "after_ms": ms, "from": front })) });
             state["shell"]["hotkeys"] = crate::platform::hotkey_report()
                 .iter()
                 .map(|(hotkey, keys, registered)| json!({ "keys": keys, "action": hotkey.what(), "registered": registered }))

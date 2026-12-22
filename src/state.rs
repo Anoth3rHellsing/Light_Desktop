@@ -223,6 +223,8 @@ pub struct Shared {
     pub optimize: Mutex<crate::optimize::View>,
     /// El selector de ventanas, si está abierto.
     pub switcher: Mutex<Option<crate::ui::switcher::Switcher>>,
+    /// Las veces que se le devolvió el foco al abrirse, cuándo y quién lo tenía (diagnóstico).
+    pub switcher_focus: Mutex<Option<(u32, u64, String)>>,
     /// Por qué se cerró la última vez y a los cuántos milisegundos (diagnóstico).
     pub switcher_closed: Mutex<Option<(&'static str, u64)>>,
     /// La ventana cuyo botón de la barra tiene el ratón encima.
@@ -348,6 +350,7 @@ impl Shared {
             toolkit: Mutex::new(ToolkitView::default()),
             optimize: Mutex::new(crate::optimize::View::default()),
             switcher: Mutex::new(None),
+            switcher_focus: Mutex::new(None),
             switcher_closed: Mutex::new(None),
             peek: Mutex::new(None),
             search: Mutex::new(crate::search::View::default()),
@@ -514,6 +517,7 @@ impl Shared {
     fn open_switcher(&self, monitor: usize, pinned: bool, step: i32) {
         use crate::ui::switcher::Switcher;
         let windows = Switcher::ordered(self.shell.read().windows.clone(), &crate::platform::window_order());
+        *self.switcher_focus.lock() = None;
         *self.switcher.lock() = Switcher::new(windows, monitor, pinned, step);
     }
 
