@@ -296,6 +296,8 @@ pub struct UiBeat {
     pub director_frames: AtomicU64,
     pub director_ms: AtomicU64,
     pub turns_given: AtomicU64,
+    /// Veces que el Director perdió el foco nada más abrirse y lo recuperó.
+    pub director_refocused: AtomicU64,
 }
 
 impl Default for UiBeat {
@@ -310,6 +312,7 @@ impl Default for UiBeat {
             director_frames: AtomicU64::new(0),
             director_ms: AtomicU64::new(0),
             turns_given: AtomicU64::new(0),
+            director_refocused: AtomicU64::new(0),
         }
     }
 }

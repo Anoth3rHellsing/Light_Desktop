@@ -116,17 +116,18 @@ Check 'al-irse-el-raton-se-va' (Gone 6)
 Notify @{ title = 'Mira el equipo'; message = 'Abre Dispositivo'; seconds = 30; open = 'device' }
 $null = Shown; Start-Sleep -Milliseconds 500; $m = Middle; [T]::Click($m[0], $m[1])
 Check 'clic-abre-su-destino' (WaitFor { (State).ui.director_open } 6)
-for ($i = 0; $i -lt 8; $i++) { Start-Sleep -Milliseconds 500; Write-Host ("Director a los {0} ms: {1}, delante: «{2}»" -f (($i + 1) * 500), (State).ui.director_open, [A]::Name([T]::GetForegroundWindow())) }
+Start-Sleep -Seconds 4
+Check 'y-se-queda-abierto' ((State).ui.director_open -and [A]::Name([T]::GetForegroundWindow()) -eq 'LightDesktop Director') ("foco recuperado {0} veces" -f (State).ui.director_refocused)
 Notify @{ title = 'Con el Director abierto'; seconds = 30 }
 $clock = [Diagnostics.Stopwatch]::StartNew(); $seen = Shown 10; & Data 'tarda en salir con el Director dibujando (ms)' $clock.ElapsedMilliseconds
 Start-Sleep -Seconds 1; $m = Middle
 Check 'encima-del-director' ($seen -and [A]::At($m[0], $m[1]) -eq (Toasts) -and (State).ui.director_open) (Where-Is $seen $m); Shot 'aviso-sobre-el-director'
 [T]::Press($m[0], $m[1]); & Data 'delante con el botón pulsado' ([A]::Name([T]::GetForegroundWindow())); [T]::Release(); $closed = Gone 8; Start-Sleep -Seconds 1
 Check 'cerrarlo-no-cierra-el-director' ($closed -and (State).ui.director_open) (Where-Is $closed $m)
-# ¿Se queda abierto al cerrarlo y volverlo a abrir enseguida? Sin avisos de por medio y con uno: para saber de quién es la culpa.
-function Reopened() { Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 5; (State).ui.director_open }
-& Data 'reabierto al segundo, sin avisos' @((Reopened), (Reopened), (Reopened), (Reopened))
-$with = @(1..4 | ForEach-Object { Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 2; Notify @{ title = "Reabrir $_"; seconds = 3 }; Reopened }); & Data 'reabierto al segundo, con un aviso' $with
+# Al abrirse, el foco puede ir y volver un instante: no debe cerrarse solo.
+function Reopened() { Post '/api/close'; Start-Sleep -Seconds 1; Post '/api/open' '{"tab":"director"}'; Start-Sleep -Seconds 4; (State).ui.director_open }
+$plain = @(1..5 | ForEach-Object { Reopened }); $with = @(1..5 | ForEach-Object { Notify @{ title = "Reabrir $_"; seconds = 3 }; Reopened })
+Check 'reabierto-se-queda' (($plain + $with) -notcontains $false) ("sin avisos: {0} · con uno: {1} · foco recuperado {2} veces" -f ($plain -join ' '), ($with -join ' '), (State).ui.director_refocused)
 Post '/api/close'; $null = WaitFor { [T]::ByTitle('LightDesktop Director') -eq [IntPtr]::Zero } 10; $null = Gone 10
 Notify @{ title = 'Antes de abrir el Director'; seconds = 30 }; $null = Shown; Post '/api/open' '{"tab":"director"}'
 $null = WaitFor { [A]::Name([T]::GetForegroundWindow()) -eq 'LightDesktop Director' } 10; $m = Middle; $over = WaitFor { [A]::At($m[0], $m[1]) -eq (Toasts) } 10; Start-Sleep -Seconds 2
