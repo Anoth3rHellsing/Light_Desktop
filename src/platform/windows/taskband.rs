@@ -32,7 +32,7 @@ static BUTTON_CREATED: AtomicU32 = AtomicU32::new(0);
 // PROVISIONAL: lo que llega, en crudo.
 static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub fn taskband_log() -> Vec<String> {
-    std::mem::take(&mut *LOG.lock())
+    LOG.lock().clone()
 }
 
 /// Crea la ventana receptora dentro de nuestra bandeja, en el mismo hilo. Se va con ella.
@@ -75,7 +75,10 @@ unsafe extern "system" fn taskband_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
     }
     {
         let mut log = LOG.lock();
-        if log.len() < 60 {
+        if log.len() >= 60 {
+            log.remove(0);
+        }
+        {
             log.push(format!("{:+} {:x} {:x}", msg as i64 - WM_USER as i64, wparam.0, lparam.0));
         }
     }

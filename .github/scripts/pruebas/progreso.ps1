@@ -47,11 +47,12 @@ class App : Form {
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class P {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetPropW(IntPtr h, string n);
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
-    public static int Do(string title, int what, int arg) { IntPtr r; IntPtr h = T.ByTitle(title); if (h == IntPtr.Zero) return -99; if (SendMessageTimeoutW(h, 0x8001, (IntPtr)what, (IntPtr)arg, 0, 30000, out r) == IntPtr.Zero) return -98; return (int)(long)r; }
-    public static string Band() { IntPtr t = T.ByClass("Shell_TrayWnd"); IntPtr b = GetPropW(t, "TaskbandHWND"); return "bandeja " + t.ToString("x") + " → " + b.ToString("x") + (IsWindow(b) ? " (viva)" : " (muerta)"); }
+    public static int Do(string title, int what, int arg) { IntPtr r; IntPtr h = FindWindowW(null, title); if (h == IntPtr.Zero) return -99; if (SendMessageTimeoutW(h, 0x8001, (IntPtr)what, (IntPtr)arg, 0, 30000, out r) == IntPtr.Zero) return -98; return (int)(long)r; }
+    public static string Band() { IntPtr t = FindWindowW("Shell_TrayWnd", null); IntPtr b = GetPropW(t, "TaskbandHWND"); return "bandeja " + t.ToString("x") + " → " + b.ToString("x") + (IsWindow(b) ? " (viva)" : " (muerta)"); }
 }
 "@
 # «Data» es una palabra reservada de PowerShell: se llama con otro nombre.
@@ -65,12 +66,20 @@ function App([string]$path, [string]$title, [int]$x, [string]$extra = '') { $scr
 function Mark([string]$title) { $h = [int64][T]::ByTitle($title); (State).shell.windows.marks | Where-Object { $_.hwnd -eq $h } }
 function Show($m) { if ($m) { $m | Select-Object progress, badge | ConvertTo-Json -Compress -Depth 5 } else { 'nada' } }
 # Hace algo en el programa y espera a que LightDesktop lo cuente.
+# Cuántos puntos de la barra de Explorer (abajo) son de un color vivo: así se ve si pinta lo que se le reenvía.
+function BarColors() {
+    $w = 1920; $bmp = New-Object System.Drawing.Bitmap $w, 48; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(0, 1032, 0, 0, $bmp.Size); $g.Dispose()
+    $lime = 0; $red = 0; $green = 0
+    for ($y = 0; $y -lt 48; $y++) { for ($x = 0; $x -lt $w; $x++) { $c = $bmp.GetPixel($x, $y)
+        if ($c.G -gt 240 -and $c.R -lt 40 -and $c.B -lt 40) { $lime++ } elseif ($c.R -gt $c.G + 60 -and $c.R -gt $c.B + 60) { $red++ } elseif ($c.G -gt $c.R + 40 -and $c.G -gt $c.B + 40) { $green++ } } }
+    $bmp.Dispose(); "insignia verde {0}, rojo {1}, verde {2}" -f $lime, $red, $green
+}
 function Step([string]$name, [string]$title, [int]$what, [int]$arg, [scriptblock]$want) {
     $hr = [P]::Do($title, $what, $arg); $script:m = $null
     $ok = WaitFor { $script:m = Mark $title; & $want $script:m } 4
     Check $name $ok ("0x{0:x} · {1}" -f $hr, (Show $script:m))
 }
-function Log([string]$when) { Dato "mensajes $when" (@((State).shell.windows.log) -join ' | ') }
+function Log([string]$when) { Dato "mensajes $when" (@((State).shell.windows.log | Select-Object -Last 24) -join ' | ') }
 function Battery([string]$how, [string]$title) {
     Log "antes de $title"
     Step "$how-valor" $title 1 42 { param($m) $m.progress.kind -eq 'normal' -and $m.progress.percent -eq 42 }
@@ -91,7 +100,7 @@ function Battery([string]$how, [string]$title) {
 App $app64 'Progreso 64' 100; App $app32 'Progreso 32' 600
 Dato 'Explorer solo' ([P]::Band())
 Dato 'avisos de botón con Explorer solo' ([P]::Do('Progreso 64', 0, 0))
-[void][P]::Do('Progreso 64', 1, 30)
+Dato 'barra de Explorer sin nada' (BarColors); [void][P]::Do('Progreso 64', 1, 30); Start-Sleep -Seconds 1; Dato 'barra de Explorer con un 30 %' (BarColors)
 
 # ---- Encima de Explorer, con la bandeja propia.
 StartLightDesktop @{ bar = @{ tray = $true } }
@@ -122,8 +131,9 @@ Dato 'tras la caída' ([P]::Band())
 Check 'caida-explorer-recupera-lo-suyo' ([P]::Band() -match 'viva') ''
 Start-Process $Exe -ArgumentList '--restore' -Wait; Start-Sleep -Seconds 2
 Shot '2-explorer-despues'
+Dato 'barra de Explorer con error al 60 % e insignia puestos antes de la caída' (BarColors)
 Dato 'el mismo objeto tras la caída' ("0x{0:x}" -f [P]::Do('Progreso 64', 1, 80))
-Start-Sleep -Seconds 1; Shot '3-explorer-recibe'
+Start-Sleep -Seconds 1; Dato 'barra de Explorer con otro programa al 80 %' (BarColors); Shot '3-explorer-recibe'
 
 # LightDesktop con menos privilegio que los programas.
 & runas.exe /trustlevel:0x20000 "`"$Exe`"" | Out-Host
