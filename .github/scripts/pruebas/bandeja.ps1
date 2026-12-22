@@ -8,6 +8,15 @@ public static class B {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     // De quién es la primera bandeja: a esa le habla Windows.
     public static uint First() { uint pid; GetWindowThreadProcessId(FindWindowW("Shell_TrayWnd", null), out pid); return pid; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr p, IntPtr after, string c, string t);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint flags);
+    // Explorer sube su bandeja: sin esperar respuesta, para que lo haga su propio hilo, como cuando sale de él.
+    public static void Raise(uint own) {
+        IntPtr h = IntPtr.Zero; uint pid;
+        while ((h = FindWindowExW(IntPtr.Zero, h, "Shell_TrayWnd", null)) != IntPtr.Zero) {
+            GetWindowThreadProcessId(h, out pid); if (pid != own) { SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x4013); return; }
+        }
+    }
     // Vigila sin parar cuándo deja de ser la nuestra, y cuánto dura.
     public static int Times; public static double Longest, Total; static volatile bool on;
     public static void Watch(uint own) {
@@ -53,7 +62,9 @@ foreach ($start in 1..3) {
         if ($found -and -not $found[0].has_image) { $blind++ }
         $icon.Visible = $false; $icon.Dispose(); Start-Sleep -Milliseconds (60 + 37 * $n)
     }
-    Dato "Explorer se pone encima, arranque $start, mismo programa" ([B]::Stop())
+    Dato "Explorer se pone encima, arranque $start, mismo programa" ([B]::Stop()); [B]::Watch($own)
+    foreach ($n in 1..20) { [B]::Raise($own); Start-Sleep -Milliseconds (130 + 17 * $n) }
+    $said = [B]::Stop(); Check "recupera-el-sitio-$start" ([B]::Times -ge 1 -and [B]::Longest -lt 40) "obligado 20 veces: $said"
 }
 $late | ForEach-Object { Dato 'tarde' $_ }; $missing | ForEach-Object { Dato 'perdido' $_ }
 Check 'los-iconos-llegan' (-not $missing) "$rounds puestos, $($missing.Count) perdidos, $($late.Count) tarde"
