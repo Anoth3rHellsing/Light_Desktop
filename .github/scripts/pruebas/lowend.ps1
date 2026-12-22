@@ -52,10 +52,8 @@ function Measure-State([string]$case, [string]$state) {
     [pscustomobject]$row
 }
 $rows = @()
-foreach ($case in 'normal', 'lowend') {
-    StartLightDesktop @{ performance = @{ low_end = ($case -eq 'lowend') } }
-    [T]::Move(960, 700); Start-Sleep -Seconds 12
-    Shot "$case"
+function Case([string]$case) {
+    $rows = @()
     $rows += Measure-State $case 'a la vista'
     $w = Start-Process $cover -PassThru; Start-Sleep -Seconds 5
     $rows += Measure-State $case 'tapado'
@@ -63,8 +61,34 @@ foreach ($case in 'normal', 'lowend') {
     $w = Start-Process $game -PassThru; Start-Sleep -Seconds 5
     $rows += Measure-State $case 'con un juego'
     Shot "$case-juego"
+    if ($case -eq 'lowend') {
+        $s = State; $p = Mine
+        Check 'jugando no se mide' ($s.sampling.mode -eq 'paused') ($s.sampling | ConvertTo-Json -Compress)
+        Check 'jugando, prioridad baja' ("$($p.PriorityClass)" -eq 'BelowNormal') "$($p.PriorityClass)"
+        # ¿Sirve de algo vaciar la memoria del proceso? Se mira cuánto vuelve sola.
+        $before = [math]::Round($p.WorkingSet64 / 1MB, 1); [void][Threads]::EmptyWorkingSet($p.Handle)
+        Start-Sleep -Seconds 1; $p.Refresh(); $emptied = [math]::Round($p.WorkingSet64 / 1MB, 1)
+        Start-Sleep -Seconds 15; $p.Refresh(); $later = [math]::Round($p.WorkingSet64 / 1MB, 1)
+    }
     Stop-Process -Id $w.Id -Force
-    & Data "$case · dibujo por software" "$((State).ui.software_drawing)"
+    if ($case -eq 'lowend') {
+        Start-Sleep -Seconds 5; $p = Mine; $p.Refresh()
+        & Data 'vaciar la memoria al jugar (MB en uso)' "antes $before, vaciada $emptied, a los 15 s $later, al volver al escritorio $([math]::Round($p.WorkingSet64 / 1MB, 1))"
+        Check 'al salir del juego, prioridad normal' ("$($p.PriorityClass)" -eq 'Normal') "$($p.PriorityClass)"
+    }
+    $rows
+}
+StartLightDesktop @{ performance = @{ low_end = $false } }
+[T]::Move(960, 700); Start-Sleep -Seconds 12
+Shot 'normal'
+$rows += Case 'normal'
+& Data 'dibujo por software' "$((State).ui.software_drawing)"
+StartLightDesktop @{ performance = @{ low_end = $true } }
+[T]::Move(960, 700); Start-Sleep -Seconds 12
+Shot 'lowend'
+$low = Case 'lowend'; $rows += $low
+foreach ($r in $low) {
+    Check "LowEnd en reposo: $($r.estado)" ($r.cpu -le 0.6 -and $r.fondo -le 2 -and $r.barra -le 8) "$($r.cpu) % de CPU, $($r.barra) dibujos de la barra y $($r.fondo) del escritorio en $seconds s"
 }
 $rows | Select-Object caso, estado, cpu, mb, reservado_mb, barra, fondo | Format-Table -AutoSize | Out-String | Write-Host
 Finish
