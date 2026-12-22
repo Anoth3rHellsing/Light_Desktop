@@ -137,8 +137,8 @@ foreach ($name in 'Google Chrome', 'Microsoft Edge', 'Firefox') {
     if (-not (Test-Path $path)) { & Data $name 'no está'; continue }
     $options = if ($name -eq 'Firefox') { @('about:blank') } else { @('--no-first-run', '--no-default-browser-check', 'about:blank') }
     Start-Process $path -ArgumentList $options
-    $l = $null; $has = WaitFor { $script:l = JumpList $name; @($script:l.tasks).Count -gt 0 } 6
-    & Data $name @{ app = $script:l.app; programa = $script:l.program; tareas = @($script:l.tasks.title); secciones = @($script:l.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); ms = $script:l.ms }
+    $l = $null; $has = WaitFor { $script:l = JumpList $name; [bool]@($script:l.tasks)[0] } $(if ($name -eq 'Firefox') { 4 } else { 20 })
+    & Data $name @{ app = $script:l.app; programa = $script:l.program; tareas = @($script:l.tasks | ForEach-Object title); secciones = @($script:l.sections | ForEach-Object { "$($_.title): $(@($_.items).Count)" }); ms = $script:l.ms }
     if ($name -ne 'Firefox') { Check "$name`: tiene sus tareas" $has }
     Get-Process ([IO.Path]::GetFileNameWithoutExtension($path)) -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }

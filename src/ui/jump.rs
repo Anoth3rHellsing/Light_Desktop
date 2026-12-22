@@ -83,6 +83,10 @@ pub fn context_menu(resp: &egui::Response, shared: &Arc<Shared>, id: &str, conte
     let asked = resp.id.with("lista-de-salto");
     let ctx = &resp.ctx;
     let mut open = None;
+    if resp.hovered() && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
+        // Al bajar el botón: cuando se suelta, la lista suele estar ya y el menú no espera nada.
+        request(shared, id);
+    }
     if resp.secondary_clicked() {
         request(shared, id);
         ctx.data_mut(|data| data.insert_temp(asked, Instant::now()));
