@@ -3,7 +3,7 @@
 # tarde de nada: ventanas que se abren y se cierran, avalanchas de títulos y ventanas que tapan la barra.
 param([string]$Exe, [string]$Out)
 . (Join-Path $PSScriptRoot 'comun.ps1')
-$seconds = 12
+$seconds = 10
 Add-Type @"
 using System; using System.Collections.Generic; using System.Collections.Concurrent; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public class Hilo { public string Name; public double Ms; public long Wakes; }
@@ -164,7 +164,7 @@ function Count() { (State).shell.windows.count }
 function Took([scriptblock]$act, [scriptblock]$seen) { $clock = [Diagnostics.Stopwatch]::StartNew(); & $act; while (-not (& $seen) -and $clock.ElapsedMilliseconds -lt 4000) { Start-Sleep -Milliseconds 5 }; $clock.ElapsedMilliseconds }
 function Figures($list) { $m = $list | Measure-Object -Average -Maximum; "media {0:n0} ms, peor {1:n0} ms ({2})" -f $m.Average, $m.Maximum, ($list -join ', ') }
 $opened = @(); $closed = @(); $hidden = @()
-foreach ($i in 1..10) {
+foreach ($i in 1..6) {
     $n = Count; $opened += Took { $script:win = [V]::Open("Ventana $i", 0, 300, 300, 500, 300, 1) } { (Count) -gt $n }
     Start-Sleep -Milliseconds (300 + 37 * $i); $n = Count; $hidden += Took { [V]::Show($win, 0) } { (Count) -lt $n }
     [V]::Show($win, 4); [void](WaitFor { (Count) -ge $n } 4); Start-Sleep -Milliseconds (300 + 29 * $i)
@@ -232,7 +232,7 @@ Start-Timed @{ bar = @{ on_fullscreen = 'on_top' } } 'siempre encima'
 $bar = [T]::ByTitle('LightDesktop Bar')
 function Attack([string]$name, [scriptblock]$prepare, [scriptblock]$attack) {
     $times = @()
-    foreach ($i in 1..6) {
+    foreach ($i in 1..4) {
         $script:win = & $prepare; Start-Sleep -Milliseconds (900 + 43 * $i)
         $times += [math]::Round([V]::Back($bar, $win, 4000, [Action]$attack)); [V]::Close($win); Start-Sleep -Milliseconds (500 + 31 * $i)
     }

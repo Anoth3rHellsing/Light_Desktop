@@ -849,6 +849,8 @@ pub fn reveal_active() -> bool {
 
 /// Cuánto esperar hasta la próxima vez que se mire el ratón (ver `reveal_tick`).
 static REVEAL_WAIT_MS: AtomicU32 = AtomicU32::new(50);
+/// Dónde estaba el ratón la última vez.
+static REVEAL_LAST: AtomicU32 = AtomicU32::new(u32::MAX);
 
 pub fn reveal_wait() -> Duration {
     Duration::from_millis(REVEAL_WAIT_MS.load(Ordering::Relaxed) as u64)
@@ -872,15 +874,16 @@ pub fn reveal_tick(delay: Duration) -> bool {
         let pressed = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0;
         let now = Instant::now();
         let mut moves: Vec<(isize, RECT, u32, bool)> = Vec::new();
-        // Lejos del borde se mira menos, y menos aún con el ratón capturado por el juego.
-        let mut wait = if visible { 100 } else { 150 };
+        // Con el ratón parado (o capturado por el juego) se mira menos.
+        let place = point.x as u16 as u32 | (point.y as u16 as u32) << 16;
+        let still = REVEAL_LAST.swap(place, Ordering::Relaxed) == place;
+        let mut wait = if visible && !still { 50 } else { 150 };
         {
             let mut bars = BARS.lock();
             for bar in bars.values_mut().filter(|bar| bar.reveal) {
                 let (Some(id), Some(place)) = (bar.registered, bar.placement) else { continue };
                 let (left, top, right, bottom) = place.monitor;
-                let far = if place.edge == ABE_TOP { point.y - top } else { bottom - point.y };
-                if bar.shown || (visible && far < (bottom - top) / 3) {
+                if bar.shown || bar.edge_since.is_some() {
                     wait = 50;
                 }
                 if !bar.shown {

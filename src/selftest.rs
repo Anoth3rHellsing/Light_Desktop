@@ -260,7 +260,7 @@ pub fn bench() -> i32 {
     let raise = time_ms(20, || {
         let _ = crate::platform::keep_bars_on_top();
     });
-    // Con la barra escondida tras una pantalla completa: dónde está el ratón, de 10 a 20 veces por segundo.
+    // Con la barra escondida tras una pantalla completa: dónde está el ratón, de 7 a 20 veces por segundo.
     let reveal = time_ms(200, || {
         let _ = crate::platform::reveal_tick(std::time::Duration::from_secs(1));
     });
@@ -303,9 +303,9 @@ pub fn bench() -> i32 {
         + (avg(&snapshot) + avg(&raise)) / BACKUP_SECS + avg(&desktop_items) / 4.0 + scan_ms / 180.0;
     let slow = |every: f64| {
         (avg(&cpu_mem) + avg(&network) + avg(&battery) + gpu_ms) / every + avg(&temperature) / 60.0 + avg(&disk) / 120.0
-            + (avg(&snapshot) + avg(&raise)) / BACKUP_SECS + 10.0 * avg(&reveal)
+            + (avg(&snapshot) + avg(&raise)) / BACKUP_SECS + 7.0 * avg(&reveal)
     };
-    let paused = avg(&battery) / 60.0 + (avg(&snapshot) + avg(&raise)) / BACKUP_SECS + 10.0 * avg(&reveal);
+    let paused = avg(&battery) / 60.0 + (avg(&snapshot) + avg(&raise)) / BACKUP_SECS + 7.0 * avg(&reveal);
     let detail = live + avg(&network) * 2.0 / 3.0 + avg(&processes) / 2.5;
     let cores = sys.cpus().len().max(1) as f64;
     let share = |ms: f64| json!({
