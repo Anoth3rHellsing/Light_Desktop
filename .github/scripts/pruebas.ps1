@@ -1,11 +1,14 @@
-# Pasa las pruebas sueltas de `pruebas/`: una (-Solo nombre) o todas. Cada una va en su propio
+# Pasa las pruebas sueltas de `pruebas/`: una (-Solo nombre), todas o una parte. Cada una va en su propio
 # proceso, con un tope de tiempo y con Explorer en marcha, y deja lo suyo en `Out\<nombre>`.
-param([string]$Exe = 'target\release\LightDesktop.exe', [string]$Out = 'ci-out', [string]$Solo = '', [int]$Minutes = 6)
+param([string]$Exe = 'target\release\LightDesktop.exe', [string]$Out = 'ci-out', [string]$Solo = '', [string]$Part = '1/1', [int]$Minutes = 6)
 if (-not $env:GITHUB_ACTIONS) { throw 'Solo en la máquina de pruebas: algunas cierran Explorer.' }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path; $Exe = (Resolve-Path $Exe).Path
 $scripts = @(Get-ChildItem (Join-Path $PSScriptRoot 'pruebas') -Filter '*.ps1' | Where-Object { $_.BaseName -ne 'comun' -and (-not $Solo -or $_.BaseName -eq $Solo) })
 if ($Solo -and -not $scripts) { throw "No existe la prueba '$Solo'" }
+# Entre varias máquinas (-Part 2/4): a cada una, una de cada tantas.
+$turn, $of = $Part -split '/' | ForEach-Object { [int]$_ }
+$scripts = @(for ($i = $turn - 1; $i -lt $scripts.Count; $i += $of) { $scripts[$i] })
 $failed = @()
 foreach ($script in $scripts) {
     $name = $script.BaseName
