@@ -2,6 +2,13 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## Más seguro y más firme · diciembre de 2026
+
+**Conviene instalarla cuanto antes:** se descarga sola, y entra en uso al reiniciar LightDesktop.
+
+- **Servidor local reforzado** (el que usan los widgets y Claude Code): solo atiende a programas que se dirigen a este equipo como `127.0.0.1` o `localhost`, con límites de tamaño y de tiempo. Los hooks y los clientes que ya tengas siguen igual.
+- **Dos posibles cierres menos:** al pulsar el único botón de la barra y al arrancar nada más encender el equipo.
+
 ## Barra, panel y equipos modestos · diciembre de 2026
 
 - **Barra:** las ventanas de una misma aplicación se agrupan cuando no caben, los botones se ordenan arrastrándolos y, si te paras con un archivo encima de uno, su ventana sale al frente. Con la bandeja propia encendida se ven también el progreso de las descargas y los mensajes sin leer.
