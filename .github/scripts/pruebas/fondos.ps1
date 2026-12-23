@@ -8,13 +8,19 @@ function Saved() { Get-Content $config -Raw | ConvertFrom-Json }
 function Post([string]$path, $body) { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -Body ($body | ConvertTo-Json -Depth 8) -ContentType 'application/json' -Headers @{ Accept = 'application/json, text/event-stream' } -TimeoutSec 10 }
 function Mcp([string]$method, $params) { (Post '/mcp' @{ jsonrpc = '2.0'; id = 1; method = $method; params = $params }).result }
 function Mine() { Get-Process LightDesktop -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 1 }
-# Una rejilla de puntos del centro de la pantalla, donde solo hay fondo.
+# Brillo de una rejilla de puntos de toda la pantalla menos la barra.
 function Look([string]$name) {
     Shot $name; $bmp = New-Object System.Drawing.Bitmap (Join-Path $Out "$name.png")
     $dots = @()
-    for ($y = 0; $y -lt 30; $y++) { for ($x = 0; $x -lt 40; $x++) { $c = $bmp.GetPixel([int]($bmp.Width * (0.20 + 0.015 * $x)), [int]($bmp.Height * (0.20 + 0.02 * $y))); $dots += [int](($c.R + $c.G + $c.B) / 3) } }
+    for ($y = 0; $y -lt 36; $y++) { for ($x = 0; $x -lt 64; $x++) { $c = $bmp.GetPixel([int]($bmp.Width * ($x + 0.5) / 64), [int]($bmp.Height * (0.08 + 0.025 * $y))); $dots += [int](($c.R + $c.G + $c.B) / 3) } }
     $bmp.Dispose(); , $dots
 }
+# La captura en letras, para juzgarla desde el registro: cuanto más densa la letra, más luz.
+function Sketch($dots) {
+    for ($y = 0; $y -lt 36; $y += 2) { $line = ''; for ($x = 0; $x -lt 64; $x++) { $line += ' .:-=+*#%@'[[math]::Min(9, [int][math]::Floor($dots[$y * 64 + $x] / 14))] }; Write-Host "    |$line|" }
+}
+# Sin otras ventanas delante: la consola del ejecutor sale en medio de la pantalla.
+function Clear-Screen() { (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Seconds 2 }
 function Apart($a, $b) { $sum = 0; for ($i = 0; $i -lt $a.Count; $i++) { $sum += [math]::Abs($a[$i] - $b[$i]) }; $sum / $a.Count }
 
 # Sin widgets ni iconos: en medio de la pantalla solo hay fondo.
@@ -28,6 +34,7 @@ Check 'un valor desconocido no pierde lo demás' ($kept -and $now.accent -eq 'vi
 Check 'el fichero original queda aparte' (Test-Path (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'config.broken.json'))
 
 # --- Cada fondo ---
+Clear-Screen
 StartLightDesktop @{ desktop = $bare }
 [T]::Move(900, 1000)
 $tool = (Mcp 'tools/list' @{}).tools | Where-Object name -eq 'wallpaper_set'
@@ -42,8 +49,10 @@ foreach ($style in $styles | Where-Object { $_ -ne 'image' }) {
     # El primer dibujo puede llegar a la pantalla más tarde que a la cuenta.
     Start-Sleep -Seconds 3
     $looks[$style] = Look "fondo-$style"
+    Sketch $looks[$style]
+    $console = @($looks[$style] | Where-Object { $_ -eq 204 }).Count
     $spread = ($looks[$style] | Measure-Object -Maximum -Minimum); $saved = (Saved).desktop
-    Check "$style se pone y se dibuja" ($r.isError -eq $false -and $drawn -and $spread.Maximum -gt $spread.Minimum + 4) "brillo de $($spread.Minimum) a $($spread.Maximum), media $([math]::Round(($looks[$style] | Measure-Object -Average).Average, 1))"
+    Check "$style se pone y se dibuja" ($r.isError -eq $false -and $drawn -and $spread.Maximum -gt $spread.Minimum + 4 -and $console -lt 5) "brillo de $($spread.Minimum) a $($spread.Maximum), media $([math]::Round(($looks[$style] | Measure-Object -Average).Average, 1))"
     $real = if ($saved.wallpaper_new) { $saved.wallpaper_new } else { $saved.wallpaper }
     Check "$style se guarda como lo entiende una versión anterior" ($real -eq $style -and $saved.wallpaper -in $old) "wallpaper=$($saved.wallpaper) wallpaper_new=$($saved.wallpaper_new)"
     $p = Mine; $cpu = $p.TotalProcessorTime.TotalMilliseconds; $frames = (State).ui.desktop_frames; Start-Sleep -Seconds 6; $p.Refresh()
@@ -54,6 +63,21 @@ foreach ($style in 'solstice', 'planets', 'city', 'fold') {
     $near = $looks.Keys | Where-Object { $_ -ne $style } | ForEach-Object { [pscustomobject]@{ n = $_; d = Apart $looks[$style] $looks[$_] } } | Sort-Object d | Select-Object -First 1
     Check "$style no se parece a otro" ($near.d -gt 2) "el más cercano, $($near.n), a $([math]::Round($near.d, 1))"
 }
+
+# --- Ciudad enciende un faro ámbar si un agente espera respuesta ---
+# Solo el centro: un aviso en la esquina también puede ser ámbar.
+function Amber([string]$name) {
+    Shot $name; $bmp = New-Object System.Drawing.Bitmap (Join-Path $Out "$name.png"); $n = 0
+    for ($y = [int]($bmp.Height * 0.08); $y -lt $bmp.Height * 0.9; $y += 2) { for ($x = [int]($bmp.Width * 0.3); $x -lt $bmp.Width * 0.6; $x += 2) { $c = $bmp.GetPixel($x, $y); if ($c.R -gt 110 -and $c.R -gt $c.G * 1.3 -and $c.G -gt $c.B * 1.3) { $n++ } } }
+    $bmp.Dispose(); $n
+}
+# Se cambia de fondo y se vuelve para que lo dibuje de nuevo en el momento.
+function Repaint([string]$style) { foreach ($s in 'static', $style) { $f = (State).ui.desktop_frames; $null = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = $s } }; $null = WaitFor { (State).ui.desktop_frames -gt $f } 20; Start-Sleep -Seconds 3 } }
+Repaint 'city'; $quiet = Amber 'ciudad-sin-agentes'
+$null = Post '/api/hook' @{ hook_event_name = 'SessionStart'; session_id = 'prueba'; cwd = 'C:\prueba' }
+$null = Post '/api/hook' @{ hook_event_name = 'Notification'; session_id = 'prueba'; cwd = 'C:\prueba'; message = 'Necesita permiso' }
+Repaint 'city'; $asked = Amber 'ciudad-te-necesita'
+Check 'Ciudad: faro ámbar si un agente te necesita' ($asked -gt $quiet + 20) "$quiet puntos ámbar sin agentes, $asked con uno esperando"
 
 # --- El selector con miniaturas, y al reiniciar sigue el elegido ---
 $null = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = 'city' } }
