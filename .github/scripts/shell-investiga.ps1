@@ -38,7 +38,7 @@ public static class Go { public static string Run(string id) { uint pid; int hr 
 [Go]::Run($Target)
 '@ | Set-Content $activate -Encoding utf8
 $items = @((New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items())
-Dato 'AppsFolder' @($items | ForEach-Object { '{0} = {1} | entorno {2} | {3}' -f $_.Name, $_.Path, $_.ExtendedProperty('System.AppUserModel.HostEnvironment'), $_.ExtendedProperty('System.AppUserModel.PackageInstallPath') })
+Dato 'AppsFolder' @($items | Where-Object { $_.Path -like '*!*' } | ForEach-Object { '{0} = {1} | entorno {2} | {3}' -f $_.Name, $_.Path, $_.ExtendedProperty('System.AppUserModel.HostEnvironment'), $_.ExtendedProperty('System.AppUserModel.PackageInstallPath') })
 foreach ($item in ($items | Where-Object { $_.Path -like '*!*' })) {
     $before = [S]::Seen()
     $o = Join-Path $Out 'activar.txt'
@@ -46,8 +46,6 @@ foreach ($item in ($items | Where-Object { $_.Path -like '*!*' })) {
     $done = $q.WaitForExit(12000); if (-not $done) { Stop-Process -Id $q.Id -Force }
     $new = $null; $null = WaitFor { $script:new = @([S]::Seen() | Where-Object { $before -notcontains $_ }); $script:new.Count -gt 0 } 6
     $id = 0; $text = (Get-Content $o -Raw -ErrorAction SilentlyContinue); if ($text -match 'pid (\d+)') { $id = [int]$Matches[1] }
-    $manifest = $item.ExtendedProperty('System.AppUserModel.PackageInstallPath'); $entry = ''
-    if ($manifest) { $entry = ((Select-String -Path (Join-Path $manifest 'AppxManifest.xml') -Pattern 'EntryPoint="[^"]*"' -AllMatches).Matches.Value | Select-Object -Unique) -join ' ' }
-    Dato "abrir $($item.Name)" ([ordered]@{ respuesta = "$text".Trim(); volvio = $done; vive = [bool]($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue)); ventanas = $script:new; entrada = $entry })
-    if ($id) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }; Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
+    Dato "abrir $($item.Name)" ([ordered]@{ respuesta = "$text".Trim(); volvio = $done; vive = [bool]($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue)); ventanas = $script:new; entorno = $item.ExtendedProperty('System.AppUserModel.HostEnvironment') })
+    if ($id) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
 }

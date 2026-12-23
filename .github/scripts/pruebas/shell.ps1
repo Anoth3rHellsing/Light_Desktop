@@ -147,7 +147,7 @@ Check 'vuelta a la resolución de antes' (WaitFor { (Area) -eq $both } 12) (Area
 # Una muere sin despedirse; la otra se despide.
 Stop-Process -Id $top.Id -Force
 Check 'muere una: devuelve su sitio' (WaitFor { (Area) -eq "120,$bar,1920,1080" } 8) (Area)
-$null = $left.CloseMainWindow()
+$null = [S]::Ask([T]::ByTitle('Acoplada 0'), 0x10, 0, 0)
 Check 'se cierra la otra: queda como al principio' (WaitFor { (Area) -eq $own } 8) (Area)
 Stop-Process -Id $info.Id, $left.Id -Force -ErrorAction SilentlyContinue
 
