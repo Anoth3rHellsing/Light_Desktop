@@ -362,8 +362,8 @@ impl UiBeat {
     }
 }
 
-/// Hace un rato. Windows cuenta desde que se enciende el equipo: antes de eso no hay nada, y restar
-/// sin mirar cerraría el programa en los primeros segundos.
+/// Hace un rato. Rust no promete que ese momento quepa en el reloj, y restar sin mirar cerraría el
+/// programa si no cupiera.
 pub fn ago(time: Duration) -> Instant {
     let now = Instant::now();
     now.checked_sub(time).unwrap_or(now)
@@ -915,8 +915,5 @@ mod tests {
         assert!(ago(Duration::from_secs(10)).elapsed() < Duration::from_secs(12));
         // Más de lo que cabe en cualquier reloj.
         assert!(ago(Duration::MAX).elapsed() < Duration::from_secs(2));
-        // Aquí es donde restar sin mirar cierra el programa: el reloj empieza al encender.
-        #[cfg(windows)]
-        assert!(Instant::now().checked_sub(Duration::from_secs(400 * 86_400)).is_none());
     }
 }
