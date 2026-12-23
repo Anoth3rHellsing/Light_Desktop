@@ -388,7 +388,7 @@ pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
 pub fn desktop_can_undo() -> bool {
     false
 }
-pub fn desktop_last_error() -> String {
+pub fn desktop_last() -> String {
     String::new()
 }
 pub fn desktop_keys(_typing: bool) -> Vec<DeskKey> {

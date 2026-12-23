@@ -197,6 +197,9 @@ struct Rename {
 struct Press {
     path: String,
     was: bool,
+    /// Las teclas que había al pulsar: al soltar pueden haberse ido ya.
+    ctrl: bool,
+    shift: bool,
     /// El teclado ya era del escritorio: un segundo clic cambia el nombre.
     focused: bool,
 }
@@ -231,7 +234,7 @@ static STATS: Mutex<serde_json::Value> = Mutex::new(serde_json::Value::Null);
 pub fn stats() -> serde_json::Value {
     let mut stats = STATS.lock().clone();
     if stats.is_object() {
-        stats["error"] = platform::desktop_last_error().into();
+        stats["last"] = platform::desktop_last().into();
         stats["over"] = platform::desktop_over().map(|path| file_name(&path).to_string()).into();
         stats["can_undo"] = platform::desktop_can_undo().into();
     }
@@ -504,7 +507,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
                 let was = state.selection.has(&item.path);
                 match button {
                     PointerButton::Primary => {
-                        state.press = Some(Press { path: item.path.clone(), was, focused: was_focused && focused && !renaming });
+                        state.press = Some(Press { path: item.path.clone(), was, ctrl, shift, focused: was_focused && focused && !renaming });
                         state.selection.press(&order, &item.path, ctrl, shift);
                     }
                     PointerButton::Secondary if !was => state.selection.only(&item.path),
@@ -513,13 +516,13 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
                 }
             }
             if resp.clicked() {
-                let press = state.press.take().filter(|press| press.path == item.path);
-                let alone = state.selection.chosen.len() == 1;
-                let (was, was_active) = press.map_or((false, false), |press| (press.was, press.focused));
-                state.selection.release(&item.path, ctrl, shift, was);
-                let on_name = resp.interact_pointer_pos().is_some_and(|at| at.y > cell.top() + 52.0);
-                if was && was_active && alone && on_name && !ctrl && !shift {
-                    state.rename_at = Some((item.path.clone(), Instant::now() + SLOW_CLICK));
+                if let Some(press) = state.press.take().filter(|press| press.path == item.path) {
+                    let alone = state.selection.chosen.len() == 1;
+                    state.selection.release(&item.path, press.ctrl, press.shift, press.was);
+                    let on_name = resp.interact_pointer_pos().is_some_and(|at| at.y > cell.top() + 52.0);
+                    if press.was && press.focused && alone && on_name && !press.ctrl && !press.shift {
+                        state.rename_at = Some((item.path.clone(), Instant::now() + SLOW_CLICK));
+                    }
                 }
             }
             if resp.double_clicked() {

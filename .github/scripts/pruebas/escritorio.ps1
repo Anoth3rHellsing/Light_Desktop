@@ -102,9 +102,11 @@ $store = Join-Path $Out 'almacen'; New-Item -ItemType Directory -Force $store | 
 $shell = New-Object -ComObject Shell.Application
 function Clean() { Get-ChildItem $desk, $public -Filter 'LDp*' -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
 function InBin([string]$name) { @($shell.Namespace(10).Items() | Where-Object { $_.Name -like "$name*" }).Count }
+# Un trozo de escritorio sin iconos ni ventanas.
+$empty = @(720, 900)
 function Drawn() { (State).shell.desktop.drawn }
 function Icon([string]$name) { @((Drawn).icons) | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
-function At([string]$name) { $r = (Icon $name).rect; if (-not $r) { return , @(5, 5) }; , @([int](($r[0] + $r[2]) / 2), [int]($r[1] + 28)) }
+function At([string]$name) { $r = (Icon $name).rect; if (-not $r) { Dato 'no está a la vista' $name; return , $empty }; , @([int](($r[0] + $r[2]) / 2), [int]($r[1] + 28)) }
 function Chosen() { (@((Drawn).icons) | Where-Object { $_.selected } | ForEach-Object { $_.name }) -join ' ' }
 function Pick([string]$name) { $p = At $name; Click $p[0] $p[1]; [void](WaitFor { (Chosen) -eq $name } 4) }
 function Here([string]$name) { Test-Path (Join-Path $desk $name) }
@@ -120,9 +122,6 @@ function PickMenu([string]$like) {
     for ($i = 0; $i -lt $items.Count; $i++) { if ($items[$i] -replace '&', '' -like $like) { $r = [E]::ItemAt($popup, $i); Click $r[0] $r[1]; return $true } }
     return $false
 }
-# Un trozo de escritorio sin iconos ni ventanas.
-$empty = @(720, 900)
-
 Clean
 foreach ($n in 'a', 'b', 'c', 'd') { Set-Content (Join-Path $desk "LDp-$n.txt") "archivo $n" }
 New-Item -ItemType Directory -Force (Join-Path $desk 'LDp-carpeta') | Out-Null
@@ -143,9 +142,9 @@ Dato 'iconos' ((@((Drawn).icons) | ForEach-Object { $_.name }) -join ' | ')
 
 # --- Elegir ---
 Pick 'LDp-a.txt'; $one = Chosen
-$c = At 'LDp-c.txt'; [E]::Down($ctrl); Click $c[0] $c[1]; [E]::Up($ctrl); $two = WaitFor { (Chosen) -eq 'LDp-a.txt LDp-c.txt' } 4
+$c = At 'LDp-c.txt'; [E]::Down($ctrl); Click $c[0] $c[1]; [E]::Up($ctrl); $two = WaitFor { (Chosen) -eq 'LDp-a.txt LDp-c.txt' } 4; $with = Chosen
 Pick 'LDp-a.txt'; [E]::Down($mayus); Click $c[0] $c[1]; [E]::Up($mayus); $range = WaitFor { (Chosen) -eq 'LDp-a.txt LDp-b.txt LDp-c.txt' } 4
-Check 'clics' ($one -eq 'LDp-a.txt' -and $two -and $range) "clic: $one · Ctrl: $two · Mayús: $range"
+Check 'clics' ($one -eq 'LDp-a.txt' -and $two -and $range) "clic: $one · Ctrl: $two ($with) · Mayús: $range"
 $a = (Icon 'LDp-a.txt').rect; $b = (Icon 'LDp-b.txt').rect
 Press $empty[0] $empty[1]; [T]::Glide($empty[0], $empty[1], ($a[0] + 20), ($a[1] + 20)); Start-Sleep -Milliseconds 300; Shot 'recuadro'; [T]::Release()
 $boxed = Chosen
@@ -160,7 +159,7 @@ Check 'sigue-al-fondo' ((Front) -like 'LightDesktop Desktop*' -and $center -eq $
 Key $f2; $editing = WaitFor { (Drawn).renaming } 4; Say 'LDp-uno'; Shot 'cambiar-nombre'; Key $intro
 $kept = WaitFor { Here 'LDp-uno.txt' } 6; $follow = WaitFor { (Chosen) -eq 'LDp-uno.txt' } 5
 With $ctrl 0x5A; $undone = WaitFor { (Here 'LDp-a.txt') -and -not (Here 'LDp-uno.txt') } 8
-Check 'nombre' ($editing -and $kept -and $follow -and $undone) "F2: $editing · conserva la extensión: $kept · sigue elegido: $follow · Ctrl+Z: $undone · $((Drawn).error)"
+Check 'nombre' ($editing -and $kept -and $follow -and $undone) "F2: $editing · conserva la extensión: $kept · sigue elegido: $follow · Ctrl+Z: $undone · $((Drawn).last) · a.txt: $(Here 'LDp-a.txt') · uno.txt: $(Here 'LDp-uno.txt')"
 [void](WaitFor { $null -ne (Icon 'LDp-a.txt') } 5); Pick 'LDp-a.txt'; Start-Sleep -Milliseconds 900
 $r = (Icon 'LDp-a.txt').rect; Click (($r[0] + $r[2]) / 2) ($r[1] + 62); $slow = WaitFor { (Drawn).renaming } 4; Key $esc
 $left = WaitFor { -not (Drawn).renaming } 3
@@ -172,11 +171,12 @@ if ($asked) { Key $esc; [void](WaitFor { (Dialogs).Count -eq 0 } 4) }
 Check 'extension' ($asked -and (Here 'LDp-a.txt') -and -not (Here 'LDp-a.bat')) "Windows avisa: $asked · al decir que no, se queda como estaba"
 
 # --- Borrar y deshacer ---
+Dato 'antes de borrar' "$(Chosen) · $((Drawn).last) · Papelera: $(@($shell.Namespace(10).Items() | ForEach-Object { $_.Name }) -join ' | ') · $((Drawn).bin) · delante: $(Front)"
 $bin0 = @($shell.Namespace(10).Items()).Count; $state0 = (Drawn).bin
 Pick 'LDp-d.txt'; Key $supr; $gone = WaitFor { -not (Here 'LDp-d.txt') } 8; $binned = InBin 'LDp-d'
 $full = WaitFor { (Drawn).bin -eq 'full' } 6; $quiet = (Dialogs).Count -eq 0
 With $ctrl 0x5A; $back = WaitFor { Here 'LDp-d.txt' } 8
-Check 'supr' ($gone -and $binned -eq 1 -and $full -and $back) "a la Papelera: $gone ($binned) · sin preguntar: $quiet · icono: $state0 a $((Drawn).bin) · Ctrl+Z: $back · $((Drawn).error)"
+Check 'supr' ($gone -and $binned -eq 1 -and $full -and $back) "a la Papelera: $gone ($binned) · sin preguntar: $quiet · icono: $state0 a $((Drawn).bin) · Ctrl+Z: $back · $((Drawn).last)"
 [void](WaitFor { $null -ne (Icon 'LDp-d.txt') } 5); Pick 'LDp-d.txt'
 With $mayus $supr; $asks = WaitFor { (Dialogs).Count -gt 0 } 8; Shot 'borrar-del-todo'; Key $esc; [void](WaitFor { (Dialogs).Count -eq 0 } 4); $stays = Here 'LDp-d.txt'
 Pick 'LDp-d.txt'; With $mayus $supr; [void](WaitFor { (Dialogs).Count -gt 0 } 8); Key $intro
@@ -201,7 +201,7 @@ Clip (Join-Path $store 'LDp-copiado.txt') 5; Click $empty[0] $empty[1]; With $ct
 $in = WaitFor { Here 'LDp-copiado.txt' } 8; $picked = WaitFor { (Chosen) -eq 'LDp-copiado.txt' } 5
 Clip (Join-Path $store 'LDp-cortado.txt') 2; With $ctrl 0x56
 $cut = WaitFor { (Here 'LDp-cortado.txt') -and -not (Test-Path (Join-Path $store 'LDp-cortado.txt')) } 8
-Check 'pegar' ($in -and $picked -and (Test-Path (Join-Path $store 'LDp-copiado.txt')) -and $cut) "copia: $in, y queda elegido: $picked · mueve lo cortado: $cut · $((Drawn).error)"
+Check 'pegar' ($in -and $picked -and (Test-Path (Join-Path $store 'LDp-copiado.txt')) -and $cut) "copia: $in, y queda elegido: $picked · mueve lo cortado: $cut · $((Drawn).last)"
 
 # --- El menú de Windows ---
 $clock.Restart(); $open = OpenMenu 'LDp-b.txt'; $took = $clock.ElapsedMilliseconds
@@ -226,21 +226,21 @@ $onApp = @(1190, 760)
 [void](WaitFor { $null -ne (Icon 'LDp-b.txt') } 5)
 Drag (At 'LDp-b.txt') $onApp 'arrastrar-fuera'
 $out = WaitFor { (Get-Content $log -Raw) -match 'recibe LDp-b.txt' } 6
-Check 'arrastrar-fuera' ($out -and (Here 'LDp-b.txt')) "la otra aplicación recibe: $((Get-Content $log) -join ' / ') · $((Drawn).error)"
+Check 'arrastrar-fuera' ($out -and (Here 'LDp-b.txt')) "la otra aplicación recibe: $((Get-Content $log) -join ' / ') · $((Drawn).last)"
 Drag (At 'LDp-b.txt') $empty; Start-Sleep -Seconds 1
 Check 'arrastrar-al-fondo' ((Here 'LDp-b.txt') -and @(Get-ChildItem $desk -Filter 'LDp-b*').Count -eq 1 -and -not (Drawn).carrying) 'mover un icono dentro del escritorio no toca el archivo'
 Drag (At 'LDp-b.txt') (At 'LDp-carpeta') 'sobre-carpeta'; $hover = $over
 $into = WaitFor { (Test-Path (Join-Path $desk 'LDp-carpeta\LDp-b.txt')) -and -not (Here 'LDp-b.txt') } 8
-Check 'soltar-en-carpeta' ($hover -eq 'LDp-carpeta' -and $into) "la carpeta se marca: $hover · entra: $into · $((Drawn).error)"
+Check 'soltar-en-carpeta' ($hover -eq 'LDp-carpeta' -and $into) "la carpeta se marca: $hover · entra: $into · $((Drawn).last)"
 Set-Content (Join-Path $store 'LDp-de-fuera.txt') 'x'; Set-Content $carry (Join-Path $store 'LDp-de-fuera.txt'); Set-Content $log '' -NoNewline
 Drag $onApp $empty 'soltar-dentro'
 $in = WaitFor { Here 'LDp-de-fuera.txt' } 8; $picked = WaitFor { (Chosen) -eq 'LDp-de-fuera.txt' } 5
 $kept = Test-Path (Join-Path $store 'LDp-de-fuera.txt'); $same = (Split-Path -Qualifier $store) -eq (Split-Path -Qualifier $desk)
-Check 'soltar-dentro' ($in -and $picked -and $kept -eq (-not $same)) "llega: $in · elegido: $picked · mismo disco: $same, queda el original: $kept · $((Get-Content $log) -join ' / ') · $((Drawn).error)"
+Check 'soltar-dentro' ($in -and $picked -and $kept -eq (-not $same)) "llega: $in · elegido: $picked · mismo disco: $same, queda el original: $kept · $((Get-Content $log) -join ' / ') · $((Drawn).last)"
 $bin = @((Drawn).icons) | Select-Object -First 1
 Drag (At 'LDp-de-fuera.txt') @([int](($bin.rect[0] + $bin.rect[2]) / 2), ($bin.rect[1] + 28)) 'sobre-papelera'
 $thrown = WaitFor { -not (Here 'LDp-de-fuera.txt') -and (InBin 'LDp-de-fuera') -eq 1 } 8
-Check 'soltar-en-papelera' $thrown "$($bin.name) · $((Drawn).error)"
+Check 'soltar-en-papelera' $thrown "$($bin.name) · $((Drawn).last)"
 
 # --- El menú del fondo ---
 function Background([int]$dx, [int]$dy) { RightClick $empty[0] ($empty[1] - 380); Start-Sleep -Milliseconds 900; Click ($empty[0] + $dx) ($empty[1] - 380 + $dy) }
@@ -248,7 +248,7 @@ Background 40 20; Start-Sleep -Milliseconds 700; [T]::Move($empty[0] + 60, $empt
 Click ($empty[0] + 270) ($empty[1] - 360)
 $made = WaitFor { (Drawn).renaming -eq 'Nueva carpeta' } 8; if ($made) { Say 'LDp-nueva'; Key $intro }
 $named = WaitFor { Test-Path (Join-Path $desk 'LDp-nueva') -PathType Container } 6
-Check 'nueva-carpeta' ($made -and $named) "se crea y pide nombre: $made · con el suyo: $named · $((Drawn).error)"
+Check 'nueva-carpeta' ($made -and $named) "se crea y pide nombre: $made · con el suyo: $named · $((Drawn).last)"
 if (-not $named) { Key $esc; Get-ChildItem $desk -Filter 'Nueva carpeta*' | Remove-Item -ErrorAction SilentlyContinue }
 
 # --- Abrir ---
@@ -272,13 +272,13 @@ StartLightDesktop -Shell; $ld = LdPid; $script:mine += $ld
 [void](WaitFor { $null -ne (Icon 'LDp-x.txt') } 10)
 Pick 'LDp-x.txt'; Key $supr; $gone = WaitFor { -not (Here 'LDp-x.txt') } 8
 With $ctrl 0x5A; $back = WaitFor { Here 'LDp-x.txt' } 8
-Check 'shell-supr' ($gone -and $back) "a la Papelera: $gone · Ctrl+Z: $back · $((Drawn).error)"
+Check 'shell-supr' ($gone -and $back) "a la Papelera: $gone · Ctrl+Z: $back · $((Drawn).last)"
 $open = OpenMenu 'LDp-y.txt'; $items = if ($open) { [E]::Items((Menus)[0]) } else { @() }; Shot 'shell-menu'; CloseMenus
 Check 'shell-menu' ($items.Count -ge 8) "$($items.Count) líneas"
 Set-Content (Join-Path $store 'LDp-shell.txt') 'x'; Set-Content $carry (Join-Path $store 'LDp-shell.txt'); Set-Content $log '' -NoNewline
 Drag $onApp $empty; $in = WaitFor { Here 'LDp-shell.txt' } 8
 Drag (At 'LDp-y.txt') $onApp; $out = WaitFor { (Get-Content $log -Raw) -match 'recibe LDp-y.txt' } 6
-Check 'shell-arrastrar' ($in -and $out) "entra: $in · sale: $out · $((Drawn).error)"
+Check 'shell-arrastrar' ($in -and $out) "entra: $in · sale: $out · $((Drawn).last)"
 [void][T]::SetForegroundWindow($form); Start-Sleep -Milliseconds 400; Pick 'LDp-y.txt'
 Check 'shell-al-fondo' ([E]::Under(1190, 760) -eq $form) "teclado: $(Front)"
 

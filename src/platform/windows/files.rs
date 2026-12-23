@@ -562,31 +562,31 @@ pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
             DeskOp::NewText => new_item(owner, "Nuevo documento de texto.txt", FILE_ATTRIBUTE_NORMAL),
             DeskOp::Undo => undo(owner),
         };
+        // Sin las rutas: solo qué se pedía y cómo ha acabado.
+        let what = format!("{op:?}");
+        let end = result.as_ref().err().map_or("bien".to_string(), |error| error.to_string());
+        note(format!("{}: {end}", what.split([' ', '(']).next().unwrap_or_default()));
         match result {
             Ok(Some(done)) => reply(done),
             Ok(None) => {}
-            // De los fallos avisa Windows, que tiene el detalle; aquí solo de lo que él no enseña.
+            // De los demás fallos avisa Windows, que tiene el detalle.
             Err(error) if error.code() == HRESULT::from(ERROR_FILE_NOT_FOUND) => reply(DeskDone::Failed("Ya no está en el escritorio.".into())),
-            Err(error) => {
-                // Sin las rutas: solo qué se pedía.
-                let what = format!("{op:?}");
-                note(format!("{}: {error}", what.split([' ', '(']).next().unwrap_or_default()));
-            }
+            Err(_) => {}
         }
         desktop_refresh();
         after
     });
 }
 
-/// El último tropiezo, para las pruebas.
-static LAST_ERROR: Mutex<String> = Mutex::new(String::new());
+/// Cómo ha acabado lo último que se ha pedido, para las pruebas.
+static LAST: Mutex<String> = Mutex::new(String::new());
 
 fn note(what: String) {
-    *LAST_ERROR.lock() = what;
+    *LAST.lock() = what;
 }
 
-pub fn desktop_last_error() -> String {
-    LAST_ERROR.lock().clone()
+pub fn desktop_last() -> String {
+    LAST.lock().clone()
 }
 
 // ---------------------------------------------------------------------------
