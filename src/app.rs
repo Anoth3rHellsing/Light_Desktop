@@ -25,6 +25,8 @@ pub struct LightDesktopApp {
     menu: Arc<Mutex<bar_menu::MenuUi>>,
     clipboard: Arc<Mutex<clipboard::ClipboardUi>>,
     last_maintenance: Instant,
+    /// Con qué ventanas y con qué ajustes se hizo.
+    maintained: (u64, u64),
     styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
     bar_hidden: bool,
     /// Barras secundarias que tienen hueco reservado en pantalla.
@@ -60,6 +62,7 @@ impl LightDesktopApp {
             menu: Default::default(),
             clipboard: Default::default(),
             last_maintenance: crate::state::ago(Duration::from_secs(10)),
+            maintained: (u64::MAX, u64::MAX),
             styled: None,
             bar_hidden: false,
             placed_bars: 0,
@@ -83,9 +86,18 @@ impl LightDesktopApp {
 
     /// Mantiene cada barra en su monitor y la de Windows fuera de la vista.
     fn maintain(&mut self, ctx: &egui::Context, monitors: &[Monitor]) {
-        if self.last_maintenance.elapsed() < Duration::from_millis(400) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let now = (self.shared.layout_rev.load(Relaxed), self.shared.config_rev.load(Relaxed));
+        // Si algo se ha movido, casi en el acto; si no, no hace falta mirar en cada dibujo.
+        let every = Duration::from_millis(if now != self.maintained { 60 } else { 400 });
+        let since = self.last_maintenance.elapsed();
+        if since < every {
+            // Lo que haya traído este dibujo (un globo de la bandeja, un USB) no puede quedarse
+            // hasta el siguiente, que puede tardar un minuto.
+            ctx.request_repaint_after(every - since);
             return;
         }
+        self.maintained = now;
         self.last_maintenance = Instant::now();
         let bar_cfg = self.shared.view_config().bar;
 
@@ -118,7 +130,10 @@ impl LightDesktopApp {
                     (FullscreenBar::Yield, true) => BarLayer::Bottom,
                     (FullscreenBar::Reveal, true) => BarLayer::Reveal,
                 };
-                platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height, layer);
+                if !platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height, layer) {
+                    // Su ventana aún no existe (un monitor recién enchufado).
+                    ctx.request_repaint_after(Duration::from_millis(500));
+                }
                 let shared = self.shared.clone();
                 platform::watch_drags(&platform::bar_title(index), move || shared.repaint_bar());
             }
@@ -140,6 +155,9 @@ impl LightDesktopApp {
             if !self.shell_ready && (self.placed_bars > 0 || self.shell_claimed) {
                 platform::signal_shell_ready();
                 self.shell_ready = true;
+            }
+            if !(self.shell_claimed && self.shell_ready) {
+                ctx.request_repaint_after(Duration::from_secs(3));
             }
         }
 
@@ -178,6 +196,7 @@ impl LightDesktopApp {
                 let shared = self.shared.clone();
                 platform::tray_start(move || shared.repaint_bar());
             }
+            ctx.request_repaint_after(Duration::from_secs(31));
             self.shared.repaint_bar();
         } else if want_tray {
             self.tray_prune_tick = self.tray_prune_tick.wrapping_add(1);

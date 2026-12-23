@@ -279,7 +279,7 @@ pub fn install_fonts(ctx: &egui::Context) {
     let mut display = base.clone();
 
     for (name, bytes) in crate::platform::load_ui_fonts() {
-        fonts.font_data.insert(name.clone(), Arc::new(egui::FontData::from_owned(bytes)));
+        fonts.font_data.insert(name.clone(), Arc::new(egui::FontData::from_static(bytes)));
         match name.as_str() {
             "ui" => {
                 ui_first.insert(0, name.clone());

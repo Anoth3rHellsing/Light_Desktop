@@ -73,6 +73,7 @@ unsafe extern "system" fn taskband_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         if !apply(window, request) {
             return LRESULT(0);
         }
+        notice(crate::platform::notice::MARKS);
     }
     if let Some(explorer) = explorer_taskband() {
         // Tal como ha llegado: el progreso va sin esperar respuesta; las imágenes sí se esperan,
@@ -116,9 +117,9 @@ unsafe fn apply(window: isize, request: Request) -> bool {
     true
 }
 
-/// Completa las ventanas de la barra con su progreso y su insignia. Se llama en el repaso de
-/// ventanas (cuatro por segundo): es lo que limita los repintados aunque un programa mande mil
-/// valores por segundo. Aprovecha para olvidar las cerradas y para avisar a las nuevas.
+/// Completa las ventanas de la barra con su progreso y su insignia. La llama el hilo de ventanas,
+/// como mucho cuatro veces por segundo: es lo que limita los repintados aunque un programa mande
+/// mil valores por segundo. Aprovecha para olvidar las cerradas y para avisar a las nuevas.
 pub(super) unsafe fn complete(windows: &mut [WinInfo]) {
     let mut fresh = Vec::new();
     {

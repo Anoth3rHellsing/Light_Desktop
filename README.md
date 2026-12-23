@@ -226,7 +226,7 @@ Con el ratón quieto sobre el botón de una ventana sale su miniatura en vivo (l
 
 Los botones se cambian de sitio arrastrándolos. Y al arrastrar un archivo, pararse medio segundo sobre un botón (o sobre una de las miniaturas) trae esa ventana al frente para soltarlo dentro.
 
-En el uso normal la barra está siempre fija y encima de todo: reserva su franja, las ventanas maximizadas llegan hasta ella y nada la tapa. Además, LightDesktop comprueba cuatro veces por segundo que siga ahí: si Windows le quita la condición de «siempre encima», o Explorer se reinicia y olvida su hueco, lo recupera.
+En el uso normal la barra está siempre fija y encima de todo: reserva su franja, las ventanas maximizadas llegan hasta ella y nada la tapa. Además, Windows avisa a LightDesktop en cuanto algo cambia el orden de las ventanas: si la barra pierde la condición de «siempre encima», o Explorer se reinicia y olvida su hueco, lo recupera.
 
 Lo que cambia es qué hace cuando la aplicación activa ocupa **toda la pantalla** (un juego en ventana sin bordes, un vídeo, una presentación). Se elige en *Ajustes › Barra › Con una aplicación a pantalla completa*:
 
@@ -242,7 +242,7 @@ Detalles de «Aparece con el ratón»:
 - No aparece si el cursor está **oculto** (el juego lo ha capturado para mover la cámara, o el reproductor lo esconde) ni mientras tienes un botón del ratón apretado.
 - Mientras está a la vista funciona entera (ventanas, Director, bandeja) y no le quita el foco al juego.
 - `Ctrl+Alt+Espacio` sigue abriendo el Director desde cualquier sitio, con la barra escondida o no.
-- Coste: solo mientras hay una barra escondida se consulta la posición del ratón 20 veces por segundo (una llamada al sistema cada vez; `--bench` la mide como `bar_reveal_check` y ya va sumada en las cifras del modo juego).
+- Coste: solo mientras hay una barra escondida se consulta la posición del ratón, hasta 20 veces por segundo mientras se mueve y unas 7 si está quieto (una llamada al sistema cada vez; `--bench` la mide como `bar_reveal_check` y ya va sumada en las cifras del modo juego).
 
 Lo que no puede hacer nadie desde fuera: dibujar sobre un juego en **pantalla completa exclusiva** (el modo en que el juego toma el control directo de la pantalla). Ahí no se ve ninguna otra ventana; si quieres poder sacar la barra mientras juegas, pon el juego en «ventana sin bordes». Tampoco se impone a las superposiciones transparentes (las de Steam, Discord o los controladores gráficos), que no tapan nada, ni al menú Inicio y demás superficies del propio Windows.
 
@@ -260,7 +260,7 @@ Con Explorer debajo, `Win+1…9`, `Win+Espacio`, `Win+V` y `Win+Mayús+S` siguen
 
 ## Rendimiento y modo juego
 
-**Lo que cuesta medir.** La medición vive en hilos de fondo que duermen casi todo el tiempo: una vez por segundo se leen CPU, memoria y red; la GPU cada 2 s, la temperatura cada 10 s, los discos cada 20 s, y la lista de procesos solo mientras tienes abierta la pestaña Dispositivo. Aparte, cuatro veces por segundo se mira qué ventanas hay abiertas. `LightDesktop.exe --bench` cronometra cada una de esas lecturas en tu equipo y calcula lo que suman por segundo; la CI lo ejecuta en Windows real y guarda el resultado en `bench.json`.
+**Lo que cuesta medir.** La medición vive en hilos de fondo que duermen casi todo el tiempo: una vez por segundo se leen CPU, memoria y red; la GPU cada 2 s, la temperatura cada 10 s, los discos cada 20 s, y la lista de procesos solo mientras tienes abierta la pestaña Dispositivo. Las ventanas no se sondean: Windows avisa cuando cambian, y hay un repaso de respaldo cada 4 s. `LightDesktop.exe --bench` cronometra cada una de esas lecturas en tu equipo y calcula lo que suman por segundo; la CI lo ejecuta en Windows real y guarda el resultado en `bench.json`.
 
 En la máquina de la CI (Windows Server virtual, 2 núcleos), en dos ejecuciones, salió esto:
 
@@ -294,7 +294,7 @@ La CPU de esa tabla es casi toda dibujo sin tarjeta gráfica: la medición de fo
 - *Medir despacio* (por defecto): una medida cada 10 s (ajustable de 2 a 120 s). Temperatura y discos se espacian seis veces más.
 - *No medir*: la medición se detiene hasta que cierres el juego; la barra muestra un guion en lugar de cifras viejas. La batería se sigue leyendo una vez por minuto.
 
-Mientras el juego es la ventana activa, además: el fondo animado se queda quieto, la barra se redibuja cada 5 s en vez de cada segundo, el sondeo de ventanas baja de cuatro veces por segundo a una y no se repasa el catálogo de aplicaciones. La barra avisa con una etiqueta «JUEGO» de que las cifras ya no van en tiempo real.
+Mientras el juego es la ventana activa, además: el fondo animado se queda quieto, la barra solo se redibuja con un aviso o al cambiar el minuto, y no se repasan el catálogo de aplicaciones ni los iconos del escritorio. La barra avisa con una etiqueta «JUEGO» de que las cifras ya no van en tiempo real.
 
 **Qué cuenta como juego:** todo lo que esté en la categoría Juegos de la Biblioteca —lo que LightDesktop clasifica solo (Steam, Epic, juegos de la Store, accesos directos reconocidos) y lo que tú muevas ahí con clic derecho › *Mover a…*—, menos los lanzadores de las tiendas (tener Steam abierto no es estar jugando). Se reconoce por el ejecutable que está en marcha: el del acceso directo, cualquiera dentro de la carpeta de instalación del juego o el paquete de la Store. Si un juego no se detecta, muévelo a Juegos; si algo que no es un juego activa el modo, sácalo de esa categoría.
 

@@ -396,16 +396,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
                 "bell" => crate::platform::send_win_combo('N'),
                 "quick" => crate::platform::send_win_combo('A'),
                 _ => {
-                    let mut ui_state = shared.ui.lock();
-                    if peeking {
-                        ui_state.peek_until = None;
-                        drop(ui_state);
-                        crate::platform::peek_native_taskbar(false);
-                    } else {
-                        ui_state.peek_until = Some(Instant::now() + Duration::from_secs(25));
-                        drop(ui_state);
-                        crate::platform::peek_native_taskbar(true);
-                    }
+                    shared.set_native_peek((!peeking).then(|| Instant::now() + Duration::from_secs(25)));
                 }
             }
         }
@@ -552,9 +543,14 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         }
     }
 
-    // El latido del agente necesita repintar. Lo demás la despierta al cambiar (ventanas, avisos y
-    // cifras: ver `spawn_sampler`), así que sola solo repasa que siga en su sitio y da la hora.
+    // El latido del agente necesita repintar. Lo demás la despierta al cambiar (ventanas, avisos,
+    // cifras, o que se la haya movido de su sitio: ver `shell_watcher` y `spawn_sampler`), así que
+    // sola únicamente da la hora.
     let glass = theme::style() == UiStyle::Glass && theme::motion();
-    let wait = if playing { 5000 } else if working { 80 } else if glass { 1000 } else { 3000 };
-    ui.ctx().request_repaint_after(super::rest(Duration::from_millis(wait), Duration::from_secs(if playing { 60 } else { 10 })));
+    let wait = match (playing, working, glass) {
+        (false, true, _) => Duration::from_millis(80),
+        (false, _, true) => Duration::from_secs(1),
+        _ => Duration::MAX,
+    };
+    ui.ctx().request_repaint_after(super::rest(wait, Duration::MAX));
 }

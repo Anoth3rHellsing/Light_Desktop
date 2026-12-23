@@ -2,6 +2,11 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## Más ligero en reposo · diciembre de 2026
+
+- **Menos trabajo de fondo:** las ventanas ya no se miran cuatro veces por segundo. Windows avisa cuando algo cambia, y lo que está tapado no se dibuja. En las pruebas, con todo tapado, LightDesktop despierta al procesador entre cuatro y cinco veces menos.
+- **Más rápido:** una ventana nueva sale en la barra en unas centésimas de segundo, tres veces antes. Si algo tapa la barra, vuelve arriba casi al momento.
+
 ## Menús, teclado, música y fondos nuevos · diciembre de 2026
 
 - **Cuatro fondos en 3D:** Solsticio (un reloj de sol que da la hora), Planetario, Ciudad y Pliegue. En Ajustes, todos se eligen por miniatura.

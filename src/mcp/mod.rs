@@ -295,7 +295,7 @@ pub fn system_status_json(shared: &Arc<Shared>) -> Value {
             crate::system::Sampling::Live => json!({ "mode": "live", "every_secs": 1 }),
             crate::system::Sampling::Slow(secs) => json!({ "mode": "slow", "every_secs": secs }),
             crate::system::Sampling::Paused => json!({ "mode": "paused" }),
-            crate::system::Sampling::Spaced(secs) => json!({ "mode": "low_end", "every_secs": secs }),
+            crate::system::Sampling::Spaced(secs) => json!({ "mode": if shared.low_end() { "low_end" } else { "unseen" }, "every_secs": secs }),
         },
         "game": shared.game.read().as_ref().map(|g| json!({ "name": g.name, "foreground": g.foreground })),
         "disks": m.disks.iter().map(|d| json!({
@@ -634,6 +634,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                     "cards": bar.cards.iter().map(|(hwnd, rect)| json!({ "window": hwnd, "rect": rect })).collect::<Vec<_>>(),
                 });
             }
+            state["shell"]["watch"] = json!({ "passes": shared.passes.load(Ordering::Relaxed), "notices": crate::platform::notice_counts(), "quick": crate::platform::quick_hears() });
             state["update"] = shared.update.read().to_json();
             state["tray"] = json!({
                 "active": crate::platform::tray_active(),

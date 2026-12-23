@@ -27,14 +27,14 @@ pub enum Sampling {
 }
 
 impl Sampling {
-    /// ¿Toca medir, si la última muestra fue hace `since`?
-    pub fn due(self, since: Duration) -> bool {
-        match self {
-            Sampling::Live => true,
-            // Medio segundo de margen: el hilo despierta cada segundo, no en el instante exacto.
-            Sampling::Slow(secs) | Sampling::Spaced(secs) => since + Duration::from_millis(500) >= Duration::from_secs(u64::from(secs)),
-            Sampling::Paused => false,
-        }
+    /// Lo que falta para medir otra vez, si la última muestra fue hace `since`. `None`: no toca.
+    pub fn left(self, since: Duration) -> Option<Duration> {
+        let every = match self {
+            Sampling::Live => 1,
+            Sampling::Slow(secs) | Sampling::Spaced(secs) => u64::from(secs),
+            Sampling::Paused => return None,
+        };
+        Some(Duration::from_secs(every).saturating_sub(since))
     }
 
     /// Los sondeos caros (discos, temperatura) se espacian todavía más con un juego abierto.
@@ -291,17 +291,23 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
             }
 
             let start = Instant::now();
-            let mut last = start;
+            let (mut last, mut last_net) = (start, start);
             let (mut last_disks, mut last_temp, mut last_gpu, mut last_procs, mut last_battery) = (start, start, start, start, start);
             loop {
-                std::thread::sleep(Duration::from_millis(1000));
+                // La primera muestra se toma siempre: si se arranca con un juego abierto, que al
+                // menos haya una cifra que enseñar.
+                let rhythm = |sampling| if first { Sampling::Live } else { sampling };
+                let left = rhythm(shared.sampling()).left(last.elapsed());
+                if left != Some(Duration::ZERO) {
+                    // Suena si cambia el ritmo: se abre o se cierra un juego, alguien mira las cifras…
+                    let battery = Duration::from_secs(60);
+                    shared.bells.metrics.wait(Some(left.map_or(battery, |left| left.min(battery))));
+                }
                 if shared.quitting() {
                     break;
                 }
                 let sampling = shared.sampling();
-                // La primera muestra se toma siempre: si se arranca con un juego abierto, que al
-                // menos haya una cifra que enseñar.
-                if !first && !sampling.due(last.elapsed()) {
+                if rhythm(sampling).left(last.elapsed()) != Some(Duration::ZERO) {
                     // Sin medir: solo se anota el cambio de ritmo y, de tarde en tarde, la batería
                     // (leerla no cuesta nada y en un portátil importa aunque se esté jugando).
                     let battery = (last_battery.elapsed() >= Duration::from_secs(60)).then(|| {
@@ -324,20 +330,33 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                     continue;
                 }
                 first = false;
-                let dt = last.elapsed().as_secs_f64().max(0.2);
                 last = Instant::now();
                 let stretch = sampling.stretch();
 
                 sys.refresh_cpu_usage();
                 sys.refresh_memory();
-                let (mut rx, mut tx) = (0u64, 0u64);
-                if let Some(n) = networks.as_mut() {
-                    n.refresh(true);
-                    for (_, data) in n.iter() {
-                        rx += data.received();
-                        tx += data.transmitted();
+                // La red cuesta el doble que CPU y memoria juntas y la barra no la enseña: cada
+                // segundo solo si alguien la mira; en el widget, cada 3, y tapado, cada 10.
+                let net_every = match (shared.detail_wanted(), shared.shell.read().all_covered()) {
+                    (true, _) => 0,
+                    (_, false) => 2_500,
+                    (_, true) => 9_500,
+                };
+                let net = if last_net.elapsed() >= Duration::from_millis(net_every) {
+                    let dt = last_net.elapsed().as_secs_f64().max(0.2);
+                    last_net = Instant::now();
+                    let (mut rx, mut tx) = (0u64, 0u64);
+                    if let Some(n) = networks.as_mut() {
+                        n.refresh(true);
+                        for (_, data) in n.iter() {
+                            rx += data.received();
+                            tx += data.transmitted();
+                        }
                     }
-                }
+                    Some((rx as f64 / dt, tx as f64 / dt))
+                } else {
+                    None
+                };
 
                 let disks_now = if last_disks.elapsed() >= Duration::from_secs(20) * stretch {
                     last_disks = Instant::now();
@@ -404,10 +423,10 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                     push(&mut m.mem_history, mem);
                     m.swap_used = sys.used_swap();
                     m.swap_total = sys.total_swap();
-                    m.net_rx = rx as f64 / dt;
-                    m.net_tx = tx as f64 / dt;
-                    let net = (m.net_rx + m.net_tx) as f32;
-                    push(&mut m.net_history, net);
+                    if let Some((rx, tx)) = net {
+                        (m.net_rx, m.net_tx) = (rx, tx);
+                        push(&mut m.net_history, (rx + tx) as f32);
+                    }
                     m.uptime_secs = System::uptime().unwrap_or(m.uptime_secs);
                     m.battery = battery;
                     if let Some(d) = disks_now {
@@ -465,12 +484,11 @@ mod tests {
     #[test]
     fn sampling_rhythm() {
         let secs = Duration::from_secs;
-        assert!(Sampling::Live.due(secs(0)));
-        assert!(!Sampling::Paused.due(secs(3600)));
-        assert!(!Sampling::Slow(10).due(secs(5)));
-        assert!(Sampling::Slow(10).due(secs(10)));
-        // El hilo despierta cada segundo con algo de retraso: no debe saltarse un turno por milisegundos.
-        assert!(Sampling::Slow(10).due(Duration::from_millis(9_600)));
+        assert_eq!(Sampling::Live.left(Duration::from_millis(300)), Some(Duration::from_millis(700)));
+        assert_eq!(Sampling::Live.left(secs(5)), Some(Duration::ZERO));
+        assert_eq!(Sampling::Paused.left(secs(3600)), None);
+        assert_eq!(Sampling::Slow(10).left(secs(4)), Some(secs(6)));
+        assert_eq!(Sampling::Spaced(15).left(secs(15)), Some(Duration::ZERO));
         assert_eq!(Sampling::Live.stretch(), 1);
         assert!(Sampling::Slow(10).stretch() > 1);
     }

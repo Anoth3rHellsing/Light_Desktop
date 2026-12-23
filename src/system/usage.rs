@@ -34,6 +34,14 @@ pub fn pretty_exe(exe: &str) -> String {
     }
 }
 
+/// Sin tocar nada durante este tiempo, se entiende que no hay nadie delante.
+pub const AWAY_SECS: f64 = 120.0;
+
+/// De los últimos `dt` segundos, cuántos ha habido alguien delante, si lleva `idle` sin tocar nada.
+pub fn attended(dt: f64, idle: f64) -> f64 {
+    (dt - (idle - AWAY_SECS).max(0.0)).max(0.0)
+}
+
 impl UsageStore {
     fn path() -> std::path::PathBuf {
         data_dir().join("usage.json")
@@ -101,6 +109,15 @@ impl UsageStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn time_away_is_not_counted() {
+        assert_eq!(attended(4.0, 0.0), 4.0);
+        assert_eq!(attended(4.0, 119.0), 4.0);
+        // Se fue a mitad del tramo: cuenta hasta los dos minutos justos.
+        assert_eq!(attended(4.0, 121.0), 3.0);
+        assert_eq!(attended(4.0, 500.0), 0.0);
+    }
 
     #[test]
     fn records_and_ranks() {

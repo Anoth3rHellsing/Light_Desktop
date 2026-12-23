@@ -2,6 +2,8 @@
 
 use crate::apps;
 use crate::apps::games::GameIndex;
+use crate::bell::Pace;
+use crate::platform::{self, notice};
 use crate::state::{GameState, IconState, Shared, ShellSnapshot};
 use crate::system::usage;
 use eframe::egui;
@@ -24,31 +26,32 @@ pub fn scan_interval(low_end: bool) -> Duration {
 /// (así las que se instalan después aparecen solas).
 fn app_scanner(shared: Arc<Shared>) {
     let mut last: Option<Instant> = None;
-    loop {
-        let interval = scan_interval(shared.low_end());
-        let requested = shared.rescan.swap(false, Ordering::Relaxed);
+    while !shared.quitting() {
+        let left = last.map_or(Duration::ZERO, |at| scan_interval(shared.low_end()).saturating_sub(at.elapsed()));
         // El repaso periódico espera si se está jugando: recorre disco y registro.
-        if requested || (last.is_none_or(|at| at.elapsed() >= interval) && !shared.playing()) {
-            shared.catalog.write().scanning = true;
-            shared.repaint_all();
-            let started = Instant::now();
-            let mut raw = if shared.demo { apps::demo_apps() } else { crate::platform::scan_apps() };
-            raw.push(apps::built_in());
-            let entries = apps::build_catalog(raw);
-            {
-                let mut catalog = shared.catalog.write();
-                catalog.replace(entries);
-                catalog.scanning = false;
-                catalog.scans += 1;
-                catalog.last_scan_ms = started.elapsed().as_millis();
-            }
-            last = Some(Instant::now());
-            shared.repaint_all();
+        let playing = shared.playing();
+        if !shared.take_scan_request() && !(left.is_zero() && !playing) {
+            // Al dejar de jugar, al cambiar un ajuste y al pedirlo suena el timbre.
+            shared.bells.apps.wait((!playing).then_some(left));
+            continue;
         }
-        std::thread::sleep(Duration::from_millis(400));
-        if shared.quitting() {
-            break;
+        shared.catalog.write().scanning = true;
+        shared.repaint_all();
+        let started = Instant::now();
+        let mut raw = if shared.demo { apps::demo_apps() } else { platform::scan_apps() };
+        raw.push(apps::built_in());
+        let entries = apps::build_catalog(raw);
+        {
+            let mut catalog = shared.catalog.write();
+            catalog.replace(entries);
+            catalog.scanning = false;
+            catalog.scans += 1;
+            catalog.last_scan_ms = started.elapsed().as_millis();
         }
+        last = Some(Instant::now());
+        // Puede que lo que está abierto sea un juego y hasta ahora no se supiera.
+        platform::notice(notice::WINDOWS);
+        shared.repaint_all();
     }
 }
 
@@ -60,88 +63,175 @@ fn detect_game(index: &GameIndex, snapshot: &ShellSnapshot) -> Option<GameState>
     snapshot.windows.iter().find_map(|w| index.find(&w.exe)).map(|name| GameState { name: name.to_string(), foreground: false })
 }
 
-/// Cuatro veces por segundo (una si se está jugando): ventanas abiertas, ventana activa, uso,
-/// juego en marcha y avisos caducados. La comprobación de que la barra sigue encima no afloja:
-/// es justo con un juego delante cuando más falta hace, y no cuesta nada.
-fn shell_poller(shared: Arc<Shared>) {
-    let mut tick: u64 = 0;
-    let mut last = Instant::now();
-    let mut last_save = Instant::now();
-    let mut last_items: Option<Instant> = None;
+/// Cada cuánto se repasan las ventanas aunque Windows no avise de nada: hay cosas que no cuenta
+/// (un programa que cambia de estilo, un Explorer que vuelve a enseñar su barra).
+const REST: Duration = Duration::from_secs(4);
+/// Entre dos repintados por progreso o insignias, y entre dos vistazos cuando algo disputa el sitio.
+const BEAT: Duration = Duration::from_millis(250);
+/// Cambiar de idioma con Alt+Mayús es cosa de Windows y de la ventana activa: no avisa a nadie más.
+/// Solo se mira con más de un idioma y la barra enseñándolo.
+const LANGUAGE_BEAT: Duration = Duration::from_millis(400);
+/// Volver a preguntar por la red, por si se escapa un aviso.
+const NETWORK_REST: Duration = Duration::from_secs(60);
+
+/// El hilo de ventanas: cuáles hay abiertas, cuál está delante, el uso, el juego en marcha y lo que
+/// caduca. Duerme hasta que Windows avisa de algo (ver `platform::watch_windows`) o llega la hora de
+/// lo siguiente. También devuelve la barra a su sitio, sin esperar a que la interfaz se repinte.
+fn shell_watcher(shared: Arc<Shared>) {
+    platform::watch_windows();
+    let start = Instant::now();
+    let mut pace = Pace::new(start);
+    let mut last = start; // el repaso anterior, para el uso
+    let (mut last_save, mut last_beat, mut last_reveal, mut last_marks) = (start, start, start, start);
+    let (mut last_items, mut last_network) = (None::<Instant>, None::<Instant>);
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
-    let mut beat: u64 = 0;
-    let mut yielded = false;
+    let (mut playing, mut yielded) = (false, false);
+    let mut sampling = shared.sampling();
     let mut config_seen = shared.config_rev.load(Ordering::Relaxed);
-    loop {
-        // Con una barra escondida tras una pantalla completa se mira el ratón más a menudo, para
-        // que aparezca en cuanto toque el borde; el resto del tiempo, un latido cada 250 ms.
-        if crate::platform::reveal_active() {
-            let delay = Duration::from_millis(shared.config.read().bar.reveal_delay_ms as u64);
-            for _ in 0..5 {
-                std::thread::sleep(Duration::from_millis(50));
-                if crate::platform::reveal_tick(delay) {
-                    shared.repaint_bar();
-                }
-            }
-        } else {
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        if shared.quitting() {
-            shared.usage.lock().save_if_dirty();
-            break;
-        }
-        beat += 1;
-        // La barra "siempre encima" vuelve arriba aquí, sin esperar a que la interfaz se repinte.
-        crate::platform::keep_bars_on_top();
-        let playing = shared.playing();
-        if playing && beat % 4 != 0 {
+    let mut last_language = start;
+    while !shared.quitting() {
+        // --- Cuándo toca lo siguiente ---
+        let now = Instant::now();
+        let bits = platform::notices();
+        pace.note(now, bits & notice::WINDOWS != 0, bits & notice::TITLES != 0);
+        let insist = platform::bars_insist();
+        platform::watch_order(insist);
+        // Con algo tapando un monitor entero, además de los avisos, un vistazo cada poco: una
+        // aplicación que se queda la pantalla para ella sola puede no decir nada.
+        let disputed = (insist && shared.shell.read().covered.contains(&true)) || platform::toasts_over_director();
+        let reveal = platform::reveal_active();
+        let items_every = Duration::from_secs(if shared.low_end() { 15 } else { 4 });
+        let peek_until = shared.ui.lock().peek_until;
+        let desktop = shared.next_desktop();
+        let expiry = shared.widgets.read().next_expiry(now).map(|left| now + left);
+        let language = !playing && shared.language.read().is_some();
+        let next = [
+            Some(pace.due(REST, playing)),
+            disputed.then(|| last_beat + BEAT),
+            reveal.then(|| last_reveal + platform::reveal_wait()),
+            (bits & notice::MARKS != 0).then(|| last_marks + BEAT),
+            (!playing).then(|| last_items.map_or(now, |at| at + items_every)),
+            language.then(|| last_language + LANGUAGE_BEAT),
+            peek_until,
+            expiry,
+            desktop,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(now);
+        let at_once = bits & (notice::ORDER | notice::SOUND | notice::NETWORK | notice::PLANS);
+        if at_once == 0 && next > now {
+            platform::wait_notice(next - now);
             continue;
         }
-        tick += 1;
-        let dt = last.elapsed().as_secs_f64();
-        last = Instant::now();
 
-        // Al guardar un ajuste, sea desde donde sea.
-        let rev = shared.config_rev.load(Ordering::Relaxed);
-        if rev != config_seen {
-            config_seen = rev;
-            apply_keyboard(&shared);
+        // --- Lo que no espera ---
+        let bits = platform::take_notices(notice::ORDER | notice::SOUND | notice::NETWORK | notice::PLANS);
+        let pass = pace.due(REST, playing) <= now;
+        if bits & notice::ORDER != 0 || pass || (disputed && last_beat + BEAT <= now) {
+            last_beat = now;
+            platform::keep_bars_on_top();
         }
-
-        // Volumen y red: solo como shell, que es cuando la barra los enseña. El volumen se mira
-        // en cada vuelta (dos llamadas a un objeto ya abierto); la red, cada cinco segundos. Con
-        // Explorer debajo, solo mientras está abierto el panel propio, si es que se usa.
-        if crate::platform::is_shell() || shared.panel_monitor().is_some() {
-            let mut quick = *shared.quick.read();
-            quick.volume = crate::platform::volume();
-            if tick % 20 == 1 || quick.network == crate::platform::Network::Unknown {
-                quick.network = crate::platform::network();
+        // Una barra escondida tras una pantalla completa aparece en cuanto el ratón toca el borde.
+        if reveal && last_reveal + platform::reveal_wait() <= now {
+            let delay = Duration::from_millis(shared.config.read().bar.reveal_delay_ms as u64);
+            if platform::reveal_tick(delay) {
+                // Con la barra a la vista las cifras vuelven a su ritmo.
+                shared.bells.metrics.ring();
+                shared.repaint_bar();
             }
-            if quick != *shared.quick.read() {
-                *shared.quick.write() = quick;
-                shared.repaint_panel(); // y la barra
-            }
+            last_reveal = Instant::now();
         }
-
+        if peek_until.is_some_and(|until| until <= now) {
+            // La barra de Windows vuelve a esconderse sola al acabar el vistazo a la bandeja.
+            shared.set_native_peek(None);
+            shared.repaint_bar();
+        }
+        if expiry.is_some_and(|at| at <= now) && shared.widgets.write().prune() {
+            shared.repaint_all();
+        }
+        if desktop.is_some_and(|at| at <= now) {
+            shared.draw_due_desktop();
+        }
         // Son dos preguntas a Windows que contesta al momento. Jugando no lo mira nadie.
-        if !playing {
+        if !playing && (pass || (language && last_language + LANGUAGE_BEAT <= now)) {
+            last_language = now;
             shared.read_language();
         }
-
-        let snapshot = crate::platform::snapshot();
-        // Uso: solo cuenta si hay alguien delante (menos de 2 minutos sin tocar nada).
-        if snapshot.idle_secs < 120 && !snapshot.foreground_exe.is_empty() {
-            shared.usage.lock().record(&usage::today_key(), &snapshot.foreground_exe, dt);
+        // Volumen y red: solo como shell, que es cuando la barra los enseña. Con Explorer debajo,
+        // solo mientras está abierto el panel propio, si es que se usa.
+        if platform::is_shell() || shared.panel_monitor().is_some() {
+            let network = bits & notice::NETWORK != 0 || last_network.is_none_or(|at| at.elapsed() >= NETWORK_REST);
+            // Al iniciar sesión el servicio de red puede llegar tarde.
+            let network = network || (pass && shared.quick.read().network == platform::Network::Unknown);
+            if network || pass || bits & notice::SOUND != 0 {
+                let mut quick = *shared.quick.read();
+                quick.volume = platform::volume();
+                if network {
+                    quick.network = platform::network();
+                    last_network = Some(now);
+                }
+                if quick != *shared.quick.read() {
+                    *shared.quick.write() = quick;
+                    shared.repaint_panel(); // y la barra
+                }
+            }
         }
-        let (changed, marks_changed) = {
+        if platform::notices() & notice::MARKS != 0 && last_marks + BEAT <= now {
+            platform::take_notices(notice::MARKS);
+            last_marks = now;
+            let mut windows = shared.shell.read().windows.clone();
+            platform::refresh_marks(&mut windows);
+            let mut current = shared.shell.write();
+            if !crate::state::same_marks(&current.windows, &windows) {
+                current.windows = windows;
+                drop(current);
+                shared.repaint_bar();
+            }
+        }
+        // Los iconos del escritorio no se releen mientras se juega: nadie los ve.
+        if !playing && last_items.is_none_or(|at| at + items_every <= now) {
+            last_items = Some(now);
+            let items = platform::desktop_items();
+            let mut current = shared.desktop_items.write();
+            if *current != items {
+                *current = items;
+                drop(current);
+                shared.repaint_desktop();
+            }
+        }
+        if !pass {
+            continue;
+        }
+
+        // --- El repaso de ventanas ---
+        let bits = platform::take_notices(notice::WINDOWS | notice::TITLES);
+        let quiet = bits == 0;
+        // Al guardar un ajuste, sea desde donde sea.
+        let rev = shared.config_rev.load(Ordering::Relaxed);
+        if std::mem::replace(&mut config_seen, rev) != rev {
+            apply_keyboard(&shared);
+        }
+        shared.passes.fetch_add(1, Ordering::Relaxed);
+        let snapshot = platform::snapshot();
+        let dt = last.elapsed().as_secs_f64();
+        last = Instant::now();
+        let (changed, marks_changed, before) = {
             let mut current = shared.shell.write();
             let relevant = !current.same_layout(&snapshot);
             let marks = !current.same_marks(&snapshot);
-            shared.monitor_count.store(snapshot.monitors.len().max(1), std::sync::atomic::Ordering::Relaxed);
-            *current = snapshot;
-            (relevant, marks)
+            shared.monitor_count.store(snapshot.monitors.len().max(1), Ordering::Relaxed);
+            (relevant, marks, std::mem::replace(&mut *current, snapshot))
         };
+        pace.done(Instant::now(), changed);
+        // Uso: el tiempo desde el repaso anterior es de la que estaba delante hasta ahora, y solo
+        // cuenta si había alguien.
+        let attended = usage::attended(dt, shared.shell.read().idle_secs as f64);
+        if !before.foreground_exe.is_empty() {
+            shared.usage.lock().record(&usage::today_key(), &before.foreground_exe, attended);
+        }
 
         // Juego en marcha: se recalcula cuando cambian las ventanas, el catálogo o los ajustes.
         let key = (shared.catalog.read().scans, shared.config_rev.load(Ordering::Relaxed));
@@ -150,54 +240,40 @@ fn shell_poller(shared: Arc<Shared>) {
             games_key = key;
             games = GameIndex::build(&shared.catalog.read().apps, &shared.config.read().apps);
         }
-        if changed || rebuilt || tick == 1 {
+        let mut game_changed = false;
+        if changed || rebuilt {
             let game = detect_game(&games, &shared.shell.read());
             let mut current = shared.game.write();
             if *current != game {
                 *current = game;
-                drop(current);
-                shared.repaint_all();
+                game_changed = true;
             }
         }
-
-        let low_end = shared.low_end();
-        if yielded != (low_end && shared.playing()) {
+        let was_playing = std::mem::replace(&mut playing, shared.playing());
+        if game_changed || was_playing != playing {
+            shared.bells.apps.ring();
+        }
+        let rhythm = shared.sampling();
+        if std::mem::replace(&mut sampling, rhythm) != rhythm {
+            shared.bells.metrics.ring();
+        }
+        if yielded != (shared.low_end() && playing) {
             yielded = !yielded;
-            crate::platform::yield_to_game(yielded);
+            platform::yield_to_game(yielded);
         }
 
-        // Los iconos del escritorio no se releen mientras se juega: nadie los ve.
-        if !playing && last_items.map_or(true, |at| at.elapsed() >= Duration::from_secs(if low_end { 15 } else { 4 })) {
-            last_items = Some(Instant::now());
-            let items = crate::platform::desktop_items();
-            let mut current = shared.desktop_items.write();
-            if *current != items {
-                *current = items;
-                drop(current);
-                shared.repaint_desktop();
-            }
+        // Algo ha pasado (o no avisa nadie), pero no con las ventanas: puede ser cosa de la barra.
+        let astray = !changed && bits != notice::TITLES && platform::bars_astray();
+        if changed || astray {
+            shared.layout_rev.fetch_add(1, Ordering::Relaxed);
         }
-
+        if quiet && platform::tray_active() {
+            platform::tray_prune();
+        }
         let pruned = shared.widgets.write().prune();
-        if changed || pruned {
+        if changed || pruned || game_changed {
             shared.repaint_all();
-        } else if marks_changed {
-            shared.repaint_bar();
-        }
-
-        // La barra de Windows vuelve a esconderse sola al acabar el vistazo a la bandeja.
-        let peek_ended = {
-            let mut ui = shared.ui.lock();
-            match ui.peek_until {
-                Some(until) if until <= Instant::now() => {
-                    ui.peek_until = None;
-                    true
-                }
-                _ => false,
-            }
-        };
-        if peek_ended {
-            crate::platform::peek_native_taskbar(false);
+        } else if marks_changed || astray {
             shared.repaint_bar();
         }
 
@@ -206,29 +282,30 @@ fn shell_poller(shared: Arc<Shared>) {
             last_save = Instant::now();
         }
     }
+    shared.usage.lock().save_if_dirty();
 }
 
 /// Consulta lenta de salud: al arrancar y cada 6 horas.
 fn health_prober(shared: Arc<Shared>) {
-    std::thread::sleep(Duration::from_secs(4));
+    let mut wait = Duration::from_secs(4);
     loop {
+        let until = Instant::now() + wait;
         // Abre un PowerShell: con LowEnd, solo cuando alguien va a leer el resultado.
-        while shared.low_end() && !shared.detail_wanted() {
-            std::thread::sleep(Duration::from_secs(1));
+        loop {
             if shared.quitting() {
                 return;
             }
+            let left = until.saturating_duration_since(Instant::now());
+            let unwanted = shared.low_end() && !shared.detail_wanted();
+            if left.is_zero() && !unwanted {
+                break;
+            }
+            shared.bells.health.wait((!left.is_zero()).then_some(left));
         }
-        let probe = crate::platform::health_probe();
+        let probe = platform::health_probe();
         *shared.probe.write() = probe;
         shared.repaint_all();
-        let until = Instant::now() + Duration::from_secs(6 * 3600);
-        while Instant::now() < until {
-            std::thread::sleep(Duration::from_secs(2));
-            if shared.quitting() {
-                return;
-            }
-        }
+        wait = Duration::from_secs(6 * 3600);
     }
 }
 
@@ -257,7 +334,7 @@ pub fn spawn_all(shared: &Arc<Shared>) {
     let s = shared.clone();
     spawn("ld-apps", move || app_scanner(s));
     let s = shared.clone();
-    spawn("ld-shell", move || shell_poller(s));
+    spawn("ld-shell", move || shell_watcher(s));
     let s = shared.clone();
     spawn("ld-health", move || health_prober(s));
 
@@ -301,7 +378,7 @@ pub fn apply_keyboard(shared: &Arc<Shared>) {
 /// Los atajos llegan en su propio hilo, no en el de la interfaz: la salida de emergencia del
 /// modo shell tiene que funcionar aunque la interfaz esté colgada.
 fn on_hotkey(shared: &Arc<Shared>, hotkey: crate::platform::Hotkey) {
-    use crate::platform::{self, Hotkey, PowerAction};
+    use crate::platform::{Hotkey, PowerAction};
     match hotkey {
         Hotkey::Director => shared.toggle_launcher(),
         Hotkey::Emergency => crate::shell::exit_now(),

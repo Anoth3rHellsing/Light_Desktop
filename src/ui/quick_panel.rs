@@ -108,6 +108,7 @@ impl Shared {
         let (orders, received) = std::sync::mpsc::channel();
         let opened = Instant::now();
         *self.panel.lock() = Some(Panel { monitor, opened, before, orders });
+        platform::notice(platform::notice::SOUND | platform::notice::NETWORK);
         let shared = self.clone();
         let _ = std::thread::Builder::new().name("ld-panel".into()).spawn(move || attend(&shared, monitor, opened, received));
         self.repaint_panel();
