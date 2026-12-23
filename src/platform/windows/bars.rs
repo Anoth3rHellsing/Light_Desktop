@@ -343,7 +343,6 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
 
         let reveal = layer == BarLayer::Reveal;
         if bar.reveal != reveal {
-            diag(format!("place reveal {} -> {reveal}", bar.reveal));
             // El hilo de ventanas tiene otro plan: mirar el ratón, o dejar de mirarlo.
             notice(crate::platform::notice::PLANS);
             bar.reveal = reveal;
@@ -373,6 +372,8 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             if !topmost {
                 // Con un juego a pantalla completa la barra se va al fondo del todo.
                 let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            } else if !ex_style(hwnd).contains(WS_EX_TOPMOST) {
+                raise(hwnd, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
             bar.topmost = Some(topmost);
         } else if bar.insist {
@@ -385,13 +386,22 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
     }
 }
 
+/// Pone la barra «siempre encima». Si se ha pulsado alguna vez, Windows dice que sí pero no la sube
+/// desde el fondo: antes tiene que pasar por la capa normal.
+unsafe fn raise(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) {
+    if !ex_style(hwnd).contains(WS_EX_TOPMOST) {
+        let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+    }
+    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+}
+
 /// Devuelve la barra arriba si perdió el "siempre encima" o si tiene encima una ventana a
 /// pantalla completa. No hace nada (ni molesta al sistema) cuando ya está donde debe.
 unsafe fn raise_if_buried(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) -> bool {
     if capture::active() || (ex_style(hwnd).contains(WS_EX_TOPMOST) && !fullscreen_window_above(hwnd)) {
         return false;
     }
-    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+    raise(hwnd, flags);
     true
 }
 
@@ -464,18 +474,6 @@ pub fn bars_astray() -> bool {
 }
 
 /// ¿Hay alguna barra escondida (o recién aparecida) pendiente del ratón?
-fn diag(text: String) {
-    static LAST: Mutex<String> = Mutex::new(String::new());
-    let mut last = LAST.lock();
-    if *last != text {
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("ld-diag.txt")) {
-            use std::io::Write;
-            let _ = writeln!(file, "{} {text}", chrono::Local::now().format("%H:%M:%S%.3f"));
-        }
-        *last = text;
-    }
-}
-
 pub fn reveal_active() -> bool {
     BARS.lock().values().any(|bar| bar.reveal)
 }
@@ -514,7 +512,6 @@ pub fn reveal_tick(delay: Duration) -> bool {
         {
             let mut bars = BARS.lock();
             for bar in bars.values_mut().filter(|bar| bar.reveal) {
-                diag(format!("tick reg {:?} place {} visible {visible} flags {} y {} pressed {pressed} shown {} edge {} topmost {:?}", bar.registered, bar.placement.is_some(), info.flags.0, point.y, bar.shown, bar.edge_since.is_some(), bar.topmost));
                 let (Some(id), Some(place)) = (bar.registered, bar.placement) else { continue };
                 let (left, top, right, bottom) = place.monitor;
                 if bar.shown || bar.edge_since.is_some() {
@@ -557,7 +554,6 @@ pub fn reveal_tick(delay: Duration) -> bool {
         // Sin el candado: estas llamadas esperan a que la ventana (otro hilo) las atienda.
         for (id, rect, edge, show) in &moves {
             slide_bar(hwnd_of(*id), *rect, *edge, *show);
-            diag(format!("slide {show} topmost {} above {}", ex_style(hwnd_of(*id)).contains(WS_EX_TOPMOST), fullscreen_window_above(hwnd_of(*id))));
         }
         if !moves.is_empty() {
             // Si entretanto cambió la situación (el juego se cerró a mitad del movimiento), la
@@ -592,23 +588,7 @@ unsafe fn slide_bar(hwnd: HWND, rect: RECT, edge: u32, show: bool) {
     let layer = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     if show {
         uncover(0);
-        let done = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer);
-        let up = || ex_style(hwnd).contains(WS_EX_TOPMOST);
-        diag(format!("sube: {done:?} arriba {} delante {:?} dueño {:?}", up(), class_of(GetForegroundWindow()), GetWindow(hwnd, GW_OWNER)));
-        if !up() {
-            let mut tried = Vec::new();
-            let mut note = |name: &str| { let ok = up(); tried.push(format!("{name}={ok}")); if ok { let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, layer); } };
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer); note("repetir");
-            let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, layer); let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer); note("quitar y poner");
-            let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, layer); let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer); note("arriba y encima");
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_ASYNCWINDOWPOS); std::thread::sleep(Duration::from_millis(60)); note("desde su hilo");
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_NOOWNERZORDER); note("sin dueño");
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_NOSENDCHANGING); note("sin preguntar");
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_FRAMECHANGED); note("con marco");
-            let _ = ShowWindow(hwnd, SW_HIDE); let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_SHOWWINDOW); note("esconder y enseñar");
-            diag(format!("intentos: {}", tried.join(", ")));
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer);
-        }
+        raise(hwnd, layer);
         for step in 1..STEPS {
             uncover(height * step / STEPS);
             std::thread::sleep(STEP);
