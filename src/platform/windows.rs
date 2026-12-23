@@ -4,7 +4,7 @@ use super::{bar_title, desktop_title, sort_monitors, BarLayer, IconImage, Monito
 use crate::apps::{stores, Launch, RawApp, Source};
 use crate::bell::Fight;
 use crate::config::{data_dir, BarPosition};
-use crate::state::{desktop_group, DesktopItem, ShellSnapshot, WinInfo};
+use crate::state::{desktop_group, shown_name, DesktopItem, ShellSnapshot, WinInfo};
 use crate::system::health::{parse_probe_json, Probe};
 use crate::system::Battery;
 use parking_lot::Mutex;
@@ -33,9 +33,11 @@ mod admin;
 mod appbars;
 mod capture;
 mod clipboard;
+mod contextmenu;
 mod drag;
 mod drives;
 mod facts;
+mod files;
 mod gpu;
 mod identity;
 mod index;
@@ -46,6 +48,7 @@ mod net;
 mod panel;
 mod peer;
 mod quick;
+mod reader;
 mod session;
 mod shellmode;
 mod taskband;
@@ -58,6 +61,7 @@ pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_wa
 pub use drag::{drag_over, watch_drags};
 pub use drives::{discs, drive_left, drive_look, open_drive, take_drive_changes};
 pub use facts::*;
+pub use files::{clipboard_has_files, clipboard_mark, clipboard_text, desktop_can_undo, desktop_do, desktop_dropped, desktop_items, desktop_keys, desktop_last, desktop_over, desktop_refresh, desktop_spots, drag_out, watch_desktop};
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use jumplist::{jump_list, jump_open};
@@ -68,6 +72,7 @@ pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use panel::*;
 pub use peer::own_client;
 pub use quick::*;
+pub use reader::{reader_active, reader_requests, reader_update, reader_wake};
 pub use session::{close_explorer, watch_session_end};
 pub use shellmode::*;
 pub use taskband::window_badge;
@@ -608,6 +613,22 @@ pub fn animations_enabled() -> bool {
     on.as_bool()
 }
 
+/// Tamaño del texto (Accesibilidad › Tamaño del texto), en tanto por ciento: de 100 a 225.
+pub fn text_scale() -> u32 {
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Accessibility");
+    key.and_then(|key| key.get_value("TextScaleFactor")).unwrap_or(100)
+}
+
+/// ¿Está puesto un tema de contraste (Accesibilidad › Temas de contraste)?
+pub fn high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    let mut info = HIGHCONTRASTW { cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETHIGHCONTRAST, info.cbSize, Some(&mut info as *mut _ as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    info.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
 /// Zona de trabajo actual de cada monitor, en píxeles: `[izquierda, arriba, derecha, abajo]`.
 pub fn work_areas() -> Vec<[i32; 4]> {
     unsafe {
@@ -1085,6 +1106,7 @@ pub fn place_desktop(desktop_index: usize, monitor: &Monitor) -> bool {
     unsafe {
         let Some(hwnd) = own_window(&desktop_title(desktop_index)) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        files::adopt(desktop_index, hwnd);
 
         let monitor = rect_of(monitor);
         let current = window_rect(hwnd);
@@ -1130,12 +1152,12 @@ pub fn place_desktop(desktop_index: usize, monitor: &Monitor) -> bool {
                             above
                         }
                     };
-                    let _ = SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = files::while_placing(|| SetWindowPos(hwnd, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE));
                 }
             }
             None => {
                 if me.map_or(true, |m| m + 1 != full.len()) {
-                    let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = files::while_placing(|| SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE));
                 }
             }
         }
@@ -1172,6 +1194,7 @@ pub fn place_launcher(monitor: &Monitor) -> bool {
         let Some(hwnd) = own_window(LAUNCHER_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         square_corners(hwnd);
+        reader::attach(hwnd);
         let monitor = rect_of(monitor);
         let _ = SetWindowPos(
             hwnd,
@@ -1677,6 +1700,9 @@ pub fn extract_icon(key: &str, size: u32) -> Option<IconImage> {
     if key.starts_with(identity::RESOURCE) || key.starts_with(identity::WORN) {
         return identity::icon(key, size);
     }
+    if let Some(bin) = files::bin_icon(key, size) {
+        return bin;
+    }
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(key), None).ok()?;
         let factory: IShellItemImageFactory = item.cast().ok()?;
@@ -1889,43 +1915,8 @@ pub fn scan_apps() -> Vec<RawApp> {
 }
 
 // ---------------------------------------------------------------------------
-// Escritorio, batería y salud
+// Batería y salud
 // ---------------------------------------------------------------------------
-
-/// Ficheros de las carpetas Escritorio (usuario y pública).
-pub fn desktop_items() -> Vec<DesktopItem> {
-    const HIDDEN: u32 = 0x2;
-    const SYSTEM: u32 = 0x4;
-    let mut out: Vec<DesktopItem> = Vec::new();
-    let roots: Vec<PathBuf> = unsafe {
-        [&FOLDERID_Desktop, &FOLDERID_PublicDesktop].into_iter().filter_map(|id| known_folder(id)).collect()
-    };
-    for root in roots {
-        let Ok(entries) = std::fs::read_dir(&root) else { continue };
-        for entry in entries.flatten() {
-            let Ok(meta) = entry.metadata() else { continue };
-            if meta.file_attributes() & (HIDDEN | SYSTEM) != 0 {
-                continue;
-            }
-            let file_name = entry.file_name().to_string_lossy().to_string();
-            if file_name.eq_ignore_ascii_case("desktop.ini") {
-                continue;
-            }
-            let is_dir = meta.is_dir();
-            let group = desktop_group(&file_name, is_dir);
-            let lower = file_name.to_lowercase();
-            let name = if !is_dir && (lower.ends_with(".lnk") || lower.ends_with(".url")) {
-                file_name[..file_name.len() - 4].to_string()
-            } else {
-                file_name
-            };
-            out.push(DesktopItem { name, path: entry.path().to_string_lossy().to_string(), is_dir, group });
-        }
-    }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    out.dedup_by(|a, b| a.path == b.path);
-    out
-}
 
 pub fn battery() -> Option<Battery> {
     unsafe {

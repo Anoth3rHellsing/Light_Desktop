@@ -409,6 +409,9 @@ pub struct DesktopConfig {
     /// El fondo reacciona a la carga del equipo y a la actividad de los agentes.
     pub reactive: bool,
     pub show_icons: bool,
+    /// Con los iconos: la Papelera y Este equipo.
+    pub show_bin: bool,
+    pub show_this_pc: bool,
     pub widgets: WidgetToggles,
     /// Fondo dinámico en todos los monitores (si no, solo en el de los widgets).
     pub all_monitors: bool,
@@ -427,6 +430,8 @@ impl Default for DesktopConfig {
             pause_on_battery: true,
             reactive: true,
             show_icons: true,
+            show_bin: true,
+            show_this_pc: false,
             widgets: WidgetToggles::default(),
             all_monitors: true,
             content_monitor: 0,
@@ -502,6 +507,8 @@ pub struct KeyboardConfig {
 #[serde(default)]
 pub struct Config {
     pub first_run_done: bool,
+    /// Las últimas novedades de las que se ha avisado (ver `news`).
+    pub news_seen: String,
     pub autostart: bool,
     pub accent: Accent,
     pub style: UiStyle,
@@ -521,6 +528,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             first_run_done: false,
+            news_seen: String::new(),
             autostart: false,
             accent: Accent::Lumen,
             style: UiStyle::Lumen,
@@ -544,6 +552,7 @@ impl Config {
     pub fn with_settings(&self, edit: &Config) -> Config {
         Config {
             first_run_done: self.first_run_done,
+            news_seen: self.news_seen.clone(),
             // Pueden haber cambiado por MCP o por un lanzamiento mientras tanto.
             apps: self.apps.clone(),
             ..edit.clone()

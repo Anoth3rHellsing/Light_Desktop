@@ -191,7 +191,7 @@ pub fn gloss(painter: &Painter, rect: Rect, radius: f32, strength: f32) {
         return;
     }
     let r = theme::radius(radius).min(rect.height() / 2.0);
-    let top_a = 0.17 * strength;
+    let top_a = theme::SHEEN_LIGHT * strength;
     let inner = rect.shrink(1.0);
 
     // Una tapa con las esquinas redondeadas y, debajo, la luz que se va apagando.

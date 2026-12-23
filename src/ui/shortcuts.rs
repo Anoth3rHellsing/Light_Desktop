@@ -109,9 +109,6 @@ fn draw_row(ui: &mut Ui, row: &Shortcut, status: Status, on: &mut bool, fixed: b
     if resp.hovered() && !fixed {
         p.rect_filled(rect, theme::radius(5.0), theme::white(0.05));
     }
-    if resp.has_focus() {
-        p.rect_stroke(rect, theme::radius(5.0), egui::Stroke::new(1.5, accent), egui::StrokeKind::Inside);
-    }
     let y = rect.center().y;
     // El interruptor: relleno y a la derecha, encendido.
     let track = Rect::from_center_size(pos2(rect.left() + 24.0, y), vec2(28.0, 15.0));

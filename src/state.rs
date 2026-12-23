@@ -42,6 +42,18 @@ impl Tab {
         })
     }
 
+    /// Como se dice, no como se rotula: lo leen los lectores de pantalla.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tab::Director => "Director",
+            Tab::Library => "Biblioteca",
+            Tab::Agents => "Agentes",
+            Tab::Device => "Dispositivo",
+            Tab::Optimize => "Optimizar",
+            Tab::Settings => "Ajustes",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Tab::Director => "DIRECTOR",
@@ -166,6 +178,19 @@ pub struct DesktopItem {
     pub path: String,
     pub is_dir: bool,
     pub group: &'static str,
+    /// Con qué se pide su icono: la ruta, salvo la Papelera, que tiene dos.
+    pub icon: String,
+}
+
+/// El nombre que se enseña: a los accesos directos se les quita la extensión.
+pub fn shown_name(file_name: &str, is_dir: bool) -> &str {
+    if is_dir { file_name } else { shortcut_name(file_name).unwrap_or(file_name) }
+}
+
+/// El nombre de un acceso directo sin su extensión; `None` si es otra cosa.
+pub fn shortcut_name(file_name: &str) -> Option<&str> {
+    let (name, ext) = file_name.rsplit_once('.')?;
+    (!name.is_empty() && (ext.eq_ignore_ascii_case("lnk") || ext.eq_ignore_ascii_case("url"))).then_some(name)
 }
 
 /// Grupo en el que se apila un elemento del escritorio, por extensión.
@@ -241,6 +266,17 @@ impl IconCache {
     /// Suelta los iconos de ventanas que ya no están.
     pub fn forget_windows(&self, windows: &[WinInfo]) {
         self.map.lock().retain(|key, _| !key.starts_with(WINDOW_ICON) || windows.iter().any(|w| w.app.icon == *key));
+    }
+
+    /// Los vuelve a pedir la próxima vez que se dibujen.
+    pub fn forget<'a>(&self, keys: impl Iterator<Item = &'a str>) {
+        let mut map = self.map.lock();
+        for key in keys {
+            // Uno pendiente ya viene de camino.
+            if !matches!(map.get(key), Some(IconState::Pending)) {
+                map.remove(key);
+            }
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -817,6 +853,8 @@ impl Shared {
         {
             let mut ui = self.ui.lock();
             if !ui.launcher_open {
+                // Aquí y no al dibujar: cerrado y abierto entre dos dibujos, se quedaría el de antes.
+                crate::ui::access::refresh();
                 ui.launcher_open = true;
                 ui.launcher_opened = Instant::now();
                 ui.launcher_monitor = crate::platform::cursor_monitor();
@@ -865,6 +903,22 @@ impl Shared {
     pub fn measure_disks(&self) {
         self.disks_stale.store(true, Ordering::Relaxed);
         self.bells.metrics.ring();
+    }
+
+    /// La primera vez que se abre una versión con novedades, un aviso que lleva a ellas. Solo uno, y
+    /// nunca a quien acaba de instalar: para él todo es nuevo. `LIGHTDESKTOP_NEWS=off` lo calla.
+    pub fn announce_news(&self) {
+        let news = crate::news::latest();
+        let due = {
+            let cfg = self.config.read();
+            cfg.first_run_done && cfg.news_seen != news.id()
+        };
+        if !due || std::env::var("LIGHTDESKTOP_NEWS").is_ok_and(|v| v == "off") {
+            return;
+        }
+        self.update_config(|c| c.news_seen = news.id().to_string());
+        let link = crate::widgets::ToastLink::Settings(crate::ui::settings::Section::Startup);
+        self.toast("LightDesktop tiene novedades", &format!("{}. Pulsa para verlas; se quedan en Ajustes › Inicio y actualizaciones.", news.title.split(" · ").next().unwrap_or_default()), crate::widgets::ToastLevel::Info, 12, Some(link));
     }
 
     /// Expulsa una unidad extraíble y dice cómo ha ido.
@@ -973,7 +1027,7 @@ impl Shared {
             if view.query == text {
                 return;
             }
-            *view = crate::search::View { query: text.to_string(), hits: crate::search::settings(text), busy: !text.is_empty() };
+            *view = crate::search::View { query: text.to_string(), hits: crate::search::instant(text), busy: !text.is_empty() };
         }
         if text.is_empty() {
             return;

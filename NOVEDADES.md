@@ -2,6 +2,14 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## Escritorio de verdad y Director para cualquiera · diciembre de 2026
+
+- **El escritorio se maneja como el de Windows:** clic derecho con su menú de siempre, recuadro para elegir varios, F2, Supr, Ctrl+Z, copiar, pegar y arrastrar desde otros programas o hacia ellos. También salen la Papelera y, si quieres, Este equipo.
+- **Escribe y busca:** desde cualquier pestaña, aunque haya erratas. También hace cuentas («15% de 80») y conversiones, e Intro copia el resultado.
+- **Todo con el teclado:** las flechas se mueven por lo que se ve y Escape vuelve un paso.
+- **Se lee mejor:** más contraste, el tamaño de texto y los temas de contraste de Windows, y nombres para los lectores de pantalla.
+- **Copiar y pegar** en los campos de texto ya funciona con el resto de Windows.
+
 ## Más ligero en reposo · diciembre de 2026
 
 - **Menos trabajo de fondo:** las ventanas ya no se miran cuatro veces por segundo. Windows avisa cuando algo cambia, y lo que está tapado no se dibuja. En las pruebas, con todo tapado, LightDesktop despierta al procesador entre cuatro y cinco veces menos.

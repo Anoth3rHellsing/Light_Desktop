@@ -98,7 +98,7 @@ fn shell_watcher(shared: Arc<Shared>) {
     let mut pace = Pace::new(start);
     let mut last = start; // el repaso anterior, para el uso
     let (mut last_save, mut last_beat, mut last_reveal, mut last_marks) = (start, start, start, start);
-    let (mut last_items, mut last_network) = (None::<Instant>, None::<Instant>);
+    let mut last_network = None::<Instant>;
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
     let mut identified = u32::MAX;
@@ -117,7 +117,6 @@ fn shell_watcher(shared: Arc<Shared>) {
         // aplicación que se queda la pantalla para ella sola puede no decir nada.
         let disputed = (insist && shared.shell.read().covered.contains(&true)) || platform::toasts_over_director();
         let reveal = platform::reveal_active();
-        let items_every = Duration::from_secs(if shared.low_end() { 15 } else { 4 });
         let peek_until = shared.ui.lock().peek_until;
         let desktop = shared.next_desktop();
         let expiry = shared.widgets.read().next_expiry(now).map(|left| now + left);
@@ -127,7 +126,6 @@ fn shell_watcher(shared: Arc<Shared>) {
             disputed.then(|| last_beat + BEAT),
             reveal.then(|| last_reveal + platform::reveal_wait()),
             (bits & notice::MARKS != 0).then(|| last_marks + BEAT),
-            (!playing).then(|| last_items.map_or(now, |at| at + items_every)),
             language.then(|| last_language + LANGUAGE_BEAT),
             peek_until,
             expiry,
@@ -208,17 +206,6 @@ fn shell_watcher(shared: Arc<Shared>) {
                 current.windows = windows;
                 drop(current);
                 shared.repaint_bar();
-            }
-        }
-        // Los iconos del escritorio no se releen mientras se juega: nadie los ve.
-        if !playing && last_items.is_none_or(|at| at + items_every <= now) {
-            last_items = Some(now);
-            let items = platform::desktop_items();
-            let mut current = shared.desktop_items.write();
-            if *current != items {
-                *current = items;
-                drop(current);
-                shared.repaint_desktop();
             }
         }
         if !pass {
@@ -361,6 +348,7 @@ pub fn spawn_all(shared: &Arc<Shared>) {
     spawn("ld-apps", move || app_scanner(s));
     let s = shared.clone();
     spawn("ld-shell", move || shell_watcher(s));
+    crate::ui::icons::watch(shared);
     let s = shared.clone();
     spawn("ld-health", move || health_prober(s));
 

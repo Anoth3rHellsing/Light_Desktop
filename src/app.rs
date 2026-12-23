@@ -27,7 +27,7 @@ pub struct LightDesktopApp {
     last_maintenance: Instant,
     /// Con qué ventanas y con qué ajustes se hizo.
     maintained: (u64, u64),
-    styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
+    styled: Option<(crate::config::Accent, crate::config::UiStyle, bool, bool)>,
     bar_hidden: bool,
     /// Barras secundarias que tienen hueco reservado en pantalla.
     placed_bars: usize,
@@ -45,9 +45,14 @@ impl LightDesktopApp {
     pub fn new(cc: &eframe::CreationContext<'_>, shared: Arc<Shared>, touch_shell: bool) -> Self {
         shared.set_ctx(cc.egui_ctx.clone());
         theme::install_fonts(&cc.egui_ctx);
+        theme::set_high_contrast(platform::high_contrast());
+        cc.egui_ctx.add_plugin(crate::ui::access::Access::default());
+        let director = shared.clone();
+        platform::reader_wake(move || director.repaint_of(launcher_viewport()));
         if let Some(render) = &cc.wgpu_render_state {
             theme::set_software_drawing(render.adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu);
         }
+        shared.announce_news();
         Self {
             shared,
             bars: Vec::new(),
@@ -96,6 +101,7 @@ impl LightDesktopApp {
         }
         self.maintained = now;
         self.last_maintenance = Instant::now();
+        theme::set_high_contrast(platform::high_contrast());
         let bar_cfg = self.shared.view_config().bar;
 
         let bars = if !bar_cfg.enabled {
@@ -220,7 +226,7 @@ impl eframe::App for LightDesktopApp {
         }
         // El estilo visual se fija antes de dibujar nada: todas las ventanas leen la misma paleta.
         let cfg = self.shared.view_config();
-        let look = (cfg.accent, cfg.style, cfg.performance.low_end);
+        let look = (cfg.accent, cfg.style, cfg.performance.low_end, theme::high_contrast());
         theme::set_style(look.1);
         theme::set_low_end(look.2);
         if self.styled != Some(look) {
