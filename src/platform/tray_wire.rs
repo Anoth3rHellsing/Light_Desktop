@@ -164,6 +164,12 @@ impl TrayEntry {
     }
 }
 
+/// Volumen, red y batería de los servicios de bandeja de Windows: la barra ya los tiene.
+pub fn shown_by_the_bar(guid: &[u8; 16]) -> bool {
+    // {7820AE73…5-23E3-4229-82C1-E41CB67D5B9C}
+    (0x73..=0x75).contains(&guid[0]) && guid[1..] == [0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C]
+}
+
 /// Resultado de aplicar un mensaje al modelo.
 #[derive(Debug, Default, PartialEq)]
 pub struct Applied {
@@ -384,6 +390,14 @@ pub fn appbar_with_shared(bytes: &[u8], shared: u64, pid: u32) -> Vec<u8> {
 #[cfg(test)]
 mod appbar_tests {
     use super::*;
+
+    #[test]
+    fn knows_the_icons_the_bar_already_has() {
+        let guid = |first: u8| [first, 0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C];
+        assert!(shown_by_the_bar(&guid(0x73)) && shown_by_the_bar(&guid(0x75)));
+        // Quitar hardware con seguridad, y los que no llevan identificador.
+        assert!(!shown_by_the_bar(&guid(0x78)) && !shown_by_the_bar(&[0; 16]));
+    }
 
     /// ABM_QUERYPOS tal como lo manda shell32 (capturado en Windows 11).
     fn sample(shared: u64, pid: u32) -> Vec<u8> {

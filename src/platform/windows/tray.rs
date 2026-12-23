@@ -75,7 +75,7 @@ pub fn tray_icons() -> Vec<TrayIcon> {
     host.model
         .entries()
         .iter()
-        .filter(|e| !e.hidden)
+        .filter(|e| !e.hidden && !(crate::platform::is_shell() && wire::shown_by_the_bar(&e.guid)))
         .map(|e| TrayIcon { id: e.id, tip: e.tip.clone(), image: host.images.get(&e.id).map_or(0, |(gen, _)| *gen) })
         .collect()
 }
@@ -275,6 +275,10 @@ unsafe fn run_host() {
     }
     // Pide a todos los programas que vuelvan a registrar sus iconos.
     announce_taskbar();
+    // Con LowEnd se ahorran: expulsar un USB está también en Director › Dispositivo.
+    if crate::platform::is_shell() && !crate::theme::low_end() {
+        session::start_tray_services();
+    }
 
     let mut msg = MSG::default();
     while GetMessageW(&mut msg, None, 0, 0).as_bool() {

@@ -4,6 +4,7 @@
 use super::*;
 use std::sync::OnceLock;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Ole::IOleCommandTarget;
 
 static ON_END: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
@@ -49,6 +50,34 @@ unsafe extern "system" fn session_proc(hwnd: HWND, message: u32, wparam: WPARAM,
         }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
     }
+}
+
+/// Los servicios de bandeja de Windows (quitar hardware con seguridad, Bluetooth, pantallas…). No
+/// son programas aparte: son un componente que arranca Explorer dentro de él, y sin él no los
+/// arranca nadie. Van en su propio hilo; el volumen, la red y la batería que traen se callan
+/// (`tray_icons`), porque la barra ya los tiene.
+pub(super) fn start_tray_services() {
+    const SYS_TRAY: windows::core::GUID = windows::core::GUID::from_u128(0x35CEC8A3_2BE6_11D2_8773_92E220524153);
+    const SHELL_SERVICE: windows::core::GUID = windows::core::GUID::from_u128(0x000214D2_0000_0000_C000_000000000046);
+    const START: u32 = 2;
+    static STARTED: OnceLock<()> = OnceLock::new();
+    if STARTED.set(()).is_err() {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("ld-systray".into()).spawn(|| unsafe {
+        com_init();
+        let services: windows::core::Result<IOleCommandTarget> = CoCreateInstance(&SYS_TRAY, None, CLSCTX_INPROC_SERVER);
+        let started = services.and_then(|s| s.Exec(&SHELL_SERVICE, START, 0, std::ptr::null(), std::ptr::null_mut()).map(|_| s));
+        let _keep = match started {
+            Ok(services) => services,
+            Err(err) => return crate::shell::log(&format!("servicios de bandeja: no arrancan ({err})")),
+        };
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    });
 }
 
 /// La orden «Salir del Explorador» del propio Explorer (Ctrl+Mayús+clic derecho en su barra).
