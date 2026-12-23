@@ -186,7 +186,7 @@ $bin0 = @($shell.Namespace(10).Items()).Count; $state0 = (Drawn).bin
 Pick 'LDp-d.txt'; Key $supr; $gone = WaitFor { -not (Here 'LDp-d.txt') } 8; $binned = InBin 'LDp-d'
 $full = WaitFor { (Drawn).bin -eq 'full' } 6; $quiet = (Dialogs).Count -eq 0
 With $ctrl 0x5A; $back = WaitFor { Here 'LDp-d.txt' } 8
-Check 'supr' ($gone -and $binned -eq 1 -and $full -and $back) "a la Papelera: $gone ($binned) · sin preguntar: $quiet · icono: $state0 a $((Drawn).bin) · Ctrl+Z: $back · delante: $(Front) · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
+Check 'supr' ($gone -and $binned -eq 1 -and $full -and $back) "a la Papelera: $gone ($binned) · sin preguntar: $quiet · se llena el icono: $full (antes $state0, tras deshacer $((Drawn).bin)) · Ctrl+Z: $back · delante: $(Front) · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
 Back 'LDp-d.txt'; Pick 'LDp-d.txt'
 With $mayus $supr; $asks = Asked; Shot 'borrar-del-todo'; Key $esc; [void](WaitFor { (Dialogs).Count -eq 0 } 4); $stays = Here 'LDp-d.txt'
 Pick 'LDp-d.txt'; With $mayus $supr; [void](Asked); Key $intro
@@ -270,9 +270,9 @@ Check 'abrir' $folder "$((Drawn).last)"
 $bin = @((Drawn).icons) | Select-Object -First 1
 [void](OpenMenu $bin.name); $menu = if ((Menus).Count) { [E]::Items((Menus)[0]) } else { @() }; Dato 'menú de la Papelera' ($menu -join ' | '); Shot 'menu-papelera'
 if ($bin0 -eq 0) {
-    $sent = PickMenu 'Empty*'; $asks = Asked; Shot 'vaciar'; Key $intro
+    $was = (Drawn).bin; $sent = PickMenu 'Empty*'; $asks = Asked; Shot 'vaciar'; Key $intro
     $clear = WaitFor { (Drawn).bin -eq 'empty' } 12
-    Check 'vaciar' ($sent -and $clear -and @($shell.Namespace(10).Items()).Count -eq 0) "Windows pregunta: $asks · icono: $((Drawn).bin) · quedan: $(@($shell.Namespace(10).Items()).Count) · en disco: $(@(Get-ChildItem -Force -Recurse C:\`$Recycle.Bin, D:\`$Recycle.Bin -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '`$I*' } | ForEach-Object { $_.FullName }) -join ' ') · $((Drawn).last)"
+    Check 'vaciar' ($was -eq 'full' -and $sent -and $clear -and @($shell.Namespace(10).Items()).Count -eq 0) "Windows pregunta: $asks · icono: $was a $((Drawn).bin) · quedan: $(@($shell.Namespace(10).Items()).Count) · en disco: $(@(Get-ChildItem -Force -Recurse C:\`$Recycle.Bin, D:\`$Recycle.Bin -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '`$I*' } | ForEach-Object { $_.FullName }) -join ' ') · $((Drawn).last)"
     if (-not $clear) { Set-Content (Join-Path $desk 'LDp-otra.txt') 'x'; [void](WaitFor { $null -ne (Icon 'LDp-otra.txt') } 5); Dato 'icono al releer' (Drawn).bin }
 } else { CloseMenus; Dato 'vaciar' "había $bin0 cosas de antes: no se toca" }
 
