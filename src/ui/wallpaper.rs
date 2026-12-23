@@ -503,6 +503,52 @@ mod tests {
         }
     }
 
+    /// En el Director hay texto tenue que informa, y va directamente sobre el fondo o sobre paneles
+    /// con su brillo: 4,5 el texto y lo secundario, y 3 lo tenue, con cualquier fondo.
+    #[test]
+    fn the_director_stays_readable_over_every_wallpaper() {
+        let ctx = egui::Context::default();
+        let over = |under: [f32; 3], c: Color32, a: f32| std::array::from_fn::<f32, 3, _>(|i| under[i] * (1.0 - a) + c.to_array()[i] as f32 * a);
+        let light = |c: [f32; 3]| {
+            let ch = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * ch(c[0] / 255.0) + 0.7152 * ch(c[1] / 255.0) + 0.0722 * ch(c[2] / 255.0)
+        };
+        let mut poor = Vec::new();
+        for ui in crate::config::UiStyle::ALL {
+            let colors = theme::palette_of(ui);
+            let tint = theme::backdrop_tint_of(ui);
+            let sheen = if ui == crate::config::UiStyle::Glass { theme::SHEEN_LIGHT } else { 0.0 };
+            for style in WallpaperStyle::ALL {
+                let dim = 0.86 * theme::backdrop_dim_of(ui, style);
+                // Una imagen del usuario puede ser blanca.
+                let white = style == WallpaperStyle::Image;
+                let mut worst = [f32::MAX; 4];
+                for i in 0..10 {
+                    let mut scene = scene(style, i as f64 * 37.0, [0.0, 0.4, 1.0, 0.2][i % 4]);
+                    scene.accent = theme::accent(crate::config::Accent::ALL[i % 5]);
+                    scene.facts.hour = i as f32 * 2.4;
+                    let image = crate::ui::thumb::render(&ctx, &scene, SCREEN, [240, 135]);
+                    let brightest = |paint: &dyn Fn([f32; 3]) -> [f32; 3]| {
+                        let mut all: Vec<f32> = image.pixels().iter().map(|p| light(paint(over(rgb_f(if white { Color32::WHITE } else { Color32::from_rgb(p.r(), p.g(), p.b()) }), tint, dim)))).collect();
+                        all.sort_by(f32::total_cmp);
+                        all[all.len() * 995 / 1000]
+                    };
+                    let bare = brightest(&|c| c);
+                    let panel = brightest(&|c| over(over(c, colors.panel, theme::panel_opacity_of(ui, 0.55)), Color32::WHITE, sheen * 0.7));
+                    let contrast = |c: Color32, under: f32| (light(rgb_f(c)) + 0.05) / (under + 0.05);
+                    for (w, v) in worst.iter_mut().zip([contrast(colors.text_dim, bare), contrast(colors.text_faint, bare), contrast(colors.text_dim, panel), contrast(colors.text_faint, panel)]) {
+                        *w = w.min(v);
+                    }
+                }
+                println!("{ui:?} {:<14} fondo: secundario {:.1}, tenue {:.1} · panel: secundario {:.1}, tenue {:.1}", style.label(), worst[0], worst[1], worst[2], worst[3]);
+                if worst[0] < 4.5 || worst[1] < 3.0 || worst[2] < 4.5 || worst[3] < 3.0 {
+                    poor.push(format!("{ui:?} {style:?} {worst:.2?}"));
+                }
+            }
+        }
+        assert!(poor.is_empty(), "{poor:#?}");
+    }
+
     fn vertices(ctx: &egui::Context, scene: &Scene, screen: Rect) -> usize {
         crate::ui::thumb::shapes(ctx, scene, screen).iter().map(|c| if let egui::epaint::Primitive::Mesh(m) = &c.primitive { m.vertices.len() } else { 0 }).sum()
     }

@@ -141,6 +141,10 @@ fn face(level: ToastLevel, accent: Color32) -> (Color32, Option<Icon>) {
 fn follow(shared: &Arc<Shared>, link: ToastLink) {
     match link {
         ToastLink::Tab(tab) => shared.open_launcher(Some(tab)),
+        ToastLink::Settings(section) => {
+            shared.ui.lock().settings_section = Some(section);
+            shared.open_launcher(Some(crate::state::Tab::Settings));
+        }
         ToastLink::TrayIcon(id) => platform::tray_balloon_click(id),
         // En su hilo: sin Explorer, abrir una carpeta puede tardar.
         ToastLink::Path(path) => {

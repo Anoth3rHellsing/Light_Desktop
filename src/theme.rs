@@ -1,6 +1,6 @@
 //! Paleta, tipografías y estilo de los controles.
 
-use crate::config::{Accent, UiStyle};
+use crate::config::{Accent, UiStyle, WallpaperStyle};
 use eframe::egui::{self, Color32, FontFamily, FontId};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -179,7 +179,11 @@ pub fn rounded(radius: f32) -> f32 {
 
 /// Opacidad real de un panel que en el estilo original tendría `base`.
 pub fn panel_opacity(base: f32) -> f32 {
-    match style() {
+    panel_opacity_of(style(), base)
+}
+
+pub fn panel_opacity_of(style: UiStyle, base: f32) -> f32 {
+    match style {
         UiStyle::Lumen => base,
         // El vidrio deja pasar más fondo; el brillo y los bordes hacen el resto.
         UiStyle::Glass => base * 0.80,
@@ -187,20 +191,37 @@ pub fn panel_opacity(base: f32) -> f32 {
     }
 }
 
-/// Cuánto se atenúa el fondo detrás del Director (0 = nada, 1 = casi negro).
-pub fn backdrop_dim() -> f32 {
-    match style() {
-        UiStyle::Lumen => 0.72,
-        UiStyle::Glass => 0.52,
-        UiStyle::Graphite => 1.0,
+/// Cuánto se atenúa el fondo detrás del Director (0 = nada, 1 = casi negro). Encima va texto: los
+/// fondos claros se atenúan más, y una imagen, que puede ser blanca, más todavía.
+pub fn backdrop_dim(over: WallpaperStyle) -> f32 {
+    backdrop_dim_of(style(), over)
+}
+
+pub fn backdrop_dim_of(style: UiStyle, over: WallpaperStyle) -> f32 {
+    let [plain, bright, image] = match style {
+        UiStyle::Lumen => [0.72, 0.86, 0.96],
+        UiStyle::Glass => [0.58, 0.76, 0.96],
+        UiStyle::Graphite => [1.0; 3],
+    };
+    match over {
+        WallpaperStyle::Terrain | WallpaperStyle::Solstice => bright,
+        WallpaperStyle::Image => image,
+        _ => plain,
     }
 }
 
+/// Cuánta luz cae sobre el borde de arriba de un panel de Cristal.
+pub const SHEEN_LIGHT: f32 = 0.12;
+
 /// Con qué color se atenúa: Cristal tiñe el fondo de azul en vez de apagarlo.
 pub fn backdrop_tint() -> Color32 {
-    match style() {
+    backdrop_tint_of(style())
+}
+
+pub fn backdrop_tint_of(style: UiStyle) -> Color32 {
+    match style {
         UiStyle::Glass => Color32::from_rgb(15, 31, 60),
-        _ => bg0(),
+        _ => palette_of(style).bg0,
     }
 }
 

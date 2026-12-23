@@ -19,6 +19,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # Que el aviso de novedades no se cruce en las pruebas (la del Director lo enciende).
+  LIGHTDESKTOP_NEWS: "off"
   # main publica en `ci-latest` / `ci-results`; cualquier otra rama (lanzada a mano), en `ci-dev` / `ci-results-dev`.
   RELEASE_TAG: ${{ github.ref == 'refs/heads/main' && 'ci-latest' || 'ci-dev' }}
   RESULTS_BRANCH: ${{ inputs.solo == 'comparativa' && 'ci-comparativa' || github.ref == 'refs/heads/main' && 'ci-results' || 'ci-results-dev' }}

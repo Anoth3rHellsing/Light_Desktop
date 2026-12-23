@@ -4,13 +4,16 @@
 //! Los archivos salen del índice de Windows (rápido y ya hecho). Si está apagado, se miran a mano
 //! las carpetas del usuario, con un límite de tiempo y de profundidad.
 
-use crate::apps::normalize;
+use crate::apps::{close_score, normalize};
+use crate::ui::settings::Section;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Run,
+    /// Una sección de los Ajustes de LightDesktop.
+    Own,
     Setting,
     Recent,
     File,
@@ -21,6 +24,7 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Kind::Run => "Abrir",
+            Kind::Own => "LightDesktop",
             Kind::Setting => "Ajustes de Windows",
             Kind::Recent => "Reciente",
             Kind::File => "Archivo",
@@ -107,33 +111,66 @@ const SETTINGS: &[(&str, &str, &str)] = &[
     ("Programadores", "desarrollador modo", "developers"),
 ];
 
+/// Lo de LightDesktop: nombre, otras formas de buscarlo y sección de sus Ajustes.
+const OWN: &[(&str, &str, Section)] = &[
+    ("Estilo y color de acento", "apariencia tema lumen cristal grafito oscuro", Section::Look),
+    ("Fondo dinámico", "pantalla imagen animado movimiento aurora relieve", Section::Look),
+    ("Barra de LightDesktop", "posicion arriba abajo alto bandeja iconos ventanas", Section::Bar),
+    ("Escritorio y widgets", "reloj iconos fps", Section::Desktop),
+    ("Atajos de teclado", "tecla windows portapapeles historial idioma", Section::Keyboard),
+    ("Rendimiento y LowEnd", "lento modesto consumo juego medir gpu", Section::Performance),
+    ("Agentes y MCP", "claude servidor puerto token", Section::Agents),
+    ("Iniciar con Windows", "arranque inicio instalar autoarranque", Section::Startup),
+    ("Actualizaciones y novedades", "actualizar version nuevo", Section::Startup),
+    ("Salir de LightDesktop", "cerrar quitar", Section::Quit),
+];
+
 /// ¿Empieza alguna palabra del texto por cada palabra buscada? Las dos cosas, ya normalizadas.
 fn matches(text: &str, query: &str) -> bool {
     !query.is_empty() && query.split(' ').all(|wanted| text.split(' ').any(|word| word.starts_with(wanted)))
 }
 
-/// Páginas de Ajustes que encajan; primero las que lo hacen por su nombre.
-pub fn settings(query: &str) -> Vec<Hit> {
+/// Lo que encaja de una tabla, primero lo que lo hace por su nombre. Si no hay nada, lo que se
+/// parezca: «volmen» también encuentra Volumen.
+fn pick<T>(table: impl Iterator<Item = (&'static str, &'static str, T)> + Clone, query: &str) -> Vec<(&'static str, T)> {
     let query = normalize(query);
-    let query = query.trim();
     if query.chars().count() < 2 {
         return Vec::new();
     }
-    let mut found: Vec<(bool, Hit)> = SETTINGS
-        .iter()
-        // Como shell solo se ofrecen las que tienen un panel clásico: las demás no se abrirían.
-        .filter(|(_, _, page)| !crate::platform::is_shell() || crate::platform::classic_panel(&format!("ms-settings:{page}")).is_some())
-        .filter_map(|(name, words, page)| {
-            let own = normalize(name);
-            let by_name = matches(&own, query);
-            (by_name || matches(&format!("{own} {}", normalize(words)), query)).then(|| {
-                let hit = Hit { kind: Kind::Setting, title: name.to_string(), detail: String::new(), target: format!("ms-settings:{page}"), args: String::new() };
-                (!by_name, hit)
+    let find = |fits: &dyn Fn(&str) -> bool| {
+        let mut found: Vec<(bool, &'static str, T)> = table
+            .clone()
+            .filter_map(|(name, words, extra)| {
+                let own = normalize(name);
+                let by_name = fits(&own);
+                (by_name || fits(&format!("{own} {}", normalize(words)))).then_some((!by_name, name, extra))
             })
-        })
-        .collect();
-    found.sort_by_key(|(by_words, _)| *by_words);
-    found.into_iter().map(|(_, hit)| hit).take(MAX_SETTINGS).collect()
+            .collect();
+        found.sort_by_key(|(by_words, ..)| *by_words);
+        found.into_iter().map(|(_, name, extra)| (name, extra)).collect::<Vec<_>>()
+    };
+    let exact = find(&|text| matches(text, &query));
+    if exact.is_empty() { find(&|text| close_score(text, &query) > 0) } else { exact }
+}
+
+/// Páginas de Ajustes de Windows que encajan.
+pub fn settings(query: &str) -> Vec<Hit> {
+    // Como shell solo se ofrecen las que tienen un panel clásico: las demás no se abrirían.
+    let pages = SETTINGS.iter().copied().filter(|(_, _, page)| !crate::platform::is_shell() || crate::platform::classic_panel(&format!("ms-settings:{page}")).is_some());
+    let hit = |(name, page): (&str, &str)| Hit { kind: Kind::Setting, title: name.to_string(), detail: String::new(), target: format!("ms-settings:{page}"), args: String::new() };
+    pick(pages, query).into_iter().map(hit).take(MAX_SETTINGS).collect()
+}
+
+/// Lo que se sabe al momento, sin tocar el disco: los Ajustes de LightDesktop y los de Windows.
+pub fn instant(query: &str) -> Vec<Hit> {
+    let own = pick(OWN.iter().copied(), query).into_iter().take(3).map(|(name, section)| Hit {
+        kind: Kind::Own,
+        title: name.to_string(),
+        detail: format!("Ajustes › {}", section.label()),
+        target: section.label().to_string(),
+        args: String::new(),
+    });
+    own.chain(settings(query)).collect()
 }
 
 /// Si lo escrito es una dirección, una ruta que existe o un programa del sistema, abrirlo tal cual.
@@ -255,7 +292,7 @@ pub struct Found {
 /// La búsqueda completa. Toca el disco: nunca desde el hilo de la interfaz.
 pub fn find(text: &str, stop: &dyn Fn() -> bool) -> Found {
     let mut hits: Vec<Hit> = run(text).into_iter().collect();
-    hits.extend(settings(text));
+    hits.extend(instant(text));
     let normalized = normalize(text);
     let query = normalized.trim();
     let mut index_error = None;
@@ -276,6 +313,7 @@ pub fn find(text: &str, stop: &dyn Fn() -> bool) -> Found {
     Found { hits, index_error }
 }
 
+/// Abre lo que está fuera de LightDesktop; una sección suya (`Kind::Own`) la enseña el Director.
 pub fn open(hit: &Hit) -> bool {
     crate::platform::open_with_args(&hit.target, &hit.args)
 }
@@ -305,6 +343,9 @@ mod tests {
         assert_eq!(settings("windows upd").len(), 1);
         assert!(settings("p").is_empty(), "una letra encajaría con media lista");
         assert!(settings("zzz").is_empty());
+        assert_eq!(settings("sonodo")[0].title, "Sonido");
+        assert_eq!(instant("fondo din")[0].kind, Kind::Own);
+        assert_eq!(instant("novedades")[0].detail, "Ajustes › Inicio y actualizaciones");
     }
 
     #[test]

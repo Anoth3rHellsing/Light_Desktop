@@ -40,6 +40,18 @@ impl Tab {
         })
     }
 
+    /// Como se dice, no como se rotula: lo leen los lectores de pantalla.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tab::Director => "Director",
+            Tab::Library => "Biblioteca",
+            Tab::Agents => "Agentes",
+            Tab::Device => "Dispositivo",
+            Tab::Optimize => "Optimizar",
+            Tab::Settings => "Ajustes",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Tab::Director => "DIRECTOR",
@@ -743,6 +755,22 @@ impl Shared {
         self.repaint_bar();
     }
 
+    /// La primera vez que se abre una versión con novedades, un aviso que lleva a ellas. Solo uno, y
+    /// nunca a quien acaba de instalar: para él todo es nuevo. `LIGHTDESKTOP_NEWS=off` lo calla.
+    pub fn announce_news(&self) {
+        let news = crate::news::latest();
+        let due = {
+            let cfg = self.config.read();
+            cfg.first_run_done && cfg.news_seen != news.id()
+        };
+        if !due || std::env::var("LIGHTDESKTOP_NEWS").is_ok_and(|v| v == "off") {
+            return;
+        }
+        self.update_config(|c| c.news_seen = news.id().to_string());
+        let link = crate::widgets::ToastLink::Settings(crate::ui::settings::Section::Startup);
+        self.toast("LightDesktop tiene novedades", &format!("{}. Pulsa para verlas; se quedan en Ajustes › Inicio y actualizaciones.", news.title.split(" · ").next().unwrap_or_default()), crate::widgets::ToastLevel::Info, 12, Some(link));
+    }
+
     /// Expulsa una unidad extraíble y dice cómo ha ido.
     pub fn eject(self: &std::sync::Arc<Self>, mount: &str) {
         let (shared, mount) = (self.clone(), mount.to_string());
@@ -849,7 +877,7 @@ impl Shared {
             if view.query == text {
                 return;
             }
-            *view = crate::search::View { query: text.to_string(), hits: crate::search::settings(text), busy: !text.is_empty() };
+            *view = crate::search::View { query: text.to_string(), hits: crate::search::instant(text), busy: !text.is_empty() };
         }
         if text.is_empty() {
             return;

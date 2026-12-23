@@ -48,6 +48,7 @@ impl LightDesktopApp {
         if let Some(render) = &cc.wgpu_render_state {
             theme::set_software_drawing(render.adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu);
         }
+        shared.announce_news();
         Self {
             shared,
             bars: Vec::new(),

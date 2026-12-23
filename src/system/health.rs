@@ -112,7 +112,7 @@ pub fn evaluate(m: &Metrics, probe: &Probe) -> Report {
     for disk in &probe.physical_disks {
         let label = if disk.name.is_empty() { "Disco".to_string() } else { format!("Disco {}", disk.name) };
         let size = if disk.size > 0 { format!(" · {}", fmt_bytes(disk.size)) } else { String::new() };
-        let media = if disk.media.is_empty() || disk.media == "Unspecified" { String::new() } else { format!(" {}", disk.media) };
+        let media = if disk.media.is_empty() || disk.media == "Unspecified" { String::new() } else { format!(" · {}", disk.media) };
         match disk.health.to_lowercase().as_str() {
             "healthy" | "ok" | "0" => add(&label, format!("Sano{media}{size}"), Level::Ok, 0, &mut score),
             "warning" | "1" => add(&label, format!("Con avisos{media}{size}: haz copia de seguridad"), Level::Warn, 25, &mut score),

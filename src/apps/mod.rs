@@ -311,10 +311,13 @@ pub fn build_catalog(raw: Vec<RawApp>) -> Vec<AppEntry> {
 
 /// Puntuación de búsqueda: 0 = no coincide. Prefijo > inicio de palabra > subcadena.
 pub fn match_score(app: &AppEntry, query_norm: &str) -> u32 {
+    key_score(&app.search_key, query_norm)
+}
+
+pub fn key_score(key: &str, query_norm: &str) -> u32 {
     if query_norm.is_empty() {
         return 1;
     }
-    let key = &app.search_key;
     if key == query_norm {
         return 1000;
     }
@@ -327,6 +330,10 @@ pub fn match_score(app: &AppEntry, query_norm: &str) -> u32 {
     if key.contains(query_norm) {
         return 400;
     }
+    // Las palabras, en cualquier orden: "code visual".
+    if query_norm.contains(' ') && query_norm.split(' ').all(|q| key.split(' ').any(|w| w.starts_with(q))) {
+        return 350;
+    }
     // Iniciales: "vsc" -> "visual studio code".
     let initials: String = key.split(' ').filter_map(|w| w.chars().next()).collect();
     if query_norm.len() >= 2 && initials.starts_with(query_norm) {
@@ -335,9 +342,45 @@ pub fn match_score(app: &AppEntry, query_norm: &str) -> u32 {
     0
 }
 
+/// Como `match_score`, pero perdonando erratas: "chrme" encuentra Chrome. Quien busca lo usa solo si
+/// no hay nada que encaje bien, para no mezclar parecidos con aciertos. 0 = ni parecido.
+pub fn close_score(key: &str, query_norm: &str) -> u32 {
+    let mut worst = 0;
+    for wanted in query_norm.split(' ').filter(|w| !w.is_empty()) {
+        let Some(mistakes) = key.split(' ').filter_map(|word| mistakes(word, wanted)).min() else { return 0 };
+        worst = worst.max(mistakes);
+    }
+    if query_norm.is_empty() { 0 } else { 200 - 50 * worst as u32 }
+}
+
+/// Erratas que hay que perdonar para que `wanted` sea el principio de `word`, si no son demasiadas:
+/// una desde cuatro letras y dos desde ocho. Una letra de más, de menos, cambiada o dos cruzadas.
+fn mistakes(word: &str, wanted: &str) -> Option<usize> {
+    let (word, wanted): (Vec<char>, Vec<char>) = (word.chars().collect(), wanted.chars().collect());
+    let allowed = match wanted.len() {
+        0..=3 => 0,
+        4..=7 => 1,
+        _ => 2,
+    };
+    // Solo cuenta el principio de la palabra, que es lo que se teclea.
+    let word = &word[..word.len().min(wanted.len() + allowed)];
+    let (mut before, mut last): (Vec<usize>, Vec<usize>) = (Vec::new(), (0..=word.len()).collect());
+    for (i, a) in wanted.iter().enumerate() {
+        let mut row = vec![i + 1];
+        for (j, b) in word.iter().enumerate() {
+            let mut cost = (last[j] + (a != b) as usize).min(last[j + 1] + 1).min(row[j] + 1);
+            if i > 0 && j > 0 && *a == word[j - 1] && wanted[i - 1] == *b {
+                cost = cost.min(before[j - 1] + 1);
+            }
+            row.push(cost);
+        }
+        before = std::mem::replace(&mut last, row);
+    }
+    last.into_iter().min().filter(|m| *m <= allowed)
+}
+
 pub const DEMO_GAME_DIR: &str = "D:\\SteamLibrary\\steamapps\\common\\ELDEN RING";
 
-/// Catálogo de ejemplo: lo usan la vista previa fuera de Windows, `--demo` y los tests.
 /// Lo que trae LightDesktop y Windows no conoce: sale en la Biblioteca y en el buscador.
 pub fn built_in() -> RawApp {
     let exe = crate::update::exe_path().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
@@ -352,6 +395,7 @@ pub fn built_in() -> RawApp {
     }
 }
 
+/// Catálogo de ejemplo: lo usan la vista previa fuera de Windows, `--demo` y los tests.
 pub fn demo_apps() -> Vec<RawApp> {
     const NAMES: &[&str] = &[
         "Word", "Excel", "PowerPoint", "Outlook", "Microsoft Teams", "Slack", "Zoom Workplace", "OneDrive",
@@ -480,6 +524,26 @@ mod tests {
         assert!(match_score(cc, "code") > match_score(vsc, "code"));
         assert!(match_score(vsc, "vsc") > 0);
         assert_eq!(match_score(vsc, "zzz"), 0);
+    }
+
+    #[test]
+    fn typos_are_forgiven_but_not_too_much() {
+        for (key, query) in [
+            ("google chrome", "chrme"),
+            ("google chrome", "chorme"),
+            ("google chrome", "crome"),
+            ("spotify", "spotfy"),
+            ("visual studio code", "visaul"),
+            ("visual studio code", "studio cdoe"),
+            ("adobe photoshop 2026", "fotoshop"),
+            ("calculadora", "calculdaro"),
+        ] {
+            assert!(close_score(key, query) > 0, "{query} → {key}");
+        }
+        for (key, query) in [("word", "wrd"), ("steam", "spot"), ("excel", "edge"), ("google chrome", "chrme zzzz"), ("obsidian", ""), ("notion", "discord")] {
+            assert_eq!(close_score(key, query), 0, "{query} → {key}");
+        }
+        assert!(close_score("discord", "discrod") > close_score("photoshop", "fotoshop"));
     }
 
     #[test]

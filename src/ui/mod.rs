@@ -7,6 +7,7 @@ pub mod clipboard;
 pub mod components;
 pub mod desktop;
 pub mod jump;
+pub mod keys;
 pub mod launcher;
 pub mod optimize;
 pub mod quick_panel;

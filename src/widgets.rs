@@ -145,6 +145,8 @@ impl ToastLevel {
 pub enum ToastLink {
     /// Una pestaña del Director.
     Tab(crate::state::Tab),
+    /// Una sección de Ajustes.
+    Settings(crate::ui::settings::Section),
     /// Una carpeta o un archivo.
     Path(String),
     /// El icono de la bandeja que lo mandó: el programa decide qué hacer con el clic.

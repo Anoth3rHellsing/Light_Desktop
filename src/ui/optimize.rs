@@ -1,12 +1,14 @@
 //! OPTIMIZAR: limpiar, ajustar Windows, privacidad, arranque y deshacer (ver `crate::optimize`).
 
 use super::components::{self, Icon};
+use super::keys::{self, named};
 use super::solid;
 use crate::brakes::{Brake, Fix, Weight};
 use crate::optimize::{self, Aim, Item, ItemState, Level, Phase, Plan, Section, View};
 use crate::state::Shared;
 use crate::system::fmt_bytes;
 use crate::theme;
+use eframe::egui::accesskit::Role;
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Painter, Rect, Sense, Stroke, StrokeKind, UiBuilder};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -36,6 +38,13 @@ pub struct OptimizeUi {
 impl Default for OptimizeUi {
     fn default() -> Self {
         Self { page: Page::Brakes, review: false, restore: true, undo: BTreeSet::new(), show_log: false }
+    }
+}
+
+impl OptimizeUi {
+    /// Escape: de la revisión se vuelve a la lista. `false` si no hay nada de lo que volver.
+    pub fn back(&mut self) -> bool {
+        std::mem::take(&mut self.review)
     }
 }
 
@@ -94,7 +103,8 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, cont
     }
 
     let left_w = (content.width() * 0.27).clamp(290.0, 400.0);
-    let left = Rect::from_min_size(content.min, vec2(left_w, content.height()));
+    // En una pantalla de pie, el núcleo y sus botones no se separan medio metro.
+    let left = Rect::from_min_size(content.min, vec2(left_w, content.height().min(900.0)));
     let right = Rect::from_min_max(pos2(left.right() + 26.0, content.top()), content.max);
     side(ui, shared, state, left, accent, time as f32);
     let phase = shared.optimize.lock().phase;
@@ -197,7 +207,7 @@ fn side(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: R
         optimize::read(shared);
     }
     // Vault, ESET, AnyDesk, informe…: lo que aquí no está sigue en su ventana.
-    if button(ui, small(1.0), "toolbox", "Todas las herramientas", false, !shared.toolkit.lock().opening, accent) {
+    if button(ui, small(1.0), "toolbox", if half < 175.0 { "Herramientas" } else { "Todas las herramientas" }, false, !shared.toolkit.lock().opening, accent) {
         shared.open_toolkit();
     }
 }
@@ -225,14 +235,19 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
     let p = ui.painter().clone();
     let mut view = shared.optimize.lock();
 
-    // --- Secciones ---
-    let mut x = rect.left();
+    // --- Secciones: si no caben en una fila, siguen en la de abajo ---
+    let (mut x, mut chips_y) = (rect.left(), rect.top());
     let tab_h = 38.0;
     let mut chip = |ui: &mut egui::Ui, id: &str, label: &str, note: String, selected: bool| -> bool {
         let text = p.layout_no_wrap(label.to_string(), theme::bold(14.0), if selected { theme::text() } else { theme::text_dim() });
         let note = p.layout_no_wrap(note, theme::body(12.5), if selected { accent } else { theme::text_dim() });
-        let chip = Rect::from_min_size(pos2(x, rect.top()), vec2(text.size().x + note.size().x + 34.0, tab_h));
+        let width = text.size().x + note.size().x + 34.0;
+        if x > rect.left() && x + width > rect.right() {
+            (x, chips_y) = (rect.left(), chips_y + tab_h + 6.0);
+        }
+        let chip = Rect::from_min_size(pos2(x, chips_y), vec2(width, tab_h));
         let resp = ui.interact(chip, ui.scope_id().with(("seccion", id)), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(Role::Button, true, selected, format!("{label}, {}", note.text())));
         if selected {
             p.rect(chip, theme::radius(9.0), theme::alpha(accent, 0.14), Stroke::new(1.0, theme::alpha(accent, 0.6)), StrokeKind::Inside);
         } else if resp.hovered() || resp.has_focus() {
@@ -262,7 +277,7 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
         state.page = Page::History;
     }
 
-    let mut top = rect.top() + tab_h + 14.0;
+    let mut top = chips_y + tab_h + 14.0;
     if let Some(done) = view.outcome.clone().filter(|o| o.changes > 0 || o.freed > 0 || o.warnings > 0 || o.error.is_some()) {
         top += outcome_banner(ui, &mut view, state, &done, Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), 0.0)), accent) + 14.0;
     }
@@ -285,7 +300,9 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
     let all_on = !ids.is_empty() && ids.iter().filter(|(_, rec)| *rec).all(|(id, _)| view.is_picked(section, id)) && ids.iter().any(|(_, rec)| *rec);
     let label = if all_on { "Quitar marcas" } else { "Marcar lo recomendado" };
     let link = p.text(pos2(rect.right() - 4.0, top + 10.0), Align2::RIGHT_CENTER, label, theme::bold(13.0), accent);
-    if ui.interact(link.expand(6.0), ui.scope_id().with("bloque"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+    let block = ui.interact(link.expand(6.0), ui.scope_id().with("bloque"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    named(&block, Role::Button, label);
+    if block.clicked() {
         for (id, rec) in ids.drain(..) {
             view.pick(section, &id, rec && !all_on);
         }
@@ -333,7 +350,7 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
                 let (all, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (ROW_H + 8.0)), Sense::hover());
                 for (i, item) in items.iter().enumerate() {
                     let cell = Rect::from_min_size(pos2(all.left() + (i % cols) as f32 * (col_w + gap), all.top() + (i / cols) as f32 * (ROW_H + 8.0)), vec2(col_w, ROW_H));
-                    if ui.is_rect_visible(cell) && row(ui, item, section, view.is_picked(section, &item.id), !locked, cell, accent) {
+                    if reachable(ui, cell) && row(ui, item, section, view.is_picked(section, &item.id), !locked, cell, accent) {
                         let on = !view.is_picked(section, &item.id);
                         view.pick(section, &item.id, on);
                     }
@@ -346,8 +363,15 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
                 };
                 ui.label(egui::RichText::new(text).font(theme::body(12.5)).color(theme::text_faint()));
             }
+            keys::follow(ui);
         });
     });
+}
+
+/// ¿Se dibuja esta fila? Las que se ven y unas cuantas más allá: las flechas tienen que tener a dónde ir.
+fn reachable(ui: &egui::Ui, rect: Rect) -> bool {
+    let ahead = if ui.memory(|m| m.focused().is_some()) { ROW_H * 6.0 } else { 0.0 };
+    ui.clip_rect().expand(ahead).intersects(rect)
 }
 
 /// Lo que frena este equipo: qué pasa, por qué importa y a dónde ir. Debajo, si lo aplicado antes
@@ -368,6 +392,7 @@ fn brakes_page(ui: &mut egui::Ui, shared: &Arc<Shared>, view: &View, state: &mut
                 ui.add_space(8.0);
             }
             measured(ui, view, accent);
+            keys::follow(ui);
         });
     });
 }
@@ -480,6 +505,7 @@ fn outcome_banner(ui: &mut egui::Ui, view: &mut View, state: &mut OptimizeUi, do
     p.text(pos2(rect.left() + 18.0, rect.top() + 19.0), Align2::LEFT_CENTER, done.title(), theme::bold(15.0), theme::text());
     let close = Rect::from_center_size(pos2(rect.right() - 24.0, rect.top() + 28.0), vec2(28.0, 28.0));
     let resp = ui.interact(close, ui.scope_id().with("cerrar-resultado"), Sense::click());
+    named(&resp, Role::Button, "Cerrar este resultado");
     components::icon(&p, Icon::Close, close.shrink(8.0), if resp.hovered() { theme::text() } else { theme::text_dim() });
     if resp.clicked() {
         view.outcome = None;
@@ -490,7 +516,9 @@ fn outcome_banner(ui: &mut egui::Ui, view: &mut View, state: &mut OptimizeUi, do
         let label = if state.show_log { "Ocultar avisos" } else { "Ver avisos" };
         let link = p.text(pos2(right, rect.top() + 28.0), Align2::RIGHT_CENTER, label, theme::bold(13.0), accent);
         right = link.left() - 12.0;
-        if ui.interact(link.expand(6.0), ui.scope_id().with("avisos"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        let resp = ui.interact(link.expand(6.0), ui.scope_id().with("avisos"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        named(&resp, Role::Button, label);
+        if resp.clicked() {
             state.show_log = !state.show_log;
         }
     }
@@ -509,6 +537,7 @@ fn review(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect:
     components::text_block(&p, pos2(rect.left(), rect.top() + 40.0), rect.width(), 2, "Windows pedirá permiso de administrador una vez. Los ajustes se pueden deshacer desde Historial; los archivos que se limpian, no.", theme::body(13.5), theme::text_dim(), Align::Min);
     let option = Rect::from_min_size(pos2(rect.left(), rect.top() + 72.0), vec2(rect.width().min(560.0), 34.0));
     let resp = ui.interact(option, ui.scope_id().with("restauracion"), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(Role::CheckBox, true, state.restore, "Crear antes un punto de restauración"));
     check(&p, Rect::from_center_size(pos2(option.left() + 10.0, option.center().y), vec2(18.0, 18.0)), state.restore, resp.hovered() || resp.has_focus(), accent);
     p.text(pos2(option.left() + 30.0, option.center().y), Align2::LEFT_CENTER, "Crear antes un punto de restauración (tarda alrededor de un minuto)", theme::body(14.0), theme::text());
     if resp.clicked() {
@@ -592,6 +621,7 @@ fn history(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect
                 let can = enabled && past.back > 0;
                 let resp = ui.interact(rect, ui.scope_id().with(("pasado", i)), if can { Sense::click() } else { Sense::hover() });
                 let on = state.undo.contains(&i);
+                resp.widget_info(|| egui::WidgetInfo::selected(Role::CheckBox, can, on, format!("Deshacer {}, {}", past.name, past.when)));
                 let hot = can && (resp.hovered() || resp.has_focus());
                 let p = ui.painter();
                 let edge = if hot { accent } else if on { theme::alpha(accent, 0.45) } else { theme::line() };
