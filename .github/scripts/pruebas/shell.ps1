@@ -95,12 +95,34 @@ function Area() { (State).shell.work_areas[0] -join ',' }
 function ShellLog() { (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell.log') -Raw -ErrorAction SilentlyContinue) }
 
 # --- Probarlo: Explorer se va por las buenas, sin tocar el registro ---
-@{ first_run_done = $true } | ConvertTo-Json | Set-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'config.json') -Encoding utf8
+$manager = BuildApp 'Gestor' 'using System.Windows.Forms; class G { static void Main() { Application.Run(new Form { Text = "Gestor de prueba" }); } }'
+@{ first_run_done = $true; motion = $false; shell = @{ file_manager = $manager } } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'config.json') -Encoding utf8
 $winlogon = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $before = (Get-ItemProperty $winlogon -ErrorAction SilentlyContinue).Shell
 Check 'antes manda Explorer' ([S]::Shell() -eq 'explorer') ([S]::Shell())
+# El borde de arriba del primer botón de mantener pulsado: una raya larga del color de acento.
+function HoldButton([int]$x, [int]$from, [int]$to) {
+    $bmp = New-Object System.Drawing.Bitmap 300, ($to - $from); $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.CopyFromScreen($x, $from, 0, 0, $bmp.Size)
+        for ($y = 0; $y -lt $bmp.Height; $y++) {
+            $n = 0; foreach ($i in 0, 60, 120, 180, 240, 299) { $c = $bmp.GetPixel($i, $y); if ($c.G - $c.R -gt 35 -and $c.B - $c.R -gt 20) { $n++ } else { break } }
+            if ($n -eq 6) { return $from + $y }
+        }
+    } finally { $g.Dispose(); $bmp.Dispose() }
+    -1
+}
+# Desde Ajustes, como lo haría una persona: un clic no basta, hay que mantenerlo pulsado.
+Start-Process $Exe -ArgumentList '--open', 'settings'
+$null = WaitFor { [T]::Seen('LightDesktop Director') } 40; Start-Sleep -Seconds 5
+[T]::Click(130, 396); Start-Sleep -Seconds 2
+Shot '0-ajustes'
+$button = HoldButton 370 300 1000
+Dato 'botón de probar' "y = $button"
+[T]::Click(586, $button + 18); Start-Sleep -Seconds 3
+Check 'un clic suelto no hace nada' ([S]::Shell() -eq 'explorer' -and [T]::Seen('LightDesktop Director'))
+[T]::Press(586, $button + 18); Start-Sleep -Milliseconds 2600; [T]::Release()
 $clock = [Diagnostics.Stopwatch]::StartNew()
-Start-Process $Exe -ArgumentList '--shell-try'
 $ok = WaitFor { [S]::Shell() -eq 'LightDesktop' } 45
 Check 'probar: LightDesktop ocupa el sitio de Explorer' $ok ("{0} en {1:n1} s" -f [S]::Shell(), $clock.Elapsed.TotalSeconds)
 Start-Sleep -Seconds 6
@@ -157,8 +179,49 @@ $ask = [S]::Ask($session, 0x11, 0, 0); $end = [S]::Ask($session, 0x16, 1, 0)
 Check 'apagado: contesta que sí en el acto' ($ask -match '^1 en (\d+) ms' -and [int]$Matches[1] -lt 200) $ask
 Check 'apagado: guarda y no retrasa' ($end -match '^0 en (\d+) ms' -and [int]$Matches[1] -lt 1000 -and (ShellLog) -match 'fin de la sesión') $end
 
-# --- Investigación: servicios de bandeja y apps empaquetadas ---
-. (Join-Path $PSScriptRoot '..\shell-investiga.ps1')
+# --- Los servicios de bandeja de Windows ---
+$tips = @((State).tray.icons | ForEach-Object tip)
+Check 'servicios de bandeja: quitar hardware con seguridad' (WaitFor { $script:tips = @((State).tray.icons | ForEach-Object tip); $script:tips -match 'Safely Remove|hardware' } 10) ($tips -join ' | ')
+Check 'servicios de bandeja: sin repetir el volumen' (-not ($tips -match 'Audio|Speakers|Volume')) ''
+$process = Get-Process -Id (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).pid
+Dato 'memoria privada de LightDesktop (MB)' ([math]::Round($process.PrivateMemorySize64 / 1MB, 1))
+
+# --- Aplicaciones de la Store que no se ven sin Explorer: se dice, en vez de que no pase nada ---
+function Launch([string]$app) {
+    $body = @{ jsonrpc = '2.0'; id = 1; method = 'tools/call'; params = @{ name = 'app_launch'; arguments = @{ app = $app } } } | ConvertTo-Json -Depth 6
+    (Invoke-RestMethod "http://127.0.0.1:$(Port)/mcp" -Method Post -Body $body -ContentType 'application/json' -TimeoutSec 20).result.content[0].text
+}
+$null = WaitFor { -not (State).catalog.scanning } 5
+Dato 'abrir Feedback Hub' (Launch 'Feedback Hub')
+Check 'una app que no se ve: aviso con el motivo' (WaitFor { @((State).toasts | Where-Object { $_.title -like 'Feedback Hub*' -and $_.message -match 'Explorer' }).Count -eq 1 } 14) ((State).toasts | ConvertTo-Json -Compress)
+Shot '4-app-sin-explorer'
+$had = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object Id)
+Dato 'abrir Settings' (Launch 'Settings')
+Check 'la Configuración abre el Panel de control' (WaitFor { [bool]([S]::Seen() -match 'CabinetWClass') } 12) (([S]::Seen() -match 'CabinetWClass') -join ' ')
+
+# --- Otro gestor de archivos y programas de inicio ---
+# Solo el Explorer que acaba de abrir esta prueba, nunca el que hubiera.
+Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $had -notcontains $_.Id } | ForEach-Object { Stop-Process -Id $_.Id -Force }
+[S]::Chord(0x5B, 0x45)
+Check 'Win+E abre el gestor elegido' (WaitFor { [T]::Seen('Gestor de prueba') } 10)
+Get-Process Gestor -ErrorAction SilentlyContinue | Stop-Process -Force
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+Set-ItemProperty $run 'LDPrueba' 'C:\no-existe\nada.exe'
+function Listed() { (& $Exe --startup-list | Out-String | ConvertFrom-Json).entries | Where-Object name -eq 'LDPrueba' }
+$was = Listed
+& $Exe --startup-off LDPrueba | Out-Host
+$mark = (Get-ItemProperty $approved -ErrorAction SilentlyContinue).LDPrueba; $off = Listed
+& $Exe --startup-on LDPrueba | Out-Host
+$on = Listed
+Check 'inicio: se apaga y se enciende con la marca de Windows' ($was.would_launch -and $off.disabled -and -not $off.would_launch -and $on.would_launch -and $mark.Count -eq 12 -and $mark[0] -eq 3) ("marca: " + (($mark | ForEach-Object { $_.ToString('x2') }) -join ' '))
+Remove-ItemProperty $run 'LDPrueba' -ErrorAction SilentlyContinue; Remove-ItemProperty $approved 'LDPrueba' -ErrorAction SilentlyContinue
+
+# --- Una caída en plena prueba: vuelve a levantarse solo ---
+$old = (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).pid
+Stop-Process -Id $old -Force
+Check 'caída en la prueba: el guardián lo relanza' (WaitFor { [S]::Shell() -eq 'LightDesktop' -and (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).pid -ne $old } 25) ([S]::Shell())
+Check 'tras la caída, la zona de trabajo es la buena' (WaitFor { (Area) -eq $own } 10) (Area)
+Start-Sleep -Seconds 3
 
 # --- Vuelta con el atajo: Explorer, y LightDesktop otra vez encima ---
 [S]::Chord(0x11, 0x12, 0x10, 0x45)
