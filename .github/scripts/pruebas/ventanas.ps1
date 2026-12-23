@@ -200,7 +200,7 @@ Dato 'juego reconocido' (Figures $found); Dato 'juego cerrado' (Figures $gone)
 Check 'el juego se reconoce al momento' (@($found | Where-Object { $_ -gt 500 }).Count -eq 0) (Figures $found)
 
 # --- La barra que aparece con el ratón ---
-$bar = [T]::ByTitle('LightDesktop Bar'); $cover = Cover; $shown = @(); $left = @()
+$bar = [T]::ByTitle('LightDesktop Bar'); $g = Start-Process $game -PassThru; [void][V]::Until('Juego de prueba', 15000); Start-Sleep -Seconds 2; $cover = [T]::ByTitle('Juego de prueba'); $shown = @(); $left = @()
 foreach ($i in 1..5) {
     [T]::Move(960, 700); [void](WaitFor { -not [V]::Above($bar, $cover) } 5); Start-Sleep -Milliseconds (600 + 43 * $i)
     $shown += Took { [V]::Push(960, 0) } { [V]::Above($bar, $cover) }
@@ -208,7 +208,7 @@ foreach ($i in 1..5) {
 }
 Dato 'puntero' ([V]::Mouse()); Dato 'barra al tocar el borde' (Figures $shown); Dato 'barra recogida' (Figures $left)
 Check 'la barra sale al tocar el borde' (@($shown | Where-Object { $_ -gt 900 }).Count -eq 0) (Figures $shown)
-[V]::Close($cover); [T]::Move(960, 700)
+Stop-Process -Id $g.Id -Force; [T]::Move(960, 700)
 
 # --- Explorer se reinicia: su barra vuelve a esconderse y la nuestra a su sitio ---
 Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force; $clock = [Diagnostics.Stopwatch]::StartNew()
