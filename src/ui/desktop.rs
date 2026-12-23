@@ -389,14 +389,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     }
 
     shared.ui_beat.desktop_frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    // TEMPORAL: qué recibe el escritorio.
-    {
-        use std::io::Write;
-        let line = ui.input(|i| format!("{:.3} pulsado {} clic {} donde {:?} suena {} {:?}", i.time, i.pointer.any_down(), i.pointer.any_click(), i.pointer.interact_pos(), shared.media.sounding(), i.raw.events));
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("escritorio.log")) {
-            let _ = writeln!(file, "{} {line}", chrono::Local::now().format("%S%.3f"));
-        }
-    }
     let cfg = shared.view_config();
     let accent = theme::accent(cfg.accent);
     let full = ui.max_rect();
