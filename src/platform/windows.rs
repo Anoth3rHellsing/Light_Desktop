@@ -34,8 +34,10 @@ mod appbars;
 mod capture;
 mod clipboard;
 mod drag;
+mod drives;
 mod facts;
 mod gpu;
+mod identity;
 mod index;
 mod jumplist;
 mod keyboard;
@@ -54,10 +56,11 @@ pub use appbars::{docked_bars, docked_fullscreen};
 pub use capture::capture_area;
 pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_watch, paste_into, typing_at};
 pub use drag::{drag_over, watch_drags};
+pub use drives::{discs, drive_left, drive_look, open_drive, take_drive_changes};
 pub use facts::*;
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
-pub use jumplist::{jump_list, jump_open, window_ids};
+pub use jumplist::{jump_list, jump_open};
 pub use keyboard::{language, next_language};
 use keyboard::send_chord;
 pub use media::*;
@@ -1301,6 +1304,11 @@ pub fn snapshot() -> ShellSnapshot {
             let attention = hwnd != foreground && shellmode::wants_attention(id_of(hwnd));
             snap.windows.push(WinInfo { hwnd: id_of(hwnd), title, exe: exe_of(pid), minimized, attention, monitor, ..Default::default() });
         }
+        identity::complete(&mut snap.windows);
+        // El programa de una de la Tienda es el suyo, no el anfitrión: también para los juegos.
+        if let Some(front) = snap.windows.iter().find(|w| w.hwnd == snap.foreground) {
+            snap.foreground_exe = front.exe.clone();
+        }
         refresh_marks(&mut snap.windows);
         // Windows reutiliza los números de proceso: el de un programa cerrado puede ser luego otro.
         if let Some(known) = EXE_CACHE.lock().as_mut() {
@@ -1328,16 +1336,21 @@ pub fn eject(mount: &str) -> Result<(), String> {
     use windows::Win32::System::Ioctl::{FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, IOCTL_STORAGE_EJECT_MEDIA};
     use windows::Win32::System::IO::DeviceIoControl;
     const DRIVE_REMOVABLE: u32 = 2;
-    const READ_WRITE: u32 = 0xC000_0000;
+    const DRIVE_CDROM: u32 = 5;
+    const READ: u32 = 0x8000_0000;
+    const WRITE: u32 = 0x4000_0000;
     let letter = match mount.as_bytes() {
         [letter, b':', ..] if letter.is_ascii_alphabetic() => *letter as char,
         _ => return Err("no es una unidad con letra".into()),
     };
     unsafe {
-        if GetDriveTypeW(&HSTRING::from(format!("{letter}:\\"))) != DRIVE_REMOVABLE {
-            return Err("no es una unidad extraíble".into());
-        }
-        let volume = CreateFileW(&HSTRING::from(format!("\\\\.\\{letter}:")), READ_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)
+        let access = match GetDriveTypeW(&HSTRING::from(format!("{letter}:\\"))) {
+            DRIVE_REMOVABLE => READ | WRITE,
+            // Un disco o una imagen montada: expulsarla es desmontarla.
+            DRIVE_CDROM => READ,
+            _ => return Err("no es una unidad extraíble".into()),
+        };
+        let volume = CreateFileW(&HSTRING::from(format!("\\\\.\\{letter}:")), access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)
             .map_err(|err| format!("Windows no deja abrirla ({})", err.message()))?;
         let order = |code: u32| DeviceIoControl(volume, code, None, 0, None, 0, None, None);
         // El antivirus o el indizador pueden tenerla cogida un momento.
@@ -1642,6 +1655,13 @@ pub fn launch(launch: &Launch) -> bool {
     }
 }
 
+/// Otra ventana de una aplicación, con lo que ella misma dice que hay que ejecutar.
+pub fn open_command(command: &str) -> bool {
+    let command = crate::startup::expand_env(command, |name| std::env::var(name).ok());
+    let (program, arguments) = crate::startup::split_command(&command);
+    !program.is_empty() && open_with_args(&program, &arguments)
+}
+
 pub fn open_path(path: &str) -> bool {
     launch(&Launch::Path(path.to_string()))
 }
@@ -1654,6 +1674,9 @@ pub fn open_path(path: &str) -> bool {
 /// Debe llamarse desde un hilo con COM inicializado (el hilo de iconos lo hace).
 pub fn extract_icon(key: &str, size: u32) -> Option<IconImage> {
     com_init();
+    if key.starts_with(identity::RESOURCE) || key.starts_with(identity::WORN) {
+        return identity::icon(key, size);
+    }
     unsafe {
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(key), None).ok()?;
         let factory: IShellItemImageFactory = item.cast().ok()?;

@@ -4,6 +4,7 @@
 use super::bar_menu::Target;
 use super::components;
 use super::switcher::Peek;
+use crate::apps::identity::AppRef;
 use crate::config::{Config, SameApp};
 use crate::platform;
 use crate::state::{Progress, ProgressKind, Shared, WinInfo};
@@ -37,14 +38,9 @@ const DRAG_FROM: f32 = 6.0;
 // Orden y grupos
 // ---------------------------------------------------------------------------
 
-/// El programa anfitrión que comparten las de la Tienda: no dice cuál es cada una.
-pub fn is_host(exe: &str) -> bool {
-    exe.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("ApplicationFrameHost.exe"))
-}
-
-/// ¿Son de la misma aplicación? Las de la Tienda van siempre por su cuenta.
+/// ¿Son de la misma aplicación? Las que no dicen cuál es van por su cuenta.
 fn same_app(a: &WinInfo, b: &WinInfo) -> bool {
-    a.hwnd == b.hwnd || (!a.exe.is_empty() && !is_host(&a.exe) && a.exe.eq_ignore_ascii_case(&b.exe))
+    a.hwnd == b.hwnd || (!a.app.key.is_empty() && a.app.key == b.app.key)
 }
 
 /// Pone al día el orden: las nuevas, detrás de las de su aplicación o al final. Una ventana que
@@ -219,7 +215,7 @@ impl Shared {
             let taskbar = self.taskbar.lock();
             match app {
                 // Las que haya abiertas de esa aplicación, en el orden de sus botones.
-                Some((_, exe)) => taskbar.order.iter().copied().filter(|h| !exe.is_empty() && shell.windows.iter().any(|w| w.hwnd == *h && w.exe.eq_ignore_ascii_case(exe))).collect(),
+                Some((id, target)) => taskbar.order.iter().copied().filter(|h| shell.windows.iter().any(|w| w.hwnd == *h && w.app.is(id, target, &w.exe))).collect(),
                 None => match taskbar.buttons.iter().filter(|b| b.monitor == monitor).nth(place - 1 - pinned.len()) {
                     Some(button) => button.windows.clone(),
                     None => return,
@@ -266,9 +262,12 @@ fn joint_progress(all: impl Iterator<Item = Progress>) -> Option<Progress> {
     kind.map(|kind| Progress { kind, value: if known > 0 { sum / known as f32 } else { 0.0 } })
 }
 
-/// El nombre de la aplicación tal como lo ponen sus ventanas («Documento 1 - Word»), si todas
-/// acaban igual; si no, el del programa.
+/// El nombre de la aplicación. Si no se conoce, el que ponen sus ventanas («Documento 1 - Word»),
+/// si todas acaban igual, o el del programa.
 fn group_name(windows: &[&WinInfo]) -> String {
+    if !windows[0].app.name.is_empty() {
+        return windows[0].app.name.clone();
+    }
     let tail = |title: &str| [" - ", " — ", " – "].iter().filter_map(|dash| title.rsplit_once(dash)).map(|(_, end)| end.trim().to_string()).min_by_key(String::len);
     match tail(&windows[0].title) {
         Some(name) if !name.is_empty() && windows.iter().all(|w| tail(&w.title).as_ref() == Some(&name)) => name,
@@ -405,6 +404,7 @@ pub struct Taskbar {
 pub struct Shown {
     pub monitor: usize,
     pub exe: String,
+    pub app: Arc<AppRef>,
     pub windows: Vec<isize>,
     pub rect: [i32; 4],
 }
@@ -635,7 +635,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         let cy = r.center().y;
         let icon_rect = Rect::from_center_size(if compact { r.center() } else { pos2(r.left() + 17.0, cy) }, vec2(18.0, 18.0));
         let tint = if minimized { theme::text_faint() } else { theme::text_dim() };
-        components::app_icon(&painter, shared, &first.exe, &super::bar::exe_label(&first.exe), icon_rect, tint);
+        components::app_icon(&painter, shared, first.app.icon(&first.exe), &first.app.label(&first.exe), icon_rect, tint);
         if let Some(win) = wins.iter().find(|w| w.badge != 0) {
             if let Some(texture) = badge_texture(ui, state, win.hwnd, win.badge) {
                 let at = Rect::from_center_size(icon_rect.right_bottom() - vec2(1.0, 2.0), vec2(12.0, 12.0));
@@ -681,16 +681,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         let still = release && state.drag.as_ref().is_some_and(|d| d.key == key && !d.moved);
         let target = Target::Windows(button.windows.clone());
         if resp.contains_pointer() && ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary)) {
-            shared.expect_menu(&target, &first.exe);
+            shared.expect_menu(&target, &first.app, &first.exe);
         }
         let clicked = resp.clicked() || (still && resp.contains_pointer());
         if (clicked || resp.secondary_clicked()) && shared.just_closed_menu(&target) {
             // El segundo clic solo cierra el menú que abrió el primero.
         } else if resp.secondary_clicked() {
-            shared.open_menu(monitor, r.center().x, target, &first.exe);
+            shared.open_menu(monitor, r.center().x, target, &first.app, &first.exe);
         } else if clicked && state.drag.as_ref().is_some_and(|d| d.key == key && d.shift) {
             state.hover.muted = Some(key);
-            shared.open_another(key, &first.exe);
+            shared.open_another(&first.app);
         } else if clicked {
             if merged {
                 state.hover.toggle(key, now);
@@ -703,7 +703,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
             // En uno fundido se cierran de una en una, desde sus miniaturas.
             platform::close_window(key);
         }
-        shown.push(Shown { monitor, exe: first.exe.clone(), windows: button.windows.clone(), rect: pixels.rect(r) });
+        shown.push(Shown { monitor, exe: first.exe.clone(), app: first.app.clone(), windows: button.windows.clone(), rect: pixels.rect(r) });
     }
     if release {
         if moving.is_some() {
@@ -775,7 +775,9 @@ mod tests {
     use super::*;
 
     fn win(hwnd: isize, exe: &str) -> WinInfo {
-        WinInfo { hwnd, title: format!("{hwnd} - {exe}"), exe: format!("C:\\{exe}.exe"), ..Default::default() }
+        let exe = format!("C:\\{exe}.exe");
+        let app = Arc::new(crate::apps::identity::resolve(&Default::default(), &Default::default(), &exe));
+        WinInfo { hwnd, title: format!("{hwnd} - {exe}"), exe, app, ..Default::default() }
     }
 
     fn groups(order: &[isize], windows: &[WinInfo]) -> Vec<Vec<isize>> {

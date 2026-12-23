@@ -6,6 +6,8 @@ Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como
 
 - **Menos trabajo de fondo:** las ventanas ya no se miran cuatro veces por segundo. Windows avisa cuando algo cambia, y lo que está tapado no se dibuja. En las pruebas, con todo tapado, LightDesktop despierta al procesador entre cuatro y cinco veces menos.
 - **Más rápido:** una ventana nueva sale en la barra en unas centésimas de segundo, tres veces antes. Si algo tapa la barra, vuelve arriba casi al momento.
+- **Cada botón es su aplicación:** las webs instaladas ya no se mezclan con el navegador, y las de la Tienda llevan su nombre y su icono.
+- **Modo shell:** avisa al conectar un USB o montar una imagen, y al pulsar el aviso la abre.
 
 ## Menús, teclado, música y fondos nuevos · diciembre de 2026
 

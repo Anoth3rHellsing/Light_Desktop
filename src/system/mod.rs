@@ -6,6 +6,7 @@ pub mod usage;
 
 use crate::state::Shared;
 use std::collections::VecDeque;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sysinfo::{Components, Disks, Networks, ProcessesToUpdate, System};
@@ -190,6 +191,7 @@ fn read_disks(disks: &Disks) -> Vec<DiskInfo> {
         // En Linux aparecen montajes virtuales que no interesan en el panel.
         .filter(|d| !matches!(d.file_system.as_str(), "tmpfs" | "overlay" | "squashfs" | "devtmpfs"))
         .collect();
+    out.extend(crate::platform::discs());
     out.sort_by(|a, b| a.mount.cmp(&b.mount));
     out.dedup_by(|a, b| a.mount == b.mount);
     out
@@ -298,13 +300,23 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                 // menos haya una cifra que enseñar.
                 let rhythm = |sampling| if first { Sampling::Live } else { sampling };
                 let left = rhythm(shared.sampling()).left(last.elapsed());
-                if left != Some(Duration::ZERO) {
+                if left != Some(Duration::ZERO) && !shared.disks_stale.load(Ordering::Relaxed) {
                     // Suena si cambia el ritmo: se abre o se cierra un juego, alguien mira las cifras…
                     let battery = Duration::from_secs(60);
                     shared.bells.metrics.wait(Some(left.map_or(battery, |left| left.min(battery))));
                 }
                 if shared.quitting() {
                     break;
+                }
+                // Ha llegado o se ha ido una unidad: solo se miran los discos, a cualquier ritmo.
+                if shared.disks_stale.swap(false, Ordering::Relaxed) {
+                    if let Some(d) = disks.as_mut() {
+                        last_disks = Instant::now();
+                        d.refresh(true);
+                        let found = read_disks(d);
+                        shared.metrics.write().disks = found;
+                        shared.repaint_all();
+                    }
                 }
                 let sampling = shared.sampling();
                 if rhythm(sampling).left(last.elapsed()) != Some(Duration::ZERO) {

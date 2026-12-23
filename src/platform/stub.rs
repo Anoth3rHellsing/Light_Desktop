@@ -5,6 +5,7 @@ use super::jump_files::{JumpApp, JumpItem, JumpList, JumpOpen, JumpSection};
 use super::{IconImage, Monitor, TrayButton, TrayIcon};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use crate::apps::identity::{runs_scripts, script_of, Identity};
 use crate::apps::{Launch, RawApp};
 use crate::config::BarPosition;
 use crate::state::{desktop_group, DesktopItem, ShellSnapshot, Progress, ProgressKind, WinInfo};
@@ -77,6 +78,10 @@ pub fn notice_counts() -> [u32; 4] {
 pub fn refresh_marks(_windows: &mut [WinInfo]) {}
 
 pub fn snapshot() -> ShellSnapshot {
+    static DRIVE: std::sync::Once = std::sync::Once::new();
+    if std::env::var("LD_PREVIEW_DRIVE").is_ok() {
+        DRIVE.call_once(|| notice(super::notice::DRIVES));
+    }
     let monitors = monitors();
     let second = monitors.len().min(2) - 1;
     let progress = std::env::var("LD_PREVIEW_PROGRESS").is_ok();
@@ -95,6 +100,7 @@ pub fn snapshot() -> ShellSnapshot {
             _ => None,
         },
         badge: (progress && hwnd == 2) as u64,
+        ..Default::default()
     };
     let mut windows = vec![
         win(1, "lightdesktop — Visual Studio Code", "Code.exe", false, 0),
@@ -103,6 +109,19 @@ pub fn snapshot() -> ShellSnapshot {
         win(4, "Terminal", "WindowsTerminal.exe", false, second),
         win(5, "Spotify", "Spotify.exe", true, second),
     ];
+    // LD_PREVIEW_APPS: dos de la Tienda, una web instalada y una consola de administración.
+    if std::env::var("LD_PREVIEW_APPS").is_ok() {
+        let who = |package: &str, window: &str, name: &str| Arc::new(Identity { package: package.into(), window: window.into(), name: name.into(), hosted: !package.is_empty(), ..Default::default() });
+        let console = |exe: &str, command: &str| Arc::new(Identity { script: Some(exe).filter(|exe| runs_scripts(exe)).and_then(|exe| script_of(exe, command)).unwrap_or_default(), ..Default::default() });
+        let host = "ApplicationFrameHost.exe";
+        windows.extend([
+            WinInfo { who: who("Calculadora!App", "", "Calculadora"), ..win(20, "Calculadora", host, false, 0) },
+            WinInfo { who: who("Calculadora!App", "", "Calculadora"), ..win(21, "Calculadora — Científica", host, false, 0) },
+            WinInfo { who: who("Reloj!App", "", "Reloj"), ..win(22, "Reloj", host, true, 0) },
+            WinInfo { who: who("", "Chrome._crx_notas", "Notas"), ..win(23, "Lista de la compra — Notas", "chrome.exe", false, 0) },
+            WinInfo { who: console("mmc.exe", "mmc.exe C:\\Windows\\System32\\services.msc /s"), ..win(24, "Servicios", "mmc.exe", false, 0) },
+        ]);
+    }
     // LD_PREVIEW_WINDOWS=n añade ventanas, para ver la barra y el selector llenos.
     let extra = std::env::var("LD_PREVIEW_WINDOWS").ok().and_then(|n| n.parse::<isize>().ok()).unwrap_or(0);
     windows.extend((0..extra).map(|n| win(100 + n, &format!("Documento {} — Word", n + 1), "WINWORD.EXE", false, 0)));
@@ -141,6 +160,21 @@ pub fn bring_window(_hwnd: isize) {}
 pub fn preview_count() -> usize {
     0
 }
+/// LD_PREVIEW_DRIVE: al arrancar llega una unidad (ver `snapshot`).
+pub fn take_drive_changes() -> Vec<crate::drives::Change> {
+    vec![crate::drives::Change { came: 1 << 4, gone: 0 }]
+}
+pub fn drive_look(_letter: char) -> (String, super::DriveState) {
+    ("FOTOS 2026".into(), super::DriveState::Removable)
+}
+pub fn drive_left(_letter: char) {}
+pub fn discs() -> Vec<crate::system::DiskInfo> {
+    Vec::new()
+}
+pub fn open_drive(letter: char) -> bool {
+    eprintln!("[vista previa] abrir la unidad {letter}");
+    true
+}
 pub fn eject(_mount: &str) -> Result<(), String> {
     Err("solo en Windows".into())
 }
@@ -151,9 +185,6 @@ pub fn minimize_window(hwnd: isize) {
     eprintln!("[vista previa] minimizar la ventana {hwnd}");
 }
 /// Sus programas ya dicen a qué aplicación del catálogo de ejemplo pertenecen.
-pub fn window_ids(_hwnd: isize, _exe: &str) -> Vec<String> {
-    Vec::new()
-}
 pub fn window_alive(_hwnd: isize) -> bool {
     false
 }
@@ -354,6 +385,11 @@ pub fn jump_open(_app: &JumpApp, item: &JumpItem) -> bool {
 
 pub fn open_with_args(target: &str, args: &str) -> bool {
     eprintln!("[vista previa] abrir {target} {args}");
+    true
+}
+
+pub fn open_command(command: &str) -> bool {
+    eprintln!("[vista previa] ejecutar {command}");
     true
 }
 

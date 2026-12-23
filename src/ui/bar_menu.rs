@@ -6,6 +6,8 @@
 
 use super::quick_panel::Popup;
 use super::{components, jump, settings};
+use crate::apps::identity::{AppRef, Opening};
+use crate::apps::Launch;
 use crate::config::Config;
 use crate::platform::jump_files::{JumpItem, JumpList, JumpOpen};
 use crate::platform::{self, Monitor};
@@ -40,9 +42,10 @@ pub struct Menu {
     /// El centro del botón, en puntos desde el borde izquierdo del monitor.
     x: f32,
     target: Target,
-    /// La aplicación del catálogo, si se conoce, y el programa de la ventana.
-    app: Option<String>,
-    exe: String,
+    /// La aplicación de lo pulsado.
+    app: Arc<AppRef>,
+    /// Con qué nombre se ha pedido su lista de salto.
+    jump: Option<String>,
     opened: Instant,
     /// La ventana que estaba delante: recupera el teclado al cerrarlo.
     before: isize,
@@ -245,45 +248,51 @@ fn failed(shared: &Shared, name: &str) {
 }
 
 /// Abre un programa fuera del hilo de la interfaz: Windows puede tardar en volver.
-fn open_program(shared: &Arc<Shared>, path: String) {
+fn open_program(shared: &Arc<Shared>, open: Opening, name: String) {
     let shared = shared.clone();
     let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(move || {
-        if !platform::open_path(&path) {
-            failed(&shared, &super::bar::exe_label(&path));
+        let done = match &open {
+            Opening::App(app) => platform::launch(app),
+            Opening::Command(command) => platform::open_command(command),
+        };
+        if !done {
+            let name = match &open {
+                Opening::App(Launch::Path(path)) if name.is_empty() => super::bar::exe_label(path),
+                _ => name,
+            };
+            failed(&shared, &name);
         }
     });
 }
 
-/// ¿Se puede abrir otra ventana solo con el programa? El anfitrión de las de la Tienda no vale.
-fn opens_alone(exe: &str) -> bool {
-    !exe.is_empty() && !super::windows_bar::is_host(exe)
-}
-
 impl Shared {
-    /// La aplicación del catálogo a la que pertenece una ventana.
-    fn app_of(&self, hwnd: isize, exe: &str) -> Option<String> {
-        let ids = platform::window_ids(hwnd, exe);
-        self.catalog.read().of_window(&ids, exe).map(|app| app.id.clone())
-    }
-
-    /// Otra ventana de la aplicación a la que pertenece esta (Mayús+clic, como en Windows).
-    pub fn open_another(self: &Arc<Self>, hwnd: isize, exe: &str) {
-        match self.app_of(hwnd, exe) {
-            Some(id) => drop(self.launch_app(&id)),
-            None if opens_alone(exe) => open_program(self, exe.to_string()),
-            None => {}
+    /// Otra ventana de una aplicación (Mayús+clic, como en Windows).
+    pub fn open_another(self: &Arc<Self>, app: &AppRef) {
+        match (&app.id, &app.open) {
+            (Some(id), _) => drop(self.launch_app(id)),
+            (None, Some(open)) => open_program(self, open.clone(), app.name.clone()),
+            (None, None) => {}
         }
     }
 
     /// Al bajar el botón derecho: cuando se suelta, la lista suele estar ya y no hay que esperarla.
-    pub fn expect_menu(self: &Arc<Self>, target: &Target, exe: &str) {
-        let app = match target {
-            Target::Windows(windows) => self.app_of(windows[0], exe),
+    /// Devuelve con qué nombre se ha pedido.
+    pub fn expect_menu(self: &Arc<Self>, target: &Target, app: &AppRef, exe: &str) -> Option<String> {
+        let id = match target {
+            Target::Windows(_) => app.id.clone(),
             Target::Pinned(id) => Some(id.clone()),
             Target::Gap => None,
         };
-        if let Some(id) = app {
-            jump::request(self, &id);
+        match id {
+            Some(id) => {
+                jump::request(self, &id);
+                Some(id)
+            }
+            None if !app.declared.is_empty() => {
+                jump::request_declared(self, &app.declared, exe);
+                Some(app.declared.clone())
+            }
+            None => None,
         }
     }
 
@@ -304,22 +313,19 @@ impl Shared {
         self.menu_pressed.lock().as_ref().is_some_and(|(closed, _)| closed == target)
     }
 
-    pub fn open_menu(self: &Arc<Self>, monitor: usize, x: f32, target: Target, exe: &str) {
+    pub fn open_menu(self: &Arc<Self>, monitor: usize, x: f32, target: Target, app: &Arc<AppRef>, exe: &str) {
         self.close_panel("menú de la barra");
+        let jump = self.expect_menu(&target, app, exe);
         let app = match &target {
-            Target::Windows(windows) => self.app_of(windows[0], exe),
-            Target::Pinned(id) => Some(id.clone()),
-            Target::Gap => None,
+            Target::Pinned(id) => Arc::new(AppRef { id: Some(id.clone()), ..Default::default() }),
+            _ => app.clone(),
         };
-        if let Some(id) = &app {
-            jump::request(self, id);
-        }
         // Recién cerrado otro, puede que Windows aún no haya terminado de devolver el foco.
         let before = match platform::front_id() {
             0 => self.menu_pressed.lock().as_ref().map_or(0, |(_, before)| *before),
             id => id,
         };
-        *self.menu.lock() = Some(Menu { monitor, x, target, app, exe: exe.to_string(), opened: Instant::now(), before, rows: Default::default(), list: None, at: None });
+        *self.menu.lock() = Some(Menu { monitor, x, target, app, jump, opened: Instant::now(), before, rows: Default::default(), list: None, at: None });
         self.repaint_menu();
     }
 
@@ -365,7 +371,7 @@ impl Shared {
                     // Se le pide a cada una: puede preguntar si guardar, o decir que no.
                     Action::Close => windows.iter().for_each(|hwnd| platform::close_window(*hwnd)),
                     _ => {
-                        if let Some(id) = &menu.app {
+                        if let Some(id) = &menu.app.id {
                             self.update_config(|c| Config::toggle_in(&mut c.apps.pinned, id));
                         }
                     }
@@ -373,16 +379,13 @@ impl Shared {
             }
             Action::Jump(item) => {
                 self.end_menu(CHOSEN, 0);
-                if let (Some(id), Some(list)) = (&menu.app, menu.list) {
+                if let (Some(id), Some(list)) = (&menu.jump, menu.list) {
                     jump::open(self, id, list, item);
                 }
             }
             Action::Open => {
                 self.end_menu(CHOSEN, 0);
-                match &menu.app {
-                    Some(id) => drop(self.launch_app(id)),
-                    None => open_program(self, menu.exe),
-                }
+                self.open_another(&menu.app);
             }
             Action::Desktop => {
                 self.end_menu(CHOSEN, 0);
@@ -390,7 +393,7 @@ impl Shared {
             }
             Action::Tasks => {
                 self.end_menu(CHOSEN, 0);
-                open_program(self, "taskmgr.exe".into());
+                open_program(self, Opening::App(Launch::Path("taskmgr.exe".into())), "Administrador de tareas".into());
             }
             Action::Settings => {
                 self.end_menu(CHOSEN, 0);
@@ -414,7 +417,7 @@ pub fn prepare(shared: &Shared, ctx: &egui::Context, monitors: &[Monitor], bar: 
         shared.close_menu(if gone { "ventana cerrada" } else { "sin barra" });
         return None;
     };
-    let (list, loading) = menu.app.as_deref().map_or((None, false), jump::current);
+    let (list, loading) = menu.jump.as_deref().map_or((None, false), jump::current);
     let first = menu.rows.is_empty();
     if first {
         let waited = menu.opened.elapsed();
@@ -430,12 +433,12 @@ pub fn prepare(shared: &Shared, ctx: &egui::Context, monitors: &[Monitor], bar: 
             target => {
                 let config = shared.config.read();
                 let windows: Vec<_> = if let Target::Windows(windows) = target { windows.iter().filter_map(open).collect() } else { Vec::new() };
-                let name = || menu.app.as_ref().and_then(|id| shared.catalog.read().get(id).map(|app| app.name.clone()));
+                let name = || menu.app.id.as_ref().and_then(|id| shared.catalog.read().get(id).map(|app| app.name.clone()));
                 rows_of(
                     &Facts {
                         pinned_name: matches!(target, Target::Pinned(_)).then(name).flatten(),
-                        can_open: menu.app.is_some() || opens_alone(&menu.exe),
-                        in_bar: menu.app.as_ref().map(|id| config.apps.pinned.contains(id)),
+                        can_open: menu.app.id.is_some() || menu.app.open.is_some(),
+                        in_bar: menu.app.id.as_ref().map(|id| config.apps.pinned.contains(id)),
                         windows: windows.len(),
                         minimized: windows.iter().filter(|w| w.minimized).count(),
                     },
@@ -462,7 +465,7 @@ pub fn report(shared: &Shared) -> serde_json::Value {
     let px = |at: Rect, scale: f32| [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * scale).round() as i32);
     serde_json::json!({
         "monitor": shown.as_ref().map(|(menu, _)| menu.monitor),
-        "known": shown.as_ref().map(|(menu, _)| menu.app.is_some()),
+        "known": shown.as_ref().map(|(menu, _)| menu.app.id.is_some()),
         "rect": shown.as_ref().map(|(_, (at, scale))| px(*at, *scale)),
         "rows": shown.map(|(menu, (at, scale))| {
             places(&menu.rows, at).map(|(row, rect)| serde_json::json!({ "kind": row.kind(), "rect": px(rect, scale) })).collect::<Vec<_>>()

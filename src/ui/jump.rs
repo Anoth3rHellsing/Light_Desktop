@@ -39,6 +39,15 @@ pub fn stats() -> serde_json::Value {
 /// Pide la lista de una aplicación, si no se acaba de leer.
 pub fn request(shared: &Arc<Shared>, id: &str) {
     let Some((launch, target)) = shared.catalog.read().get(id).map(|app| (app.launch.clone(), app.target.clone())) else { return };
+    read(shared, id, launch, target);
+}
+
+/// La de quien no está en el catálogo, por el identificador que declara su ventana.
+pub fn request_declared(shared: &Arc<Shared>, id: &str, exe: &str) {
+    read(shared, id, Launch::AppsFolder(id.to_string()), exe.to_string());
+}
+
+fn read(shared: &Arc<Shared>, id: &str, launch: Launch, target: String) {
     {
         let mut lists = LISTS.lock();
         let lists = lists.get_or_insert_with(HashMap::new);
