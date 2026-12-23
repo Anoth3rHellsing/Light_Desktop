@@ -77,7 +77,7 @@ pub use session::{close_explorer, watch_session_end};
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
-pub use watch::{notice, notice_counts, notices, take_notices, wait_notice, watch_order, watch_windows};
+pub use watch::{notice, notice_counts, notices, take_notices, wait_notice, watch_order, watch_taskbar, watch_windows};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const APPBAR_CALLBACK: u32 = WM_APP + 77;
@@ -291,6 +291,40 @@ unsafe fn ensure_ex_style(hwnd: HWND, wanted: WINDOW_EX_STYLE) {
     }
 }
 
+/// La biblioteca de ventanas deja a todas el estilo de las que tienen título, y Windows les dibuja un
+/// borde (de un píxel, o de dos con la pantalla al 150 %): en lo que llega hasta el canto del monitor
+/// se veía un marco alrededor. Aquí se le quita, no se le deja volver y nada pinta uno por su cuenta.
+unsafe extern "system" fn bare_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    match msg {
+        // Todo es interior: si no, la fila de arriba queda fuera, para que haya sombra, y se ve clara.
+        WM_NCCALCSIZE if wparam.0 != 0 => LRESULT(0),
+        WM_NCPAINT => LRESULT(0),
+        // Con -1, Windows cambia de activa a inactiva sin repintar el título.
+        WM_NCACTIVATE => DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)),
+        WM_STYLECHANGING if wparam.0 as i32 == GWL_STYLE.0 => {
+            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+            if let Some(change) = (lparam.0 as *mut STYLESTRUCT).as_mut() {
+                change.styleNew &= !WS_CAPTION.0;
+            }
+            result
+        }
+        _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Sin marco ninguno, para lo que ocupa hasta el canto del monitor (ver `bare_proc`).
+unsafe fn bare(hwnd: HWND) {
+    let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    let plain = style & !(WS_CAPTION.0 as isize);
+    if style != plain {
+        // Sin título y del tamaño del monitor, Explorer la tomaría por una aplicación a pantalla completa.
+        let _ = SetWindowSubclass(hwnd, Some(bare_proc), 0x4C46, 0);
+        let _ = SetPropW(hwnd, w!("NonRudeHWND"), Some(HANDLE(1 as *mut c_void)));
+        SetWindowLongPtrW(hwnd, GWL_STYLE, plain);
+        let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+}
+
 /// Windows 11 redondea las esquinas de las ventanas: para barra y fondo no lo queremos.
 unsafe fn square_corners(hwnd: HWND) {
     let preference: i32 = 1; // DWMWCP_DONOTROUND
@@ -306,6 +340,23 @@ unsafe fn window_rect(hwnd: HWND) -> RECT {
     let mut rect = RECT::default();
     let _ = GetWindowRect(hwnd, &mut rect);
     rect
+}
+
+/// Pone una ventana nuestra en `at`, en píxeles. Al entrar en un monitor de otra escala, la
+/// biblioteca de ventanas la agranda o la encoge por su cuenta mientras se está moviendo: la segunda
+/// vez ya está en él y se queda como se pide.
+unsafe fn put(hwnd: HWND, after: HWND, at: [i32; 4], flags: SET_WINDOW_POS_FLAGS) -> bool {
+    // Todas las ventanas son de la misma clase, que nace sin color de fondo: hasta el primer dibujo se
+    // veían en blanco, y en una pantalla grande sin tarjeta gráfica eso puede ser un segundo.
+    static BACKGROUND: std::sync::Once = std::sync::Once::new();
+    BACKGROUND.call_once(|| {
+        let [r, g, b, _] = crate::theme::bg0().to_array().map(u32::from);
+        SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, CreateSolidBrush(COLORREF(r | g << 8 | b << 16)).0 as isize);
+    });
+    let place = || SetWindowPos(hwnd, Some(after), at[0], at[1], at[2] - at[0], at[3] - at[1], flags).is_ok();
+    let done = place();
+    let now = window_rect(hwnd);
+    if [now.left, now.top, now.right, now.bottom] == at { done } else { place() }
 }
 
 // ---------------------------------------------------------------------------
@@ -395,14 +446,16 @@ pub fn set_native_taskbar_hidden(hidden: bool) {
                 set_taskbar_autohide(true);
             }
             native.hidden = true;
+            let peeking = native.peeking;
+            drop(native);
             let primary = tray_window();
             for taskbar in native_taskbars() {
                 // Durante el vistazo a la bandeja la principal se queda visible.
-                if native.peeking && Some(taskbar) == primary {
+                if peeking && Some(taskbar) == primary {
                     continue;
                 }
                 if IsWindowVisible(taskbar).as_bool() {
-                    let _ = ShowWindow(taskbar, SW_HIDE);
+                    hide_taskbar(taskbar);
                 }
             }
         } else if native.hidden || native.original_autohide.is_some() {
@@ -410,6 +463,30 @@ pub fn set_native_taskbar_hidden(hidden: bool) {
             restore_native_taskbar();
         }
     }
+}
+
+/// Explorer acaba de enseñar esta ventana: si es una de sus barras y tiene que estar escondida, fuera
+/// ya, sin esperar al próximo repaso.
+unsafe fn hide_shown_taskbar(hwnd: HWND) -> bool {
+    let class = class_of(hwnd);
+    let primary = class == "Shell_TrayWnd";
+    if !primary && class != "Shell_SecondaryTrayWnd" {
+        return false;
+    }
+    let hide = {
+        let native = NATIVE.lock();
+        native.hidden && !(native.peeking && primary)
+    };
+    if hide {
+        hide_taskbar(hwnd);
+    }
+    hide
+}
+
+/// Se espera a que Explorer lo haga: recolocando los monitores atiende antes lo que se le envía que
+/// lo que se le deja en la cola (medido: la mitad de tiempo a la vista). Colgado, no se le espera.
+unsafe fn hide_taskbar(hwnd: HWND) {
+    let _ = if IsHungAppWindow(hwnd).as_bool() { ShowWindowAsync(hwnd, SW_HIDE) } else { ShowWindow(hwnd, SW_HIDE) };
 }
 
 /// Devuelve la barra de Windows a como estaba. También sirve de salida de emergencia (`--restore`).
@@ -546,12 +623,118 @@ struct BarState {
     away_since: Option<Instant>,
     /// Modo shell: cuándo se comprobó por última vez que el hueco de la barra sigue reservado.
     work_checked: Option<Instant>,
+    /// Con Explorer: cuántas veces se ha mirado ya el hueco desde que se colocó, y cuándo toca otra.
+    checks: Option<(u8, Instant)>,
+    /// Cuántas veces se ha tenido que arreglar en este mismo sitio.
+    fixes: (Option<BarPlacement>, u8),
 }
 
 /// Estado de cada barra, por índice de monitor.
 static BARS: Mutex<BTreeMap<usize, BarState>> = Mutex::new(BTreeMap::new());
 
 const WORK_AREA_RECHECK: Duration = Duration::from_secs(2);
+
+/// Al cambiar los monitores o su escala, Explorer recoloca sus barras un poco después, y a veces deja
+/// mal lo que cada una reserva. Se mira varias veces en los segundos siguientes, y se arregla.
+const GAP_CHECK: Duration = Duration::from_millis(1300);
+const GAP_CHECKS: u8 = 4;
+const GAP_FIXES: u8 = 3;
+
+/// Qué falla en la zona de trabajo: que no deja sitio a nuestra barra, y que lo guarda para la de
+/// Windows, que está escondida (`native`: lo que mide).
+fn gap_faults(work: &RECT, bounds: &RECT, bar: &RECT, top: bool, native: i32) -> (bool, bool) {
+    let (above, below) = (work.top - bounds.top, bounds.bottom - work.bottom);
+    let (ours, other, needed) = if top { (above, below, bar.bottom - bounds.top) } else { (below, above, bounds.bottom - bar.top) };
+    (ours < needed, native > 2 && other == native)
+}
+
+/// Lo que mide de alto la barra de Windows de ese monitor, esté donde esté.
+unsafe fn native_height(bounds: &RECT) -> i32 {
+    let rects = native_taskbars().into_iter().map(|taskbar| window_rect(taskbar));
+    let here = rects.filter(|r| r.right - r.left > r.bottom - r.top && r.left < bounds.right && r.right > bounds.left);
+    here.map(|r| r.bottom - r.top).max().unwrap_or(0)
+}
+
+/// Cuando Explorer pierde así el modo, lo cuenta con un mensaje («ya hay una barra oculta en ese lado
+/// de la pantalla»). Quien usa LightDesktop no ha ocultado nada: se le contesta por él. Solo a ese: un
+/// aviso de un botón, sin nada que rellenar, que es de la barra de Windows.
+unsafe fn dismiss_autohide_notice() {
+    let taskbars = native_taskbars();
+    for notice in foreign_windows_of_class(w!("#32770")) {
+        if !IsWindowVisible(notice).as_bool() || !GetWindow(notice, GW_OWNER).is_ok_and(|owner| taskbars.contains(&owner)) {
+            continue;
+        }
+        let Some(modern) = plain_notice(notice) else { continue };
+        let _ = PostMessageW(Some(notice), WM_CLOSE, WPARAM(0), LPARAM(0));
+        if modern {
+            // Los cuadros modernos solo atienden a su botón: TDM_CLICK_BUTTON con IDOK.
+            let _ = PostMessageW(Some(notice), WM_USER + 102, WPARAM(1), LPARAM(0));
+        }
+    }
+}
+
+/// ¿Es un mensaje con texto y un solo botón a la vista? «Ejecutar» y los demás cuadros de Explorer
+/// tienen más cosas. `Some(true)` si es de los modernos (`TaskDialog`).
+unsafe fn plain_notice(hwnd: HWND) -> Option<bool> {
+    unsafe extern "system" fn look(child: HWND, seen: LPARAM) -> BOOL {
+        let seen = &mut *(seen.0 as *mut (u32, bool, bool));
+        match class_of(child).as_str() {
+            "Button" => seen.0 += IsWindowVisible(child).as_bool() as u32,
+            "DirectUIHWND" => seen.1 = true,
+            "Static" | "CtrlNotifySink" | "ScrollBar" => {}
+            _ => seen.2 |= IsWindowVisible(child).as_bool(),
+        }
+        true.into()
+    }
+    let mut seen = (0, false, false);
+    let _ = EnumChildWindows(Some(hwnd), Some(look), LPARAM(&mut seen as *mut _ as isize));
+    (seen.0 == 1 && !seen.2).then_some(seen.1)
+}
+
+unsafe fn check_gap(bar: &mut BarState, placement: &BarPlacement, bounds: &RECT) {
+    let Some((done, at)) = bar.checks else { return };
+    if Instant::now() < at {
+        return;
+    }
+    let native = if placement.native_hidden { native_height(bounds) } else { 0 };
+    let (work, top) = (work_area_of(*bounds), placement.edge == ABE_TOP);
+    let (ours, theirs) = gap_faults(&work, bounds, &bar.rect, top, native);
+    if bar.fixes.0 != Some(*placement) {
+        bar.fixes = (Some(*placement), 0);
+    }
+    let next = Instant::now() + GAP_CHECK;
+    if placement.native_hidden {
+        dismiss_autohide_notice();
+    }
+    // Al cambiar de monitor principal, Explorer saca a veces sus barras del modo «ocultar
+    // automáticamente» y vuelven a guardarse sitio aunque no se vean. El modo es de todas a la vez: se
+    // ocupa solo la barra del principal, y sin insistir, que cada negativa es otro mensaje.
+    let primary = bounds.left == 0 && bounds.top == 0;
+    let lost = primary && bar.fixes.1 < 2 && placement.native_hidden && NATIVE.lock().original_autohide.is_some() && !taskbar_autohide();
+    if !(ours || theirs || lost) || bar.fixes.1 >= GAP_FIXES {
+        bar.checks = (done + 1 < GAP_CHECKS).then_some((done + 1, next));
+        return;
+    }
+    bar.fixes.1 += 1;
+    bar.checks = Some((0, next));
+    if lost {
+        set_taskbar_autohide(true);
+    } else if theirs {
+        // Sigue en ese modo, pero la zona de trabajo se quedó como estaba.
+        let free = if top { RECT { bottom: bounds.bottom, ..work } } else { RECT { top: bounds.top, ..work } };
+        set_work_area(*bounds, free);
+    }
+    if ours {
+        // Se borra de la lista y en la próxima vuelta se apunta otra vez.
+        leave_list(bar);
+        bar.placement = None;
+    }
+}
+
+/// ¿Falta por mirar el hueco de alguna barra recién colocada?
+pub fn bars_settling() -> bool {
+    BARS.lock().values().any(|bar| bar.checks.is_some())
+}
 
 /// Zona de trabajo de un monitor: donde caben las ventanas maximizadas.
 unsafe fn work_area_of(monitor: RECT) -> RECT {
@@ -678,6 +861,7 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
     unsafe {
         let Some(hwnd) = own_window(&bar_title(index)) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        bare(hwnd);
 
         let bounds = rect_of(monitor);
         let height = (height_pts * monitor.scale).round() as i32;
@@ -695,6 +879,16 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
         };
 
         let mut bars = BARS.lock();
+        if bars.get(&index).is_none_or(|bar| bar.placement != Some(wanted)) {
+            // Al cambiar los monitores, otra barra nuestra puede seguir apuntada donde ahora está este:
+            // Windows pondría esta debajo de aquella. Se borra de la lista y pide sitio cuando le toque.
+            for other in bars.iter_mut().filter(|(other, _)| **other != index).map(|(_, bar)| bar) {
+                if other.placement.is_some() && overlap(&other.rect, &bounds) {
+                    leave_list(other);
+                    other.placement = None;
+                }
+            }
+        }
         let bar = bars.entry(index).or_insert(BarState {
             registered: None,
             placement: None,
@@ -707,6 +901,8 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             edge_since: None,
             away_since: None,
             work_checked: None,
+            checks: None,
+            fixes: (None, 0),
         });
         // Al reiniciarse Explorer (pasa tras algunas actualizaciones y cuelgues) olvida qué barras
         // había: hay que volver a pedirle el hueco o las ventanas maximizadas se meten debajo.
@@ -773,7 +969,9 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             bar.placement = Some(wanted);
             bar.topmost = None;
             bar.work_checked = None;
+            bar.checks = (!super::is_shell()).then(|| (0, Instant::now() + GAP_CHECK));
         }
+        check_gap(bar, &wanted, &bounds);
         if super::is_shell() && bar.work_checked.map_or(true, |at| at.elapsed() > WORK_AREA_RECHECK) {
             // Un cambio de resolución devuelve la zona de trabajo a la pantalla entera sin avisar.
             reserve_work_area(&wanted);
@@ -807,15 +1005,7 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             || current.bottom != rect.bottom;
         if moved || bar.topmost != Some(topmost) {
             let after = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
-            let _ = SetWindowPos(
-                hwnd,
-                Some(after),
-                rect.left,
-                rect.top,
-                rect.right - rect.left,
-                rect.bottom - rect.top,
-                SWP_NOACTIVATE,
-            );
+            put(hwnd, after, [rect.left, rect.top, rect.right, rect.bottom], SWP_NOACTIVATE);
             if !topmost {
                 // Con un juego a pantalla completa la barra se va al fondo del todo.
                 let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -1041,7 +1231,12 @@ unsafe fn slide_bar(hwnd: HWND, rect: RECT, edge: u32, show: bool) {
     SetWindowRgn(hwnd, None, true);
 }
 
-unsafe fn unregister_bar(bar: &mut BarState) {
+fn overlap(a: &RECT, b: &RECT) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+/// Deja de contar entre las barras acopladas de Windows.
+unsafe fn leave_list(bar: &mut BarState) {
     if let Some(hwnd) = bar.registered.take() {
         let mut data = APPBARDATA {
             cbSize: std::mem::size_of::<APPBARDATA>() as u32,
@@ -1050,6 +1245,10 @@ unsafe fn unregister_bar(bar: &mut BarState) {
         };
         SHAppBarMessage(ABM_REMOVE, &mut data);
     }
+}
+
+unsafe fn unregister_bar(bar: &mut BarState) {
+    leave_list(bar);
     if let (true, Some(placement)) = (super::is_shell(), bar.placement) {
         free_work_area(&placement);
     }
@@ -1107,6 +1306,7 @@ pub fn place_desktop(desktop_index: usize, monitor: &Monitor) -> bool {
         let Some(hwnd) = own_window(&desktop_title(desktop_index)) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
         files::adopt(desktop_index, hwnd);
+        bare(hwnd);
 
         let monitor = rect_of(monitor);
         let current = window_rect(hwnd);
@@ -1116,15 +1316,7 @@ pub fn place_desktop(desktop_index: usize, monitor: &Monitor) -> bool {
             || current.bottom != monitor.bottom
         {
             square_corners(hwnd);
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                monitor.left,
-                monitor.top,
-                monitor.right - monitor.left,
-                monitor.bottom - monitor.top,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
+            put(hwnd, HWND_TOP, [monitor.left, monitor.top, monitor.right, monitor.bottom], SWP_NOZORDER | SWP_NOACTIVATE);
         }
         if !IsWindowVisible(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -1195,20 +1387,25 @@ pub fn place_launcher(monitor: &Monitor) -> bool {
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         square_corners(hwnd);
         reader::attach(hwnd);
+        bare(hwnd);
         let monitor = rect_of(monitor);
-        let _ = SetWindowPos(
-            hwnd,
-            Some(HWND_TOPMOST),
-            monitor.left,
-            monitor.top,
-            monitor.right - monitor.left,
-            monitor.bottom - monitor.top,
-            SWP_SHOWWINDOW,
-        );
-        if GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
-        }
+        put(hwnd, HWND_TOPMOST, [monitor.left, monitor.top, monitor.right, monitor.bottom], SWP_SHOWWINDOW);
+        take_front(hwnd);
         true
+    }
+}
+
+/// Le da el teclado a una ventana nuestra que se acaba de pedir. Windows solo se lo concede a quien
+/// recibió la última pulsación: si la ventana tarda en salir y entretanto otra ha pasado delante, lo
+/// niega cuantas veces se pida, y Esc o las flechas irían a la otra. Un movimiento de ratón de cero
+/// píxeles cuenta como pulsación nuestra.
+unsafe fn take_front(hwnd: HWND) {
+    if GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd).as_bool() {
+        return;
+    }
+    SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], std::mem::size_of::<INPUT>() as i32);
+    if !SetForegroundWindow(hwnd).as_bool() {
+        SwitchToThisWindow(hwnd, true);
     }
 }
 
@@ -1273,6 +1470,7 @@ pub fn snapshot() -> ShellSnapshot {
         let mut snap = ShellSnapshot {
             monitors: handles.iter().map(|(_, monitor)| monitor.clone()).collect(),
             covered: vec![false; handles.len().max(1)],
+            fullscreen: vec![false; handles.len().max(1)],
             ..Default::default()
         };
         if snap.monitors.is_empty() {
@@ -1295,6 +1493,8 @@ pub fn snapshot() -> ShellSnapshot {
             }
         }
 
+        // En cada monitor manda la ventana de más arriba, sin contar las que siempre van encima.
+        let mut decided = vec![false; snap.fullscreen.len()];
         for hwnd in visible_zorder() {
             let pid = pid_of(hwnd);
             if pid == own_pid {
@@ -1319,7 +1519,13 @@ pub fn snapshot() -> ShellSnapshot {
             }
             let minimized = IsIconic(hwnd).as_bool();
             let monitor = monitor_of(hwnd);
-            if !minimized && (IsZoomed(hwnd).as_bool() || covers_monitor(hwnd)) {
+            let whole = !minimized && covers_monitor(hwnd);
+            if let (false, false, Some(decided), Some(full)) = (minimized, ex.contains(WS_EX_TOPMOST), decided.get_mut(monitor), snap.fullscreen.get_mut(monitor)) {
+                if !std::mem::replace(decided, true) {
+                    *full = whole;
+                }
+            }
+            if whole || (!minimized && IsZoomed(hwnd).as_bool()) {
                 if let Some(covered) = snap.covered.get_mut(monitor) {
                     *covered = true;
                 }
@@ -1413,9 +1619,9 @@ pub fn place_switcher(at: [i32; 4], focus: bool) -> bool {
         let Some(hwnd) = own_window(super::SWITCHER_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         let flags = SWP_SHOWWINDOW;
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], if focus { flags } else { flags | SWP_NOACTIVATE });
-        if focus && GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
+        put(hwnd, HWND_TOPMOST, at, if focus { flags } else { flags | SWP_NOACTIVATE });
+        if focus {
+            take_front(hwnd);
         }
         true
     }
@@ -1433,7 +1639,7 @@ pub fn place_peek(at: [i32; 4]) -> bool {
     unsafe {
         let Some(hwnd) = own_window(super::PEEK_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-        SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], SWP_SHOWWINDOW | SWP_NOACTIVATE).is_ok()
+        put(hwnd, HWND_TOPMOST, at, SWP_SHOWWINDOW | SWP_NOACTIVATE)
     }
 }
 
@@ -1494,7 +1700,7 @@ pub fn place_toasts(at: [i32; 4], opacity: f32, round: bool, raise: bool) -> boo
         }
         let corners: i32 = if round { 2 } else { 1 }; // DWMWCP_ROUND, DWMWCP_DONOTROUND
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners as *const i32 as *const c_void, std::mem::size_of::<i32>() as u32);
-        SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], SWP_SHOWWINDOW | SWP_NOACTIVATE).is_ok()
+        put(hwnd, HWND_TOPMOST, at, SWP_SHOWWINDOW | SWP_NOACTIVATE)
     }
 }
 
@@ -2184,7 +2390,36 @@ pub fn load_ui_fonts() -> Vec<(String, &'static [u8])> {
 
 #[cfg(test)]
 mod tests {
-    use super::split_bar_span;
+    use super::{gap_faults, overlap, split_bar_span, RECT};
+
+    #[test]
+    fn a_wrong_gap_is_told_from_someone_elses_bar() {
+        let rect = |left, top, right, bottom| RECT { left, top, right, bottom };
+        // Vistos en Windows al cambiar de principal: el hueco de la escala de antes…
+        let (bounds, bar) = (rect(-1920, 100, 0, 1180), rect(-1920, 100, 0, 155));
+        assert_eq!(gap_faults(&rect(-1920, 144, 0, 1180), &bounds, &bar, true, 60), (true, false));
+        // …y el de la barra de Windows, que está escondida.
+        assert_eq!(gap_faults(&rect(-1920, 155, 0, 1120), &bounds, &bar, true, 60), (false, true));
+        assert_eq!(gap_faults(&rect(-1920, 155, 0, 1180), &bounds, &bar, true, 60), (false, false));
+        // La barra acoplada de otro programa no se toca, ni debajo ni delante de la nuestra.
+        assert_eq!(gap_faults(&rect(-1920, 185, 0, 1140), &bounds, &bar, true, 60), (false, false));
+        // Con la nuestra abajo.
+        let bar = rect(-1920, 1125, 0, 1180);
+        assert_eq!(gap_faults(&rect(-1920, 100, 0, 1125), &bounds, &bar, false, 60), (false, false));
+        assert_eq!(gap_faults(&rect(-1920, 160, 0, 1136), &bounds, &bar, false, 60), (true, true));
+    }
+
+    #[test]
+    fn a_bar_from_another_monitor_counts_only_if_it_crosses() {
+        let rect = |left, top, right, bottom| RECT { left, top, right, bottom };
+        // El principal pasa de 1920x1080 a 2560x1440: la barra del de la derecha seguía en 1920,0.
+        let monitor = rect(0, 0, 2560, 1440);
+        assert!(overlap(&rect(1920, 0, 3120, 55), &monitor));
+        // Las de los monitores de al lado solo se tocan por el canto, también con coordenadas negativas.
+        assert!(!overlap(&rect(2560, 0, 3926, 55), &monitor));
+        assert!(!overlap(&rect(-1920, 100, 0, 155), &monitor));
+        assert!(!overlap(&rect(0, -55, 1600, 0), &monitor));
+    }
 
     #[test]
     fn bar_takes_the_place_of_the_hidden_taskbar() {

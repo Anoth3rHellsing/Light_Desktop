@@ -60,6 +60,8 @@ enum Order {
     Brightness(f32),
     Bluetooth(bool),
     App { exe: String, level: f32, muted: bool },
+    /// Algo ha cambiado: volver a mirarlo sin esperar al repaso.
+    Look,
 }
 
 /// Lo que solo se lee con el panel abierto. Se guarda de una vez para otra: así se abre ya completo.
@@ -132,6 +134,11 @@ impl Shared {
         self.repaint_panel();
     }
 
+    /// Ha cambiado la salida de sonido.
+    pub fn look_panel(&self) {
+        self.order(Order::Look);
+    }
+
     fn order(&self, order: Order) {
         if let Some(panel) = &*self.panel.lock() {
             let _ = panel.orders.send(order);
@@ -198,11 +205,12 @@ fn attend(shared: &Shared, monitor: usize, opened: Instant, orders: Receiver<Ord
         match orders.recv_timeout(REFRESH) {
             Ok(first) => {
                 // Arrastrar la barra manda decenas de órdenes: solo cuenta la última.
-                let (mut level, mut radio, mut apps) = (None, None, Vec::<(String, f32, bool)>::new());
+                let (mut level, mut radio, mut look, mut apps) = (None, None, false, Vec::<(String, f32, bool)>::new());
                 for order in std::iter::once(first).chain(orders.try_iter()) {
                     match order {
                         Order::Brightness(to) => level = Some(to),
                         Order::Bluetooth(on) => radio = Some(on),
+                        Order::Look => look = true,
                         Order::App { exe, level, muted } => {
                             apps.retain(|(other, ..)| *other != exe);
                             apps.push((exe, level, muted));
@@ -213,6 +221,11 @@ fn attend(shared: &Shared, monitor: usize, opened: Instant, orders: Receiver<Ord
                     for (exe, level, muted) in &apps {
                         platform::set_app_volume(exe, *level, *muted);
                     }
+                }
+                if look {
+                    quick();
+                }
+                if look || !apps.is_empty() {
                     volumes();
                 }
                 if let (Some(level), Some(light)) = (level, &light) {
@@ -341,8 +354,12 @@ pub struct Popup {
     away: Option<Instant>,
     /// Fotogramas esperando a que la ventana exista de verdad.
     waited: u32,
-    /// Veces que se le ha devuelto el foco al abrirse.
+    /// Desde cuándo está en pantalla: en un equipo lento, o en una pantalla muy grande, puede tardar
+    /// segundos en salir, y contando desde que se pide no quedaba tiempo de recuperar el foco.
+    shown: Option<Instant>,
+    /// Veces que se le ha devuelto el foco al abrirse, y la última.
     retaken: u32,
+    asked: Option<Instant>,
 }
 
 impl Popup {
@@ -367,6 +384,7 @@ impl Popup {
             // Al crecer, sin quitarle el foco a quien lo tenga.
             if platform::place_panel(title, at, !self.had_focus) {
                 self.placed = Some(at);
+                self.shown.get_or_insert_with(Instant::now);
             }
         }
         use platform::PanelFocus;
@@ -388,8 +406,13 @@ impl Popup {
             PanelFocus::Other => {
                 self.pressed |= platform::mouse_pressed();
                 // Recién abierto y sin que nadie haya pulsado nada, tampoco es que se haya ido a otra cosa.
-                if self.retaken < 3 && !self.pressed && opened.elapsed() < Duration::from_secs(2) {
+                // Si aún no lo ha tenido, sin prisa: en un equipo lento, varias peticiones seguidas se
+                // gastan antes de que Windows acabe de traer delante la ventana anterior.
+                let (most, wait) = if self.had_focus { (3, Duration::ZERO) } else { (8, AWAY) };
+                let recent = self.shown.is_some_and(|at| at.elapsed() < Duration::from_secs(2));
+                if self.retaken < most && recent && !self.pressed && self.asked.is_none_or(|at| at.elapsed() >= wait) {
                     self.retaken += 1;
+                    self.asked = Some(Instant::now());
                     platform::place_panel(title, at, true);
                 }
                 if self.away.get_or_insert_with(Instant::now).elapsed() > AWAY && (self.had_focus || self.pressed) {

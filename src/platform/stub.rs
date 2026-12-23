@@ -58,6 +58,8 @@ static NOTICE_BELL: std::sync::LazyLock<crate::bell::Bell> = std::sync::LazyLock
 
 pub fn watch_windows() {}
 pub fn watch_order(_on: bool) {}
+
+pub fn watch_taskbar() {}
 pub fn notice(bits: u32) {
     if NOTICES.fetch_or(bits, std::sync::atomic::Ordering::SeqCst) & bits != bits {
         NOTICE_BELL.ring();
@@ -139,6 +141,7 @@ pub fn snapshot() -> ShellSnapshot {
         covered: vec![false; monitors.len()],
         monitors,
         fullscreen_monitor: None,
+        fullscreen: Vec::new(),
         idle_secs: 0,
     }
 }
@@ -705,7 +708,11 @@ pub fn work_areas() -> Vec<[i32; 4]> {
 pub fn docked_bars() -> Vec<(u32, [i32; 4])> {
     Vec::new()
 }
-pub fn docked_fullscreen(_monitor: Option<&Monitor>) {}
+pub fn bars_settling() -> bool {
+    false
+}
+
+pub fn docked_fullscreen(_monitors: &[&Monitor]) {}
 pub fn run_dialog() {
     preview_note("preview-actions.log", "run");
 }
@@ -725,6 +732,10 @@ pub fn toggle_show_desktop() {
 
 // Volumen y red de mentira: el volumen se guarda en memoria para poder probar la rueda.
 static PREVIEW_VOLUME: std::sync::Mutex<(f32, bool)> = std::sync::Mutex::new((0.62, false));
+
+pub fn output_turn() -> u32 {
+    0
+}
 
 pub fn volume() -> Option<super::Volume> {
     if std::env::var("LD_PREVIEW_NO_AUDIO").is_ok() {

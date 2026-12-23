@@ -201,6 +201,11 @@ unsafe fn hear_network(manager: &INetworkListManager) {
     }
 }
 
+/// Cuántas veces ha dicho Windows que la salida de sonido es otra.
+pub fn output_turn() -> u32 {
+    OUTPUT.load(Ordering::Relaxed)
+}
+
 /// Volumen y silencio del dispositivo de salida. `None` si el equipo no tiene ninguno. La llama solo
 /// el hilo de ventanas: el dispositivo se deja abierto, avisa cuando cambia (`notice::SOUND`) y no
 /// se busca otro hasta que Windows dice que lo hay.

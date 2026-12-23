@@ -24,6 +24,42 @@ const NAV_H: f32 = 76.0;
 const FOOT_H: f32 = 40.0;
 /// Hueco del botón de sesión y energía, a la derecha del buscador.
 const POWER_W: f32 = 46.0;
+
+/// Cómo se reparte la cabecera: en un monitor estrecho o muy ampliado no cabe todo.
+struct NavFit {
+    /// ¿Cabe el nombre junto al logo?
+    brand: bool,
+    search: f32,
+    /// Tamaño de las letras de las pestañas y lo que ocupa cada una así.
+    size: f32,
+    tabs: Vec<f32>,
+    gap: f32,
+    /// Dónde empiezan las pestañas.
+    start: f32,
+}
+
+/// Las pestañas van centradas si pueden y, si no, entre el logo y el buscador. Cuando ni así caben,
+/// ceden por este orden el nombre, las letras, el ancho del buscador y el hueco entre pestañas: nada
+/// se pisa. `measure` dice lo que ocupan con un tamaño de letra.
+fn nav_fit(width: f32, side: f32, brand: f32, measure: impl Fn(f32) -> Vec<f32>) -> NavFit {
+    let (mut size, mut tabs) = (13.0, measure(13.0));
+    let gaps = (tabs.len() as f32 - 1.0).max(1.0);
+    let ideal = (width * 0.22).clamp(170.0, 300.0);
+    let left = |named: bool| side + if named { 32.0 + brand + 26.0 } else { 20.0 + 24.0 };
+    let room = |named: bool, search: f32| width - side - POWER_W - search - 26.0 - left(named);
+    let least = |tabs: &[f32]| tabs.iter().sum::<f32>() + 14.0 * gaps;
+    let named = room(true, ideal.min(200.0)) >= least(&tabs);
+    while !named && room(false, 150.0) < least(&tabs) && size > 10.5 {
+        size -= 0.5;
+        tabs = measure(size);
+    }
+    let search = (ideal + room(named, ideal) - least(&tabs)).clamp(60.0, ideal);
+    let sum: f32 = tabs.iter().sum();
+    let gap = ((room(named, search) - sum) / gaps).clamp(0.0, 44.0);
+    let total = sum + gap * gaps;
+    let start = ((width - total) / 2.0).min(left(named) + room(named, search) - total).max(left(named));
+    NavFit { brand: named, search, size, tabs, gap, start }
+}
 const TILE: egui::Vec2 = vec2(128.0, 118.0);
 const TILE_GAP: f32 = 10.0;
 
@@ -1855,35 +1891,14 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     let nav = Rect::from_min_size(full.min, vec2(full.width(), NAV_H));
     components::header_surface(&p, nav);
     components::icon(&p, Icon::Logo, Rect::from_center_size(pos2(nav.left() + side + 10.0, nav.center().y), vec2(20.0, 20.0)), accent);
-    // Buscador a la derecha; las pestañas se centran si caben. Si no, ceden por este orden el
-    // nombre, el ancho del buscador y el tamaño de las letras: nada se pisa.
-    let right = nav.right() - side - POWER_W;
-    let wanted_search = (full.width() * 0.22).clamp(170.0, 300.0);
-    let brand_w = components::caps(&p.with_clip_rect(Rect::NOTHING), pos2(0.0, 0.0), Align2::LEFT_CENTER, "LightDesktop", 12.5, theme::text()).width();
-    let logo_end = nav.left() + side + 32.0;
-    let measure = |size: f32| -> Vec<f32> {
-        let ghost = p.with_clip_rect(Rect::NOTHING);
-        Tab::ALL.iter().map(|t| components::caps(&ghost, pos2(0.0, 0.0), Align2::LEFT_CENTER, t.label(), size, theme::text()).width() + 4.0).collect()
-    };
-    const MIN_GAP: f32 = 14.0;
-    const MIN_SEARCH: f32 = 150.0;
-    let gaps = Tab::ALL.len() as f32 - 1.0;
-    let (mut size, mut widths, mut with_brand) = (13.0, measure(13.0), true);
-    let need = |widths: &[f32]| widths.iter().sum::<f32>() + MIN_GAP * gaps + 52.0;
-    if logo_end + brand_w + need(&widths) + wanted_search.min(200.0) > right {
-        with_brand = false;
-        while logo_end + need(&widths) + MIN_SEARCH > right && size > 10.5 {
-            size -= 0.5;
-            widths = measure(size);
-        }
+    let ghost = p.with_clip_rect(Rect::NOTHING);
+    let caps_w = |label: &str, size: f32| components::caps(&ghost, pos2(0.0, 0.0), Align2::LEFT_CENTER, label, size, theme::text()).width();
+    let fit = nav_fit(full.width(), side, caps_w("LightDesktop", 12.5), |size| Tab::ALL.iter().map(|t| caps_w(t.label(), size) + 4.0).collect());
+    let (search_w, tab_gap, size, widths) = (fit.search, fit.gap, fit.size, fit.tabs);
+    if fit.brand {
+        components::caps(&p, pos2(nav.left() + side + 32.0, nav.center().y), Align2::LEFT_CENTER, "LightDesktop", 12.5, theme::text());
     }
-    let left_bound = logo_end + if with_brand { components::caps(&p, pos2(logo_end, nav.center().y), Align2::LEFT_CENTER, "LightDesktop", 12.5, theme::text()).width() + 26.0 } else { 0.0 };
-    let search_w = (right - left_bound - need(&widths) + 26.0).clamp(MIN_SEARCH, wanted_search);
-    let right_bound = right - search_w - 26.0;
-    let sum: f32 = widths.iter().sum();
-    let tab_gap = ((right_bound - left_bound - sum) / gaps).clamp(MIN_GAP, 44.0);
-    let total = sum + tab_gap * gaps;
-    let mut tx = (nav.center().x - total / 2.0).min(right_bound - total).max(left_bound);
+    let mut tx = nav.left() + fit.start;
     for (candidate, w) in Tab::ALL.iter().zip(&widths) {
         let grow = (tab_gap / 2.0).min(12.0);
         let rect = Rect::from_min_size(pos2(tx - grow, nav.top() + 14.0), vec2(w + grow * 2.0, NAV_H - 28.0));
@@ -1906,7 +1921,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         tx += w + tab_gap;
     }
 
-    let search = Rect::from_min_size(pos2(right - search_w, nav.center().y - 18.0), vec2(search_w, 36.0));
+    let search = Rect::from_min_size(pos2(nav.right() - side - POWER_W - search_w, nav.center().y - 18.0), vec2(search_w, 36.0));
     let in_search = ctx.memory(|m| m.has_focus(search_id()));
     p.rect(search, theme::radius(8.0), theme::alpha(theme::panel(), 0.85), if in_search { Stroke::new(1.5, accent) } else { Stroke::new(1.0, theme::line_hi()) }, StrokeKind::Inside);
     components::icon(&p, Icon::Search, Rect::from_center_size(pos2(search.left() + 18.0, search.center().y), vec2(13.0, 13.0)), theme::text_dim());
@@ -2029,6 +2044,21 @@ mod tests {
     use super::*;
     use crate::config::UiStyle;
 
+    #[test]
+    fn the_header_never_overlaps_itself() {
+        let measure = |size: f32| [88.0f32, 104.0, 84.0, 112.0, 98.0, 82.0].iter().map(|w| w * size / 13.0).collect::<Vec<_>>();
+        for width in [820.0f32, 960.0, 1093.0, 1280.0, 1707.0, 1920.0, 2560.0, 3840.0] {
+            let side = (width * 0.04).clamp(28.0, 72.0);
+            let fit = nav_fit(width, side, 118.0, measure);
+            let logo = side + if fit.brand { 32.0 + 118.0 } else { 20.0 };
+            let end = fit.start + fit.tabs.iter().sum::<f32>() + fit.gap * 5.0;
+            assert!(fit.start >= logo + 20.0, "{width}: las pestañas pisan el logo");
+            assert!(end <= width - side - POWER_W - fit.search - 20.0, "{width}: las pestañas pisan el buscador");
+        }
+        let wide = nav_fit(1920.0, 72.0, 118.0, measure);
+        assert!(wide.brand && wide.search == 300.0 && wide.gap == 44.0 && wide.size == 13.0);
+    }
+
     /// Dibuja una pantalla del Director sin ventana y devuelve dónde ha quedado un texto.
     fn frame(ctx: &egui::Context, events: Vec<egui::Event>, find: &str, draw: &mut dyn FnMut(&mut egui::Ui, Rect)) -> Option<Rect> {
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1920.0, 1080.0));
@@ -2082,7 +2112,7 @@ mod tests {
         theme::install_fonts(&ctx);
         let mut state = LauncherUi { search: "15% de 80".into(), ..Default::default() };
         let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
-        let mut frame = |state: &mut LauncherUi, events: Vec<egui::Event>| {
+        let frame = |state: &mut LauncherUi, events: Vec<egui::Event>| {
             let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
                 listen(ui, state);
                 ui.add(egui::TextEdit::singleline(&mut state.search).id(search_id())).request_focus();
@@ -2105,7 +2135,7 @@ mod tests {
         let ctx = egui::Context::default();
         theme::install_fonts(&ctx);
         let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1920.0, 1080.0));
-        let mut cost = |draw: &dyn Fn(&Painter, f64)| {
+        let cost = |draw: &dyn Fn(&Painter, f64)| {
             let mut best = f64::MAX;
             for i in 0..30 {
                 let started = Instant::now();

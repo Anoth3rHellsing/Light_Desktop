@@ -187,6 +187,10 @@ pub mod web;
 #[cfg(target_arch = "wasm32")]
 pub use web::{WebLogger, WebRunner};
 
+/// LightDesktop: sitio en píxeles (izquierda, arriba, derecha, abajo) de las ventanas a punto de
+/// crearse, por su título. Las que estén aquí nacen ocultas y se enseñan ya colocadas.
+pub static BORN_AT: std::sync::Mutex<std::collections::BTreeMap<String, [i32; 4]>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 // ----------------------------------------------------------------------------
 // When compiling natively
 

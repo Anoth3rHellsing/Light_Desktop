@@ -280,9 +280,9 @@ pub fn place_panel(title: &str, at: [i32; 4], focus: bool) -> bool {
         let Some(hwnd) = own_window(title) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         let flags = if focus { SWP_SHOWWINDOW } else { SWP_SHOWWINDOW | SWP_NOACTIVATE };
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], flags);
-        if focus && GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
+        put(hwnd, HWND_TOPMOST, at, flags);
+        if focus {
+            take_front(hwnd);
         }
         true
     }
