@@ -243,7 +243,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     let mut right = rect.right() - 8.0;
     let now = chrono::Local::now();
 
-    // Reloj. Clic: el panel rápido; con Explorer debajo, sus notificaciones y su calendario.
+    // Reloj. Clic: el panel rápido; con Explorer debajo, y si no se pide otra cosa, sus notificaciones
+    // y su calendario.
     {
         let w = 78.0;
         let r = cell(right - w, w);
@@ -261,7 +262,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         painter.text(pos2(r.center().x, cy - 7.0), Align2::CENTER_CENTER, now.format("%H:%M").to_string(), theme::display(15.0), theme::text());
         painter.text(pos2(r.center().x, cy + 9.0), Align2::CENTER_CENTER, super::short_date(&now), theme::body(10.5), theme::text_dim());
         if resp.clicked() {
-            if platform::is_shell() {
+            if platform::is_shell() || cfg.bar.own_panel {
                 shared.toggle_panel(monitor);
             } else {
                 platform::send_win_combo('N');
@@ -489,6 +490,14 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
             shared.open_launcher(Some(Tab::Agents));
         }
         right = r.left() - 8.0;
+    }
+
+    // Lo que suena, si las ventanas dejan sitio.
+    if cfg.bar.show_media && primary {
+        shared.media.listen(shared);
+        let own = cfg.bar.all_monitors && cfg.bar.windows_per_monitor;
+        let windows = shared.shell.read().windows.iter().filter(|win| !own || win.monitor == monitor).count();
+        right = super::media::bar_cell(ui, shared, rect, x, right, windows, accent);
     }
 
     // --- Centro: ventanas abiertas ------------------------------------------------------

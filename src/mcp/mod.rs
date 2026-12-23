@@ -604,6 +604,8 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "volume": quick.volume.map(|v| json!({ "percent": (v.level * 100.0).round() as u32, "muted": v.muted })),
                     "network": quick.network.id(),
                 });
+                // Solo si suena algo: qué es no sale de la interfaz.
+                state["shell"]["media"] = json!({ "sounding": shared.media.sounding() });
                 let info = shared.panel_info.read();
                 state["shell"]["panel"] = json!({
                     "monitor": shared.panel_monitor(),

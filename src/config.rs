@@ -153,6 +153,10 @@ pub struct BarConfig {
     /// Oculta la barra de tareas de Windows mientras LightDesktop está abierto.
     pub hide_native_taskbar: bool,
     pub show_metrics: bool,
+    /// Título y pausa de lo que suena, si queda sitio.
+    pub show_media: bool,
+    /// Con Explorer debajo, el reloj abre el panel propio y no el de Windows.
+    pub own_panel: bool,
     /// Una barra en cada monitor (si no, solo en el principal).
     pub all_monitors: bool,
     /// Con varias barras, cada una enseña solo las ventanas de su monitor.
@@ -196,7 +200,7 @@ pub enum FullscreenBar {
 
 impl Default for BarConfig {
     fn default() -> Self {
-        Self { enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
+        Self { enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, show_media: true, own_panel: false, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
     }
 }
 
@@ -289,11 +293,13 @@ pub struct WidgetToggles {
     pub health: bool,
     pub agents: bool,
     pub usage: bool,
+    /// Lo que suena. Solo ocupa sitio mientras hay algo.
+    pub media: bool,
 }
 
 impl Default for WidgetToggles {
     fn default() -> Self {
-        Self { clock: true, system: true, storage: true, health: true, agents: true, usage: true }
+        Self { clock: true, system: true, storage: true, health: true, agents: true, usage: true, media: true }
     }
 }
 
@@ -549,7 +555,8 @@ mod tests {
         let cfg: Config = serde_json::from_str(r#"{"bar":{"position":"bottom"}}"#).unwrap();
         assert_eq!(cfg.bar.position, BarPosition::Bottom);
         assert!(cfg.bar.enabled);
-        assert!(cfg.desktop.widgets.clock);
+        assert!(cfg.desktop.widgets.clock && cfg.desktop.widgets.media);
+        assert!(cfg.bar.show_media && !cfg.bar.own_panel);
         assert_eq!(cfg.bar.same_app, SameApp::WhenFull);
     }
 

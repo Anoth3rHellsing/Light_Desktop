@@ -102,11 +102,12 @@ fn shell_poller(shared: Arc<Shared>) {
         last = Instant::now();
 
         // Volumen y red: solo como shell, que es cuando la barra los enseña. El volumen se mira
-        // en cada vuelta (dos llamadas a un objeto ya abierto); la red, cada cinco segundos.
-        if crate::platform::is_shell() {
+        // en cada vuelta (dos llamadas a un objeto ya abierto); la red, cada cinco segundos. Con
+        // Explorer debajo, solo mientras está abierto el panel propio, si es que se usa.
+        if crate::platform::is_shell() || shared.panel_monitor().is_some() {
             let mut quick = *shared.quick.read();
             quick.volume = crate::platform::volume();
-            if tick % 20 == 1 {
+            if tick % 20 == 1 || quick.network == crate::platform::Network::Unknown {
                 quick.network = crate::platform::network();
             }
             if quick != *shared.quick.read() {

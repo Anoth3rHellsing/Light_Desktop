@@ -284,6 +284,8 @@ pub struct Shared {
     pub panel: Mutex<Option<crate::ui::quick_panel::Panel>>,
     pub panel_info: RwLock<crate::ui::quick_panel::Info>,
     pub panel_closed: Mutex<Option<&'static str>>,
+    /// Lo que suena. Es privado: no se guarda ni se cuenta fuera.
+    pub media: crate::ui::media::Media,
     /// Archivos, ajustes y recientes que encajan con lo escrito en el buscador del Director.
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
@@ -425,6 +427,7 @@ impl Shared {
             panel: Mutex::new(None),
             panel_info: Default::default(),
             panel_closed: Mutex::new(None),
+            media: Default::default(),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
             update: RwLock::new(crate::update::Status::default()),

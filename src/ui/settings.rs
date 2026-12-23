@@ -383,6 +383,10 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     },
                 );
             }
+            if !crate::platform::is_shell() {
+                ui.checkbox(&mut edit.bar.own_panel, "El reloj abre el panel de LightDesktop");
+                note(ui, if edit.bar.own_panel { "Calendario, lo que suena, volumen por aplicación, brillo y Bluetooth. Las notificaciones de Windows siguen en la campana." } else { "Sin marcar, el reloj abre las notificaciones y el calendario de Windows." });
+            }
             ui.label("Ventanas de una misma aplicación");
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut edit.bar.same_app, SameApp::WhenFull, "Un botón si no caben")
@@ -390,6 +394,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 ui.selectable_value(&mut edit.bar.same_app, SameApp::Always, "Siempre un botón");
                 ui.selectable_value(&mut edit.bar.same_app, SameApp::Never, "Un botón por ventana");
             });
+            ui.checkbox(&mut edit.bar.show_media, "Mostrar lo que suena, si queda sitio");
             ui.checkbox(&mut edit.bar.show_metrics, "Mostrar CPU, GPU, RAM y batería");
             if low && edit.bar.show_metrics {
                 low_end_note(ui, &format!("sin GPU, y las cifras cambian cada {} s.", crate::state::LOW_END_SECS));
@@ -421,6 +426,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 cols[1].add_enabled(!low, egui::Checkbox::new(&mut edit.desktop.widgets.health, "Salud"));
                 cols[1].checkbox(&mut edit.desktop.widgets.storage, "Espacio");
                 cols[1].checkbox(&mut edit.desktop.widgets.usage, "Uso de hoy");
+                cols[0].checkbox(&mut edit.desktop.widgets.media, "Sonando").on_hover_text("Lo que se está reproduciendo, con su carátula y sus botones. Solo aparece mientras hay algo.");
             });
             if low {
                 low_end_note(ui, "Sistema y Salud no salen en el escritorio (siguen en Director › Dispositivo) y el fondo no se mueve.");
