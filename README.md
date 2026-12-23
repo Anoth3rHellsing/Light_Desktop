@@ -186,7 +186,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:47821/api/widget -ContentTy
 | `GET /api/state` | Widgets, sesiones, estado del sistema, actualizaciones e iconos de la bandeja propia en JSON |
 | `POST /mcp` | MCP por HTTP (JSON-RPC) |
 
-Seguridad: el servidor no acepta conexiones de fuera del equipo, rechaza peticiones que lleguen desde una página web (comprueba la cabecera `Origin`) y admite un token opcional (Ajustes › MCP) que entonces hay que enviar como `Authorization: Bearer …`.
+Seguridad: el servidor no acepta conexiones de fuera del equipo, solo atiende a quien lo llama `127.0.0.1`, `localhost` o `[::1]` (cabecera `Host`), rechaza las peticiones que lleguen desde una página web de fuera (cabecera `Origin`), limita el tamaño y la duración de cada petición, y admite un token opcional (Ajustes › MCP) que entonces hay que enviar como `Authorization: Bearer …`.
 
 **Sobre «Claude Duet» y otros asistentes:** LightDesktop no depende de ningún producto concreto. Todo lo que hable MCP (HTTP o stdio) o pueda hacer un `POST` local puede publicar widgets. La integración que está hecha a medida y probada con eventos reales es la de Claude Code mediante hooks.
 
