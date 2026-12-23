@@ -578,9 +578,11 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
 
     // --- Carril de categorías ---
     components::panel(&p, rail, 0.55);
+    // En una pantalla baja las filas se juntan antes que pisarse.
+    let step = ((rail.height() - 104.0) / CATEGORIES.len() as f32).clamp(26.0, 38.0);
     let mut y = rail.top() + 12.0;
     let rail_item = |ui: &mut egui::Ui, id: Option<&'static str>, name: &str, color: Color32, count: usize, y: f32| -> bool {
-        let rect = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail_w - 16.0, 36.0));
+        let rect = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail_w - 16.0, step - 2.0));
         let resp = ui.interact(rect, ui.scope_id().with(("rail", id.unwrap_or("all"))), Sense::click());
         let selected = !searching && current == id;
         resp.widget_info(|| egui::WidgetInfo::selected(Role::Button, true, selected, format!("{name}, {}", app_count(count))));
@@ -613,7 +615,7 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
         if rail_item(ui, Some(category.id), category.name, theme::rgb(category.color), count, y) {
             choose(state, Some(category.id));
         }
-        y += 38.0;
+        y += step;
     }
     let hidden_count = tiles.iter().filter(|t| t.hidden).count();
     if hidden_count > 0 {
@@ -1010,7 +1012,26 @@ fn tab_agents(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, c
 // DISPOSITIVO
 // ---------------------------------------------------------------------------
 
+/// Los paneles a su tamaño; si no caben en la pantalla, se desplazan.
 fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Color32) {
+    ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
+        egui::ScrollArea::vertical().id_salt("dispositivo").auto_shrink([false, false]).show(ui, |ui| {
+            let memory = ui.scope_id().with("alto-total");
+            let needed = ui.data(|d| d.get_temp::<f32>(memory)).unwrap_or(0.0);
+            let bar = if needed > content.height() + 1.0 { 14.0 } else { 0.0 };
+            let (rect, _) = ui.allocate_exact_size(vec2(content.width() - bar, needed), Sense::hover());
+            let height = device_panels(ui, shared, Rect::from_min_size(rect.min, vec2(rect.width(), content.height())), accent);
+            if (height - needed).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(memory, height));
+                ui.ctx().request_repaint();
+            }
+            keys::follow(ui);
+        });
+    });
+}
+
+/// Devuelve el alto que ocupan.
+fn device_panels(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Color32) -> f32 {
     shared.want_detail();
     let p = ui.painter().clone();
     let m = shared.metrics.read().clone();
@@ -1038,10 +1059,8 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
             _ => (i, content.top()),
         };
         let room = content.bottom() - top - if i == 2 { CARE_H + gap } else { 0.0 };
-        Rect::from_min_size(pos2(content.left() + x as f32 * (col_w + gap), top), vec2(col_w, tall(i).unwrap_or(room).min(room)))
+        Rect::from_min_size(pos2(content.left() + x as f32 * (col_w + gap), top), vec2(col_w, tall(i).unwrap_or(room)))
     };
-    // Hasta dónde puede llegar cada uno, quepa lo que quepa en su panel de ahora.
-    let limit = |i: usize| content.bottom() - if i == 2 { CARE_H + gap } else { 0.0 };
     let pad = 22.0;
 
     // --- Salud ---
@@ -1054,12 +1073,12 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
     p.text(pos2(center.x, center.y - 4.0), Align2::CENTER_CENTER, report.score.to_string(), theme::display(38.0), theme::text());
     components::caps(&p, pos2(center.x, center.y + 24.0), Align2::CENTER_CENTER, "de 100", 8.5, theme::text_faint());
     p.text(pos2(center.x + 78.0, y + 40.0), Align2::LEFT_CENTER, report.verdict(), theme::display(28.0), theme::text());
-    components::text_block(&p, pos2(center.x + 78.0, y + 60.0), col_w - pad * 2.0 - 134.0, 3, "Nota calculada con las comprobaciones de abajo. Nada sale de este equipo.", theme::body(12.0), theme::text_dim(), Align::Min);
+    let room = col_w - pad * 2.0 - 134.0;
+    if room > 100.0 {
+        components::text_block(&p, pos2(center.x + 78.0, y + 60.0), room, 4, "Nota calculada con las comprobaciones de abajo. Nada sale de este equipo.", theme::body(12.0), theme::text_dim(), Align::Min);
+    }
     y += 132.0;
     for check in &report.checks {
-        if y + 44.0 > limit(0) - 8.0 {
-            break;
-        }
         p.hline((rect.left() + pad)..=(rect.right() - pad), y, Stroke::new(1.0, theme::line()));
         level_mark(&p, pos2(rect.left() + pad + 6.0, y + 22.0), check.level);
         components::text_fit(&p, pos2(rect.left() + pad + 22.0, y + 15.0), Align2::LEFT_CENTER, col_w - pad * 2.0 - 22.0, &check.label, theme::bold(13.0), theme::text());
@@ -1142,9 +1161,6 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
         p.text(pos2(x, y), Align2::LEFT_CENTER, "Midiendo…", theme::body(12.0), theme::text_faint());
     }
     for proc in &m.top_procs {
-        if y + 22.0 > limit(1) - 8.0 {
-            break;
-        }
         components::text_fit(&p, pos2(x, y), Align2::LEFT_CENTER, w - 150.0, &system::usage::pretty_exe(&proc.name), theme::body(12.5), theme::text_dim());
         p.text(pos2(x + w - 80.0, y), Align2::RIGHT_CENTER, format!("{:.0} %", proc.cpu / m.cores.max(1) as f32), theme::body(12.0), theme::text_faint());
         p.text(pos2(x + w, y), Align2::RIGHT_CENTER, system::fmt_bytes(proc.mem), theme::body(12.0), theme::text_dim());
@@ -1169,7 +1185,9 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
         let name = d.mount.trim_end_matches(['\\', '/']);
         let name = if name.is_empty() { "/" } else { name };
         let kind = if d.removable { "extraíble".to_string() } else { d.kind.clone() };
-        let named = components::text_fit(&p, pos2(x, y + 6.0), Align2::LEFT_CENTER, w * 0.45, &format!("{name}  {kind}"), theme::bold(13.0), theme::text());
+        let free = p.text(pos2(x + w, y + 6.0), Align2::RIGHT_CENTER, format!("{} libres de {}", system::fmt_bytes(d.free), system::fmt_bytes(d.total)), theme::body(12.0), theme::text_dim());
+        let room = free.left() - x - 12.0 - if d.removable { 74.0 } else { 0.0 };
+        let named = components::text_fit(&p, pos2(x, y + 6.0), Align2::LEFT_CENTER, room, &format!("{name}  {kind}"), theme::bold(13.0), theme::text());
         if d.removable {
             let r = Rect::from_min_size(pos2(named.right() + 10.0, y - 5.0), vec2(64.0, 22.0));
             let resp = ui.interact(r, ui.scope_id().with(("expulsar", &d.mount)), Sense::click());
@@ -1180,7 +1198,6 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
                 shared.eject(&d.mount);
             }
         }
-        p.text(pos2(x + w, y + 6.0), Align2::RIGHT_CENTER, format!("{} libres de {}", system::fmt_bytes(d.free), system::fmt_bytes(d.total)), theme::body(12.0), theme::text_dim());
         components::meter(&p, Rect::from_min_size(pos2(x, y + 20.0), vec2(w, 6.0)), used, if health::counts(d) { components::disk_color(used, accent) } else { accent });
         y += 44.0;
     }
@@ -1200,9 +1217,6 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
     y += 30.0;
     let max = top.first().map(|(_, s)| *s).unwrap_or(1.0).max(1.0);
     for (name, secs) in &top {
-        if y + 12.0 > limit(2) {
-            break;
-        }
         components::text_fit(&p, pos2(x, y), Align2::LEFT_CENTER, 120.0, name, theme::body(12.5), theme::text_dim());
         let time = p.text(pos2(x + w, y), Align2::RIGHT_CENTER, system::fmt_duration(*secs as u64), theme::body(12.0), theme::text_faint());
         components::meter(&p, Rect::from_min_max(pos2(x + 130.0, y - 2.5), pos2(time.left() - 10.0, y + 2.5)), (*secs / max) as f32, theme::alpha(accent, 0.85));
@@ -1210,7 +1224,7 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
     }
 
     // Últimos 7 días en barras.
-    if days.len() > 1 && y + 110.0 < limit(2) {
+    if days.len() > 1 {
         y += 12.0;
         components::caps(&p, pos2(x, y), Align2::LEFT_CENTER, "Últimos días", 9.5, theme::text_faint());
         y += 16.0;
@@ -1227,6 +1241,7 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
         y = chart.bottom() + 26.0;
     }
     measured(2, y + 6.0 - rect.top());
+    (0..3).map(|i| column(i).bottom() + if i == 2 { CARE_H + gap } else { 0.0 }).fold(0.0, f32::max) - content.top()
 }
 
 /// Cómo va una comprobación: la forma lo dice igual que el color.
@@ -1589,7 +1604,7 @@ fn answer_keys(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
         // La entrada de cada pestaña es lo primero que se puede abrir; donde no se dice, lo primero.
         let entry = match state.power_layer {
             Some(_) => spots.first().map(|s| s.id),
-            None => state.entry.or_else(|| spots.iter().find(|s| content.contains(s.rect.center())).map(|s| s.id)),
+            None => state.entry.or_else(|| spots.iter().find(|s| s.rect.top() >= content.top()).map(|s| s.id)),
         };
         let mut rest = presses.into_iter();
         while let Some(press) = rest.next() {
@@ -1597,7 +1612,10 @@ fn answer_keys(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
                 Press::Text => at = Some(search_id()),
                 Press::Move(key) => {
                     let from = at.filter(|id| *id != search_id());
+                    // De la fila de arriba se baja siempre al principio de la pestaña.
+                    let above = state.power_layer.is_none() && key == Key::ArrowDown && spots.iter().any(|s| Some(s.id) == from && s.rect.bottom() < content.top());
                     match from {
+                        _ if above => at = entry.or(at),
                         None if key == Key::ArrowDown || at.is_none() => at = entry.or(at),
                         None => {}
                         Some(id) => match keys::step(&spots, &state.grids, id, key) {

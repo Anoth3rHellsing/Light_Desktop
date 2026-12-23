@@ -122,8 +122,10 @@ fn side(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: R
     components::panel(&p, rect, 0.55);
     let controls_h = 226.0;
     let stage = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - controls_h));
-    let radius = (stage.width().min(stage.height()) * 0.27).clamp(50.0, 118.0);
-    let center = pos2(stage.center().x, stage.center().y - 18.0);
+    // Debajo van la nota y su pie: en una pantalla baja el núcleo encoge, no se les echa encima.
+    let room = stage.height() - 64.0;
+    let radius = (stage.width() * 0.27).min(room * 0.30).clamp(12.0, 118.0);
+    let center = pos2(stage.center().x, stage.top() + room / 2.0 + 6.0);
     let whole = ui.ctx().animate_value_with_time(ui.scope_id().with("nucleo"), wholeness(&view), theme::secs(1.4));
     let scan = (view.phase == Phase::Reading && theme::motion()).then(|| (time * 0.55).fract());
     let loose = theme::mix(theme::panel_hi(), theme::text_dim(), 0.55);

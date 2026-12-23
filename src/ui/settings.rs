@@ -186,8 +186,7 @@ fn news(ui: &mut egui::Ui) {
                 let (dot, _) = ui.allocate_exact_size(vec2(6.0, 18.0), Sense::hover());
                 ui.painter().circle_filled(dot.center(), 2.0, theme::text_dim());
             }
-            job.wrap.max_width = ui.available_width();
-            ui.label(job);
+            ui.add(egui::Label::new(job).wrap());
         });
     }
 }
@@ -229,13 +228,15 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
     let rail = Rect::from_min_size(content.min, vec2(236.0, content.height()));
     components::panel(ui.painter(), rail, 0.55);
     let mut y = rail.top() + 12.0;
+    // En una pantalla baja las filas se juntan: la de salir no se pisa con las demás.
+    let step = ((rail.height() - 72.0) / (Section::ALL.len() - 1 - !shellish as usize) as f32).clamp(28.0, 44.0);
     for section in Section::ALL {
         if section == Section::Shell && !shellish {
             continue;
         }
-        let mut row = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail.width() - 16.0, 40.0));
+        let mut row = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail.width() - 16.0, step - 4.0));
         if section == Section::Quit {
-            row = Rect::from_min_size(pos2(rail.left() + 8.0, rail.bottom() - 52.0), row.size());
+            row = Rect::from_min_size(pos2(rail.left() + 8.0, rail.bottom() - 12.0 - row.height()), row.size());
         }
         let resp = ui.interact(row, ui.scope_id().with(("ajustes", section.label())), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, state.settings == section, section.label()));
@@ -247,7 +248,7 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             state.settings = section;
             state.system_message = None;
         }
-        y += 44.0;
+        y += step;
     }
     if state.settings != Section::Look {
         thumb::forget(ui.ctx());
