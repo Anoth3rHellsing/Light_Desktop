@@ -318,8 +318,6 @@ pub struct Shared {
     pub passes: AtomicU64,
     pub bells: Bells,
     desktop_due: Mutex<Option<Instant>>,
-    /// Lo que hay que despertar para poder cerrar.
-    on_quit: Mutex<Vec<Box<dyn Fn() + Send>>>,
     pub icons: IconCache,
     pub ui: Mutex<UiState>,
     ctx: OnceLock<egui::Context>,
@@ -387,6 +385,13 @@ impl UiBeat {
     pub fn starving(idle: Duration, wanted: bool) -> bool {
         idle > Duration::from_millis(if wanted { 250 } else { 1000 })
     }
+}
+
+/// Hace un rato. Windows cuenta desde que se enciende el equipo: antes de eso no hay nada, y restar
+/// sin mirar cerraría el programa en los primeros segundos.
+pub fn ago(time: Duration) -> Instant {
+    let now = Instant::now();
+    now.checked_sub(time).unwrap_or(now)
 }
 
 pub fn bar_viewport(monitor: usize) -> egui::ViewportId {
@@ -461,7 +466,6 @@ impl Shared {
             passes: AtomicU64::new(0),
             bells: Bells::default(),
             desktop_due: Mutex::default(),
-            on_quit: Mutex::default(),
             icons: IconCache::default(),
             ui: Mutex::new(UiState {
                 launcher_open: onboarding,
@@ -595,15 +599,7 @@ impl Shared {
     pub fn request_quit(&self) {
         self.quit.store(true, Ordering::SeqCst);
         self.wake_workers();
-        for wake in self.on_quit.lock().iter() {
-            wake();
-        }
         self.repaint_bar();
-    }
-
-    /// `wake` despierta a un hilo que espera por su cuenta, para que vea que hay que salir.
-    pub fn on_quit(&self, wake: impl Fn() + Send + 'static) {
-        self.on_quit.lock().push(Box::new(wake));
     }
 
     /// Ha cambiado algo de lo que depende lo que hacen los hilos de fondo: que vuelvan a mirar.
@@ -1001,5 +997,12 @@ mod tests {
         for group in ["Accesos", "Documentos", "Imágenes", "Código", "Comprimidos", "Otros", "Carpetas", "Multimedia"] {
             assert!(DESKTOP_GROUPS.contains(&group));
         }
+    }
+
+    #[test]
+    fn ago_does_not_fall_before_the_clock_began() {
+        assert!(ago(Duration::from_secs(10)).elapsed() < Duration::from_secs(12));
+        // Más de lo que cabe en cualquier reloj.
+        assert!(ago(Duration::MAX).elapsed() < Duration::from_secs(2));
     }
 }

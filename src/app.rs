@@ -57,7 +57,7 @@ impl LightDesktopApp {
             peek_ui: Default::default(),
             toasts: Default::default(),
             panel: Default::default(),
-            last_maintenance: Instant::now() - Duration::from_secs(10),
+            last_maintenance: crate::state::ago(Duration::from_secs(10)),
             maintained: (u64::MAX, u64::MAX),
             styled: None,
             bar_hidden: false,

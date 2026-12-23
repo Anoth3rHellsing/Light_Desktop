@@ -326,6 +326,7 @@ fn main() {
         platform::restore_native_taskbar();
     }
     shared.request_quit();
+    mcp::close(&shared);
     if let Err(err) = result {
         // En modo shell no se bloquea aquí con un cuadro de diálogo: el guardián ya está relanzando.
         if !shell_mode {

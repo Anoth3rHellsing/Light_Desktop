@@ -77,11 +77,10 @@ const NETWORK_REST: Duration = Duration::from_secs(60);
 fn shell_watcher(shared: Arc<Shared>) {
     platform::watch_windows();
     let start = Instant::now();
-    let long_ago = start.checked_sub(NETWORK_REST * 2).unwrap_or(start);
     let mut pace = Pace::new(start);
     let mut last = start; // el repaso anterior, para el uso
     let (mut last_save, mut last_beat, mut last_reveal, mut last_marks) = (start, start, start, start);
-    let (mut last_items, mut last_network) = (long_ago, None::<Instant>);
+    let (mut last_items, mut last_network) = (None::<Instant>, None::<Instant>);
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
     let (mut playing, mut yielded) = (false, false);
@@ -106,7 +105,7 @@ fn shell_watcher(shared: Arc<Shared>) {
             disputed.then(|| last_beat + BEAT),
             reveal.then(|| last_reveal + platform::reveal_wait()),
             (bits & notice::MARKS != 0).then(|| last_marks + BEAT),
-            (!playing).then(|| last_items + items_every),
+            (!playing).then(|| last_items.map_or(now, |at| at + items_every)),
             peek_until,
             expiry,
             desktop,
@@ -180,8 +179,8 @@ fn shell_watcher(shared: Arc<Shared>) {
             }
         }
         // Los iconos del escritorio no se releen mientras se juega: nadie los ve.
-        if !playing && last_items + items_every <= now {
-            last_items = now;
+        if !playing && last_items.is_none_or(|at| at + items_every <= now) {
+            last_items = Some(now);
             let items = platform::desktop_items();
             let mut current = shared.desktop_items.write();
             if *current != items {

@@ -155,9 +155,10 @@ jobs:
           (cd dist && sha256sum LightDesktop.exe | tee SHA256SUMS.txt)
           # Las notas, desde la versión anterior (y no desde `ci-latest`, que es este mismo commit).
           previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          .github/scripts/notas.sh "$previous" > dist/notas.md
           gh release create "$tag" dist/LightDesktop.exe dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --latest --title "LightDesktop $tag" \
-            --generate-notes ${previous:+--notes-start-tag "$previous"}
+            --notes-file dist/notas.md
 
       # Deja el último informe (logs, selftest y capturas) en la rama `ci-results` (o `ci-results-dev`),
       # para poder verlo desde el propio repositorio sin descargar artefactos.
