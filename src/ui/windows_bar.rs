@@ -160,6 +160,13 @@ fn dragged(buttons: &[Button], from: usize, center: f32) -> Vec<Button> {
     out
 }
 
+/// El centro de un botón que se arrastra, sin salirse de la fila.
+fn keep_in_row(x: f32, left: f32, width: f32, shown: usize) -> f32 {
+    let first = left + width / 2.0;
+    // Con un solo botón los dos extremos son el mismo, y al redondear pueden salir cruzados.
+    x.clamp(first, (first + (width + GAP) * shown.saturating_sub(1) as f32).max(first))
+}
+
 /// Qué botón hay en `x`, contando desde el borde izquierdo de la fila.
 fn button_at(x: f32, width: f32, shown: usize) -> Option<usize> {
     let slot = ((x + GAP / 2.0) / (width + GAP)).floor();
@@ -479,8 +486,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     let mut center = 0.0;
     if let (Some(drag), Some(at)) = (state.drag.as_mut(), pointer) {
         drag.moved |= (at.x - drag.from.x).abs() > DRAG_FROM;
-        let half = row.width / 2.0;
-        center = (at.x - drag.grab).clamp(left + half, left + step * row.shown as f32 - GAP - half);
+        center = keep_in_row(at.x - drag.grab, left, row.width, row.shown);
     }
     let moving = dragging.filter(|_| state.drag.as_ref().is_some_and(|d| d.moved));
     let preview = match moving {
@@ -844,5 +850,18 @@ mod tests {
         assert_eq!(dwell.step(at(5000), Some(2), 2), (None, None));
         dwell.step(at(5100), None, 9);
         assert_eq!(dwell.step(at(5200), Some(2), 9).1, Some(DROP_AFTER));
+    }
+
+    #[test]
+    fn a_dragged_button_stays_in_the_row_wherever_it_starts() {
+        for i in 0..20_000 {
+            let left = 60.0 + i as f32 * 0.0713;
+            for shown in [0, 1, 3] {
+                let first = left + WIDEST / 2.0;
+                let end = keep_in_row(f32::MAX, left, WIDEST, shown);
+                assert_eq!(keep_in_row(0.0, left, WIDEST, shown), first);
+                assert!((end - first - (WIDEST + GAP) * shown.saturating_sub(1) as f32).abs() < 0.01);
+            }
+        }
     }
 }
