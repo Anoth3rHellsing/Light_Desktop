@@ -166,11 +166,13 @@ function Ink() {
 # En el Director, con el ratón. Las filas del menú son de 36 puntos y un título de sección suma 35.
 function OpenMenu([string]$shot) {
     Remove-Item "$dir\tarea.txt", "$dir\abierto.txt", "$Out\otra\abierto.txt" -ErrorAction SilentlyContinue
+    # Sin gráfica un fotograma puede tardar más de un segundo: cada paso, cuando se haya dibujado el
+    # anterior. Con el Director aún sin salir, el clic del buscador caería en la barra.
+    $f = (State).ui.director_frames
     Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -ContentType 'application/json' -Body '{"tab":"library"}' | Out-Null
-    Start-Sleep -Seconds 3
-    # Sin gráfica un fotograma puede tardar casi un segundo: que el clic llegue antes que las letras.
-    [T]::Click(1650, 38); Start-Sleep -Seconds 3
-    [System.Windows.Forms.SendKeys]::SendWait('Saltarina'); Start-Sleep -Seconds 3
+    [void](WaitFor { [T]::Seen('LightDesktop Director') -and (State).ui.director_frames -gt $f + 2 } 30); Start-Sleep -Seconds 3
+    $f = (State).ui.director_frames; [T]::Click(1650, 38); [void](WaitFor { (State).ui.director_frames -gt $f + 2 } 8); Start-Sleep -Seconds 1
+    $f = (State).ui.director_frames; [System.Windows.Forms.SendKeys]::SendWait('Saltarina'); [void](WaitFor { (State).ui.director_frames -gt $f + 2 } 8); Start-Sleep -Seconds 2
     $frames = (State).ui.director_frames
     [T]::RightClick(386, 240); $clicked = [Diagnostics.Stopwatch]::StartNew()
     # Cuándo se ve, sin preguntar nada a LightDesktop: una consulta podría despertarlo y tapar un fallo.
