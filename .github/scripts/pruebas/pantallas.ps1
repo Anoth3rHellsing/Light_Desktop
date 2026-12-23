@@ -26,13 +26,18 @@ public static class S {
     }
     // Mensajes de Windows en pantalla («ya hay una barra oculta en ese lado»): nadie los ha pedido.
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int p);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each f, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+    static string Inside(IntPtr h) {
+        var parts = new List<string>();
+        EnumChildWindows(h, (c, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(c, s, 80); parts.Add(s + (IsWindowVisible(c) ? "" : " (oculto)")); return true; }, IntPtr.Zero);
+        return string.Join(", ", parts);
+    }
     // `before`: los que ya tenía la máquina al empezar.
     public static List<long> before = new List<long>();
     public static string[] Messages(bool start) {
         var list = new List<string>();
-        EnumWindows((h, l) => { var s = new System.Text.StringBuilder(200); GetClassNameW(h, s, 200); if (s.ToString() == "#32770" && IsWindowVisible(h) && !before.Contains((long)h)) { if (start) before.Add((long)h); GetWindowTextW(h, s, 200); var o = GetWindow(h, 4); var c = new System.Text.StringBuilder(80); GetClassNameW(o, c, 80); int p; list.Add("«" + s + "» de " + c + ", hilo " + GetWindowThreadProcessId(h, out p) + (GetWindowThreadProcessId(FindWindowW("Shell_TrayWnd", null), out p) == GetWindowThreadProcessId(h, out p) ? " (el de la barra)" : "")); } return true; }, IntPtr.Zero);
+        EnumWindows((h, l) => { var s = new System.Text.StringBuilder(200); GetClassNameW(h, s, 200); if (s.ToString() == "#32770" && IsWindowVisible(h) && !before.Contains((long)h)) { if (start) before.Add((long)h); GetWindowTextW(h, s, 200); var o = GetWindow(h, 4); var c = new System.Text.StringBuilder(80); GetClassNameW(o, c, 80); list.Add("«" + s + "» " + (long)h + (IsWindowEnabled(h) ? "" : " sin atender") + " de " + c + " con " + Inside(h)); } return true; }, IntPtr.Zero);
         return list.ToArray();
     }
     public static string Front() { var s = new System.Text.StringBuilder(200); GetWindowTextW(GetForegroundWindow(), s, 200); return s.ToString(); }
@@ -127,13 +132,17 @@ function Wrong() {
     foreach ($i in $mons.Count..4) { if ([T]::Seen((DeskName $i))) { "sobra el fondo $i" } }
     foreach ($i in $bars..4) { if ([T]::Seen((BarName $i))) { "sobra la barra $i" } }
 }
+function Look() { $script:messages = @([S]::Messages($false)); if ($script:messages) { $script:seen = $script:messages } }
 function CheckPlaces([string]$name, [int]$seconds = 20) {
-    $clock = [Diagnostics.Stopwatch]::StartNew(); $ok = WaitFor { @(Wrong).Count -eq 0 } $seconds; $took = $clock.ElapsedMilliseconds
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $ok = WaitFor { Look; @(Wrong).Count -eq 0 } $seconds; $took = $clock.ElapsedMilliseconds
     # Lo que haya tenido que arreglar por el camino.
     if ($took -gt 2500 -or -not $ok) { Dato "$name, barras de Windows" ([S]::Trays()) }
     # Y que se quede así.
     Start-Sleep -Milliseconds 1200; $wrong = @(Wrong)
-    $messages = @([S]::Messages($false)); if ($messages) { Check "$name-sin-mensajes" $false "mensajes de Windows en pantalla: $($messages -join ', ')" }
+    # El de Explorer puede salir; LightDesktop lo cierra en un par de segundos.
+    [void](WaitFor { Look; -not $script:messages } 8)
+    if ($script:messages) { Check "$name-sin-mensajes" $false "mensajes de Windows en pantalla: $($script:messages -join ', ')" }
+    elseif ($script:seen) { Dato "$name, mensajes que han salido y se han cerrado" ($script:seen -join ', '); $script:seen = $null }
     Check $name ($ok -and -not $wrong) $(if ($wrong) { $wrong -join ' · ' } else { "en su sitio en $took ms" })
     ShotAll $name
 }

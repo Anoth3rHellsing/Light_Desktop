@@ -626,31 +626,38 @@ unsafe fn native_height(bounds: &RECT) -> i32 {
 
 /// Cuando Explorer pierde así el modo, lo cuenta con un mensaje («ya hay una barra oculta en ese lado
 /// de la pantalla»). Quien usa LightDesktop no ha ocultado nada: se le contesta por él. Solo a ese: un
-/// aviso de un botón, sin nada que rellenar, del proceso y del hilo de la barra de Windows.
+/// aviso de un botón, sin nada que rellenar, que es de la barra de Windows.
 unsafe fn dismiss_autohide_notice() {
-    let Some(tray) = tray_window() else { return };
-    let thread = GetWindowThreadProcessId(tray, None);
+    let taskbars = native_taskbars();
     for notice in foreign_windows_of_class(w!("#32770")) {
-        let taskbar_owns = || GetWindow(notice, GW_OWNER).is_ok_and(|owner| native_taskbars().contains(&owner));
-        if IsWindowVisible(notice).as_bool() && (GetWindowThreadProcessId(notice, None) == thread || taskbar_owns()) && is_plain_notice(notice) {
-            let _ = PostMessageW(Some(notice), WM_CLOSE, WPARAM(0), LPARAM(0));
+        if !IsWindowVisible(notice).as_bool() || !GetWindow(notice, GW_OWNER).is_ok_and(|owner| taskbars.contains(&owner)) {
+            continue;
+        }
+        let Some(modern) = plain_notice(notice) else { continue };
+        let _ = PostMessageW(Some(notice), WM_CLOSE, WPARAM(0), LPARAM(0));
+        if modern {
+            // Los cuadros modernos solo atienden a su botón: TDM_CLICK_BUTTON con IDOK.
+            let _ = PostMessageW(Some(notice), WM_USER + 102, WPARAM(1), LPARAM(0));
         }
     }
 }
 
-/// Un mensaje con un solo botón y texto; «Ejecutar» y los demás cuadros de Explorer tienen más cosas.
-unsafe fn is_plain_notice(hwnd: HWND) -> bool {
-    let (mut buttons, mut after) = (0, None);
-    for _ in 0..16 {
-        let Ok(child) = FindWindowExW(Some(hwnd), after, PCWSTR::null(), PCWSTR::null()) else { break };
+/// ¿Es un mensaje con texto y un solo botón a la vista? «Ejecutar» y los demás cuadros de Explorer
+/// tienen más cosas. `Some(true)` si es de los modernos (`TaskDialog`).
+unsafe fn plain_notice(hwnd: HWND) -> Option<bool> {
+    unsafe extern "system" fn look(child: HWND, seen: LPARAM) -> BOOL {
+        let seen = &mut *(seen.0 as *mut (u32, bool, bool));
         match class_of(child).as_str() {
-            "Button" => buttons += 1,
-            "Static" => {}
-            _ => return false,
+            "Button" => seen.0 += IsWindowVisible(child).as_bool() as u32,
+            "DirectUIHWND" => seen.1 = true,
+            "Static" | "CtrlNotifySink" | "ScrollBar" => {}
+            _ => seen.2 |= IsWindowVisible(child).as_bool(),
         }
-        after = Some(child);
+        true.into()
     }
-    buttons == 1
+    let mut seen = (0, false, false);
+    let _ = EnumChildWindows(Some(hwnd), Some(look), LPARAM(&mut seen as *mut _ as isize));
+    (seen.0 == 1 && !seen.2).then_some(seen.1)
 }
 
 unsafe fn check_gap(bar: &mut BarState, placement: &BarPlacement, bounds: &RECT) {
