@@ -29,7 +29,7 @@ pub struct DesktopUi {
 impl Default for DesktopUi {
     fn default() -> Self {
         let now = Instant::now();
-        Self { last_place: now - Duration::from_secs(10), last_frame: now, time: 0.0, energy: 0.0, image: None, selected: None }
+        Self { last_place: crate::state::ago(Duration::from_secs(10)), last_frame: now, time: 0.0, energy: 0.0, image: None, selected: None }
     }
 }
 
