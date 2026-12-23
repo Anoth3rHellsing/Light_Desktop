@@ -11,11 +11,14 @@ function Mine() { Get-Process LightDesktop -ErrorAction SilentlyContinue | Sort-
 # Una rejilla de puntos del centro de la pantalla, donde solo hay fondo.
 function Look([string]$name) {
     Shot $name; $bmp = New-Object System.Drawing.Bitmap (Join-Path $Out "$name.png")
-    $x0 = [int]($bmp.Width * 0.36); $y0 = [int]($bmp.Height * 0.40); $dots = @()
-    for ($y = 0; $y -lt 400; $y += 20) { for ($x = 0; $x -lt 400; $x += 20) { $c = $bmp.GetPixel($x0 + $x, $y0 + $y); $dots += [int](($c.R + $c.G + $c.B) / 3) } }
+    $dots = @()
+    for ($y = 0; $y -lt 30; $y++) { for ($x = 0; $x -lt 40; $x++) { $c = $bmp.GetPixel([int]($bmp.Width * (0.20 + 0.015 * $x)), [int]($bmp.Height * (0.20 + 0.02 * $y))); $dots += [int](($c.R + $c.G + $c.B) / 3) } }
     $bmp.Dispose(); , $dots
 }
 function Apart($a, $b) { $sum = 0; for ($i = 0; $i -lt $a.Count; $i++) { $sum += [math]::Abs($a[$i] - $b[$i]) }; $sum / $a.Count }
+
+# Sin widgets ni iconos: en medio de la pantalla solo hay fondo.
+$bare = @{ show_icons = $false; widgets = @{ clock = $false; system = $false; storage = $false; health = $false; agents = $false; usage = $false } }
 
 # --- Una configuración de una versión que aún no existe ---
 StartLightDesktop @{ accent = 'violet'; style = 'del futuro'; desktop = @{ wallpaper = 'terrain'; wallpaper_new = 'del futuro'; fps = 24 }; bar = @{ height = 50 } }
@@ -25,7 +28,7 @@ Check 'un valor desconocido no pierde lo demás' ($kept -and $now.accent -eq 'vi
 Check 'el fichero original queda aparte' (Test-Path (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'config.broken.json'))
 
 # --- Cada fondo ---
-StartLightDesktop @{ desktop = @{ show_icons = $false } }
+StartLightDesktop @{ desktop = $bare }
 [T]::Move(900, 1000)
 $tool = (Mcp 'tools/list' @{}).tools | Where-Object name -eq 'wallpaper_set'
 $styles = @($tool.inputSchema.properties.style.enum)
@@ -40,7 +43,7 @@ foreach ($style in $styles | Where-Object { $_ -ne 'image' }) {
     Start-Sleep -Seconds 3
     $looks[$style] = Look "fondo-$style"
     $spread = ($looks[$style] | Measure-Object -Maximum -Minimum); $saved = (Saved).desktop
-    Check "$style se pone y se dibuja" ($r.isError -eq $false -and $drawn -and $spread.Maximum -gt $spread.Minimum + 4) "brillo de $($spread.Minimum) a $($spread.Maximum)"
+    Check "$style se pone y se dibuja" ($r.isError -eq $false -and $drawn -and $spread.Maximum -gt $spread.Minimum + 4) "brillo de $($spread.Minimum) a $($spread.Maximum), media $([math]::Round(($looks[$style] | Measure-Object -Average).Average, 1))"
     $real = if ($saved.wallpaper_new) { $saved.wallpaper_new } else { $saved.wallpaper }
     Check "$style se guarda como lo entiende una versión anterior" ($real -eq $style -and $saved.wallpaper -in $old) "wallpaper=$($saved.wallpaper) wallpaper_new=$($saved.wallpaper_new)"
     $p = Mine; $cpu = $p.TotalProcessorTime.TotalMilliseconds; $frames = (State).ui.desktop_frames; Start-Sleep -Seconds 6; $p.Refresh()
@@ -55,15 +58,19 @@ foreach ($style in 'solstice', 'planets', 'city', 'fold') {
 # --- El selector con miniaturas, y al reiniciar sigue el elegido ---
 $null = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = 'city' } }
 $null = WaitFor { (Saved).desktop.wallpaper_new -eq 'city' } 10
-$file = Saved; $again = @{ desktop = @{ wallpaper = $file.desktop.wallpaper; wallpaper_new = $file.desktop.wallpaper_new; show_icons = $false } }
-StartLightDesktop $again
+$file = Saved; $again = $bare.Clone(); $again.wallpaper = $file.desktop.wallpaper; $again.wallpaper_new = $file.desktop.wallpaper_new
+StartLightDesktop @{ desktop = $again }
 $null = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ accent = 'ice' } }
 $null = WaitFor { (Saved).accent -eq 'ice' } 10
 Check 'al reiniciar sigue el mismo' ((Saved).desktop.wallpaper_new -eq 'city')
 $null = Post '/api/open' @{ tab = 'ajustes' }
 $null = WaitFor { (State).ui.director_frames -gt 14 } 40; Start-Sleep -Seconds 6
 Shot 'ajustes'
-$frames = (State).ui.director_frames; Start-Sleep -Seconds 5
-Dato 'Ajustes abierto, dibujos en 5 s' "$((State).ui.director_frames - $frames)"
-Check 'Ajustes abierto y vivo' ([T]::Seen('LightDesktop Director'))
+# Las miniaturas ya están hechas: con ellas a la vista no se dibuja más que en otra pestaña.
+function Pace() { $a = (State).ui.director_frames; $p = Mine; $cpu = $p.TotalProcessorTime.TotalMilliseconds; Start-Sleep -Seconds 6; $p.Refresh(); [pscustomobject]@{ dibujos = (State).ui.director_frames - $a; cpu_ms = [math]::Round($p.TotalProcessorTime.TotalMilliseconds - $cpu) } }
+$with = Pace
+$null = Post '/api/open' @{ tab = 'agentes' }; Start-Sleep -Seconds 4; $other = Pace
+Dato 'Director abierto, 6 s' ([pscustomobject]@{ ajustes = $with; agentes = $other })
+Check 'las miniaturas no hacen dibujar más' ($with.dibujos -le $other.dibujos * 1.5 + 6) "$($with.dibujos) dibujos en Ajustes, $($other.dibujos) en Agentes"
+Check 'el Director sigue abierto' ([T]::Seen('LightDesktop Director'))
 Finish
