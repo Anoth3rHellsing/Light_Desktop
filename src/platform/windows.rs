@@ -427,9 +427,12 @@ pub fn animations_enabled() -> bool {
     on.as_bool()
 }
 
+/// Donde Windows apunta el tamaño del texto.
+const ACCESSIBILITY: &str = r"Software\Microsoft\Accessibility";
+
 /// Tamaño del texto (Accesibilidad › Tamaño del texto), en tanto por ciento: de 100 a 225.
 pub fn text_scale() -> u32 {
-    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Accessibility");
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(ACCESSIBILITY);
     key.and_then(|key| key.get_value("TextScaleFactor")).unwrap_or(100)
 }
 

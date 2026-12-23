@@ -183,12 +183,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     let playing = shared.playing();
     let image = if theme::style() == UiStyle::Glass { super::desktop::wallpaper_image(ui.ctx(), shared, &cfg) } else { None };
     components::bar_surface(&painter, rect, top_bar, |clipped| {
-        let screen_h = shared.shell.read().monitors.get(monitor).map_or(rect.height(), |m| m.logical_size()[1]).max(rect.height());
+        let screen_h = shared.shell.read().monitors.get(monitor).map_or(rect.height(), |m| m.logical_size()[1] / super::access::bar_zoom(m)).max(rect.height());
         let top = if top_bar { rect.top() } else { rect.bottom() - screen_h };
         let screen = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), screen_h));
         // El mismo instante que se ve debajo, que también se para mientras se juega.
         let (time, energy) = wallpaper::shown();
-        wallpaper::paint(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
+        wallpaper::paint_unzoomed(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
     });
 
     if ui.input(|i| i.pointer.any_pressed()) {

@@ -1,6 +1,6 @@
 //! Capa de escritorio: fondo dinámico, widgets e iconos del Escritorio agrupados por tipo.
 
-use super::{cards, components, icons, wallpaper};
+use super::{access, cards, components, icons, wallpaper};
 use crate::config::{BarPosition, Config, WallpaperStyle};
 use crate::state::{Shared, Tab};
 use crate::system::{self, health};
@@ -386,7 +386,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
 
     theme::set_wallpaper(cfg.desktop.wallpaper);
     let image = wallpaper_image(&ctx, shared, &cfg);
-    wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
+    wallpaper::paint_unzoomed(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
     wallpaper::set_shown(state.time, state.energy);
 
     // --- Menú contextual del fondo (se declara antes que los elementos para quedar debajo) ---
@@ -449,9 +449,11 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let mut area = full.shrink(MARGIN);
     let has_bar = cfg.bar.enabled && (monitor == 0 || cfg.bar.all_monitors);
     if has_bar && crate::platform::DESKTOP_UNDER_BAR {
+        // En los puntos de aquí: la barra no se amplía lo mismo.
+        let height = cfg.bar.height * place.as_ref().map_or(1.0, access::bar_zoom) / access::zoom_of(ctx.viewport_id());
         match cfg.bar.position {
-            BarPosition::Top => area.min.y += cfg.bar.height,
-            BarPosition::Bottom => area.max.y -= cfg.bar.height,
+            BarPosition::Top => area.min.y += height,
+            BarPosition::Bottom => area.max.y -= height,
         }
     }
 

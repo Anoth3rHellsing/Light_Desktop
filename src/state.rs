@@ -667,6 +667,15 @@ impl Shared {
         self.repaint_of(launcher_viewport());
     }
 
+    /// Mira si ha cambiado el tamaño de texto de Windows. La barra cambia de alto con él: que se
+    /// recoloque ya.
+    pub fn check_text_scale(&self) {
+        if crate::ui::access::refresh() {
+            self.layout_rev.fetch_add(1, Ordering::Relaxed);
+            self.repaint_all();
+        }
+    }
+
     pub fn quitting(&self) -> bool {
         self.quit.load(Ordering::Relaxed)
     }
@@ -883,11 +892,11 @@ impl Shared {
     }
 
     pub fn open_launcher(&self, tab: Option<Tab>) {
+        // Aquí y no al dibujar: cerrado y abierto entre dos dibujos, se quedaría el de antes.
+        self.check_text_scale();
         {
             let mut ui = self.ui.lock();
             if !ui.launcher_open {
-                // Aquí y no al dibujar: cerrado y abierto entre dos dibujos, se quedaría el de antes.
-                crate::ui::access::refresh();
                 ui.launcher_open = true;
                 ui.launcher_opened = Instant::now();
                 ui.launcher_monitor = crate::platform::cursor_monitor();

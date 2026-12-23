@@ -585,6 +585,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                     "software_drawing": crate::theme::software_drawing(),
                     "director_ms": beat.director_ms.load(Relaxed),
                     "reader": crate::platform::reader_active(),
+                    "text_scale": crate::ui::access::text_scale(),
                     "turns_given": beat.turns_given.load(Relaxed),
                 });
             }

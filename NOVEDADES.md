@@ -2,6 +2,11 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## Todo más grande, si lo necesitas · diciembre de 2026
+
+- **El tamaño de texto de Windows** (Configuración › Accesibilidad) agranda ya todo LightDesktop, no solo el Director: la barra, los iconos y widgets del escritorio, el panel del reloj, los avisos, los menús, el portapapeles y el selector de ventanas. Se nota al momento, sin reiniciar.
+- **La barra crece como mucho la mitad más,** para no quitarte sitio. Lo demás, hasta donde quepa en tu pantalla.
+
 ## Varios monitores, bien puestos · diciembre de 2026
 
 - **Cada cosa en su sitio con pantallas de distinta escala:** la barra, el Director, el panel y el selector de ventanas salían a veces con otro tamaño o en otro lugar.

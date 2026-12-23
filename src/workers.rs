@@ -87,7 +87,7 @@ const LANGUAGE_BEAT: Duration = Duration::from_millis(400);
 const NETWORK_REST: Duration = Duration::from_secs(60);
 
 /// Los avisos que no esperan al ritmo de los repasos.
-const AT_ONCE: u32 = notice::ORDER | notice::SOUND | notice::NETWORK | notice::PLANS | notice::DRIVES;
+const AT_ONCE: u32 = notice::ORDER | notice::SOUND | notice::NETWORK | notice::PLANS | notice::DRIVES | notice::TEXT;
 
 /// El hilo de ventanas: cuáles hay abiertas, cuál está delante, el uso, el juego en marcha y lo que
 /// caduca. Duerme hasta que Windows avisa de algo (ver `platform::watch_windows`) o llega la hora de
@@ -146,6 +146,9 @@ fn shell_watcher(shared: Arc<Shared>) {
         let bits = platform::take_notices(AT_ONCE);
         if bits & notice::DRIVES != 0 {
             crate::drives::changed(&shared);
+        }
+        if bits & notice::TEXT != 0 {
+            shared.check_text_scale();
         }
         let pass = pace.due(REST, playing) <= now;
         if bits & notice::ORDER != 0 || pass || (disputed && last_beat + BEAT <= now) {

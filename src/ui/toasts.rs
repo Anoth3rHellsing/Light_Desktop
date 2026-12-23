@@ -1,6 +1,7 @@
 //! Los avisos (`/api/notify`, globos de la bandeja, USB…): una ventana pequeña, siempre encima y
 //! sin foco, en la esquina de la barra. Solo existe mientras hay alguno que enseñar.
 
+use super::access;
 use super::components::{self, Icon};
 use crate::platform::{self, Monitor};
 use crate::state::Shared;
@@ -25,8 +26,9 @@ const MARGIN: f32 = 12.0;
 /// Lo que cabe enseñar ahora y dónde va, calculado antes de crear la ventana.
 #[derive(Clone, PartialEq)]
 pub struct Stack {
-    /// En puntos lógicos del monitor principal.
+    /// En los puntos de su ventana, que está ampliada `zoom` veces.
     pub rect: Rect,
+    pub zoom: f32,
     px: [i32; 4],
     /// Avisos, del más cercano a la barra al más lejano, con su alto.
     items: Vec<(u64, f32)>,
@@ -51,10 +53,12 @@ impl ToastsUi {
     }
 }
 
-/// Título y texto ya partidos en líneas.
-fn texts(layout: impl Fn(egui::text::LayoutJob) -> Arc<Galley>, toast: &Toast) -> (Arc<Galley>, Option<Arc<Galley>>) {
-    let job = |text: &str, font, color, rows| {
-        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, TEXT_W);
+/// Título y texto ya partidos en líneas. `ratio`: lo que se amplía su ventana más que la que los mide; con
+/// la letra y el ancho así, salen los mismos píxeles, y por tanto las mismas líneas.
+fn texts(layout: impl Fn(egui::text::LayoutJob) -> Arc<Galley>, toast: &Toast, ratio: f32) -> (Arc<Galley>, Option<Arc<Galley>>) {
+    let job = |text: &str, mut font: egui::FontId, color, rows| {
+        font.size *= ratio;
+        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, TEXT_W * ratio);
         job.wrap.max_rows = rows;
         job.wrap.overflow_character = Some('…');
         layout(job)
@@ -88,7 +92,8 @@ pub fn under(monitor: &Monitor, rect: Rect) -> bool {
 }
 
 /// Los avisos que tocan ahora, o `None` si no hay o si algo a pantalla completa los hace esperar.
-pub fn stack(ctx: &egui::Context, shared: &Shared, monitor: &Monitor, bar_height: f32, top: bool, beside: Option<f32>) -> Option<Stack> {
+/// `beside`: el píxel donde empieza lo que haya abierto en su esquina.
+pub fn stack(ctx: &egui::Context, shared: &Shared, monitor: &Monitor, bar_height: f32, top: bool, beside: Option<i32>) -> Option<Stack> {
     if shared.widgets.read().toasts.is_empty() {
         return None;
     }
@@ -111,13 +116,18 @@ pub fn stack(ctx: &egui::Context, shared: &Shared, monitor: &Monitor, bar_height
     }
     // El panel rápido (y el menú de lo que haya por ahí) sale en la misma esquina: los avisos, a su lado.
     if let Some(left) = beside {
-        area[2] = area[2].min((left * monitor.scale) as i32);
+        area[2] = area[2].min(left);
     }
+    // Al lado de otra cosa queda menos sitio: antes que cortarse, crecen menos.
+    let width = (area[2] - area[0]) as f32 / monitor.scale;
+    let zoom = access::zoom(monitor, access::POPUP).min(width / (WIDTH + 2.0 * MARGIN)).max(1.0);
+    let monitor = &access::zoomed(monitor, zoom).monitor;
     let room = (area[3] - area[1]) as f32 / monitor.scale - 2.0 * MARGIN;
+    let ratio = zoom / access::zoom_of(ctx.viewport_id());
     let (mut items, mut height) = (Vec::new(), 0.0);
     for toast in &toasts {
-        let (title, message) = texts(|job| ctx.fonts_mut(|f| f.layout_job(job)), toast);
-        let h = height_of(title.size().y, message.map(|g| g.size().y)).ceil();
+        let (title, message) = texts(|job| ctx.fonts_mut(|f| f.layout_job(job)), toast, ratio);
+        let h = height_of(title.size().y / ratio, message.map(|g| g.size().y / ratio)).ceil();
         if !items.is_empty() && height + h > room {
             break;
         }
@@ -126,7 +136,7 @@ pub fn stack(ctx: &egui::Context, shared: &Shared, monitor: &Monitor, bar_height
     }
     let px = corner(area, monitor.scale, height, top);
     let at = |i: usize| px[i] as f32 / monitor.scale;
-    (!items.is_empty()).then(|| Stack { rect: Rect::from_min_max(pos2(at(0), at(1)), pos2(at(2), at(3))), px, items, top })
+    (!items.is_empty()).then(|| Stack { rect: Rect::from_min_max(pos2(at(0), at(1)), pos2(at(2), at(3))), zoom, px, items, top })
 }
 
 fn face(level: ToastLevel, accent: Color32) -> (Color32, Option<Icon>) {
@@ -227,7 +237,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut ToastsUi, stack
                 p.text(tile.center(), Align2::CENTER_CENTER, "!", theme::bold(17.0), color);
             }
         }
-        let (title, message) = texts(|job| p.layout_job(job), toast);
+        let (title, message) = texts(|job| p.layout_job(job), toast, 1.0);
         let mut text_y = rect.top() + 14.0;
         if message.is_none() {
             text_y += ((TILE - title.size().y) / 2.0).max(0.0);
@@ -304,6 +314,32 @@ mod tests {
         }
         // Un monitor más estrecho que el aviso.
         assert_eq!(corner([0, 0, 300, 600], 1.0, 80.0, false)[0], 0);
+    }
+
+    #[test]
+    fn a_larger_toast_is_measured_as_it_will_be_drawn() {
+        let mut store = crate::widgets::WidgetStore::default();
+        store.toast("El disco D: está casi lleno", &"Libera espacio o mueve carpetas grandes. ".repeat(4), ToastLevel::Info, 8);
+        let measure = |scale: f32, ratio: f32| {
+            let ctx = egui::Context::default();
+            theme::install_fonts(&ctx);
+            ctx.set_pixels_per_point(scale);
+            let mut sizes = Vec::new();
+            for _ in 0..2 {
+                let mut out = ctx.run_ui(Default::default(), |ui| {
+                    let (title, message) = texts(|job| ui.ctx().fonts_mut(|f| f.layout_job(job)), &store.toasts[0], ratio);
+                    let message = message.unwrap();
+                    sizes = vec![title.size().y / ratio, message.size().y / ratio, message.rows.len() as f32];
+                });
+                out.textures_delta.clear();
+            }
+            sizes
+        };
+        for (bar, toast) in [(1.5, 2.25), (1.25, 1.6), (1.5, 1.77)] {
+            for (a, b) in measure(bar, toast / bar).into_iter().zip(measure(toast, 1.0)) {
+                assert!((a - b).abs() < 0.1, "{bar} {toast}: {a} {b}");
+            }
+        }
     }
 
     #[test]

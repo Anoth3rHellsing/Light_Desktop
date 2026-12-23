@@ -4,6 +4,7 @@
 //!
 //! Sus filas se deciden una vez, al enseñarlo: nada se mueve bajo el ratón.
 
+use super::access::{self, Zoomed};
 use super::quick_panel::Popup;
 use super::{components, jump, settings};
 use crate::apps::identity::{AppRef, Opening};
@@ -414,7 +415,7 @@ impl Shared {
 }
 
 /// Lo llama la barra principal en cada vuelta: decide las filas en cuanto está la lista (o se ha
-/// esperado bastante) y devuelve en qué monitor y dónde va su ventana. `bar`: su alto y si está arriba.
+/// esperado bastante) y devuelve en qué monitor y dónde va su ventana, en los puntos de ella. `bar`: su alto y si está arriba.
 pub fn prepare(shared: &Shared, ctx: &egui::Context, monitors: &[Monitor], bar: Option<(f32, bool)>) -> Option<(usize, Rect)> {
     let mut slot = shared.menu.lock();
     let menu = slot.as_mut()?;
@@ -426,6 +427,8 @@ pub fn prepare(shared: &Shared, ctx: &egui::Context, monitors: &[Monitor], bar: 
         shared.close_menu(if gone { "ventana cerrada" } else { "sin barra" });
         return None;
     };
+    let Zoomed { monitor, from_bar, .. } = access::fit(monitor, access::POPUP);
+    let bar_height = bar_height * from_bar;
     let (list, loading) = menu.jump.as_deref().map_or((None, false), jump::current);
     let first = menu.rows.is_empty();
     if first {
@@ -462,7 +465,7 @@ pub fn prepare(shared: &Shared, ctx: &egui::Context, monitors: &[Monitor], bar: 
             shared.repaint_of(menu_viewport());
         }
     }
-    let rect = geometry(&menu.rows, menu.x, monitor, bar_height, top);
+    let rect = geometry(&menu.rows, menu.x * from_bar, &monitor, bar_height, top);
     menu.at = Some((rect, monitor.scale));
     Some((menu.monitor, rect))
 }
