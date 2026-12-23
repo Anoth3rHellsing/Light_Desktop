@@ -354,6 +354,9 @@ pub struct Popup {
     away: Option<Instant>,
     /// Fotogramas esperando a que la ventana exista de verdad.
     waited: u32,
+    /// Desde cuándo está en pantalla: en un equipo lento, o en una pantalla muy grande, puede tardar
+    /// segundos en salir, y contando desde que se pide no quedaba tiempo de recuperar el foco.
+    shown: Option<Instant>,
     /// Veces que se le ha devuelto el foco al abrirse.
     retaken: u32,
 }
@@ -380,6 +383,7 @@ impl Popup {
             // Al crecer, sin quitarle el foco a quien lo tenga.
             if platform::place_panel(title, at, !self.had_focus) {
                 self.placed = Some(at);
+                self.shown.get_or_insert_with(Instant::now);
             }
         }
         use platform::PanelFocus;
@@ -401,7 +405,7 @@ impl Popup {
             PanelFocus::Other => {
                 self.pressed |= platform::mouse_pressed();
                 // Recién abierto y sin que nadie haya pulsado nada, tampoco es que se haya ido a otra cosa.
-                if self.retaken < 3 && !self.pressed && opened.elapsed() < Duration::from_secs(2) {
+                if self.retaken < 3 && !self.pressed && self.shown.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
                     self.retaken += 1;
                     platform::place_panel(title, at, true);
                 }
