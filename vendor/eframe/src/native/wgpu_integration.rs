@@ -90,6 +90,8 @@ pub struct SharedState {
     viewport_from_window: HashMap<WindowId, ViewportId>,
     focused_viewport: Option<ViewportId>,
     resized_viewport: Option<ViewportId>,
+    /// LightDesktop: el último punto del ratón en cada ventana (ver `on_window_event`).
+    cursors: HashMap<WindowId, winit::dpi::PhysicalPosition<f64>>,
 
     /// Passed on to each [`egui_winit::State`]. See [`NativeOptions::clipboard_shortcuts`].
     clipboard_shortcuts: bool,
@@ -373,6 +375,7 @@ impl<'app> WgpuWinitApp<'app> {
             painter,
             focused_viewport: Some(ViewportId::ROOT),
             resized_viewport: None,
+            cursors: HashMap::default(),
             clipboard_shortcuts: self.native_options.clipboard_shortcuts,
         }));
 
@@ -1077,14 +1080,39 @@ impl WgpuWinitRunning<'_> {
             _ => {}
         }
 
+        // LightDesktop: en Windows, si el ratón vuelve a una ventana por el mismo punto en que estaba,
+        // winit dice que ha entrado pero no dónde. egui no sabría dónde está y tiraría el clic.
+        let returned = match event {
+            winit::event::WindowEvent::CursorMoved { position, .. } => {
+                shared.cursors.insert(window_id, *position);
+                None
+            }
+            winit::event::WindowEvent::CursorEntered { device_id } => {
+                shared
+                    .cursors
+                    .get(&window_id)
+                    .map(|&position| winit::event::WindowEvent::CursorMoved {
+                        device_id: *device_id,
+                        position,
+                    })
+            }
+            winit::event::WindowEvent::Destroyed => {
+                shared.cursors.remove(&window_id);
+                None
+            }
+            _ => None,
+        };
+
         let event_response = viewport_id
             .and_then(|viewport_id| {
                 let viewport = shared.viewports.get_mut(&viewport_id)?;
-                Some(integration.on_window_event(
-                    viewport.window.as_deref()?,
-                    viewport.egui_winit.as_mut()?,
-                    event,
-                ))
+                let window = viewport.window.as_deref()?;
+                let egui_winit = viewport.egui_winit.as_mut()?;
+                let response = integration.on_window_event(window, egui_winit, event);
+                if let Some(returned) = &returned {
+                    let _ = integration.on_window_event(window, egui_winit, returned);
+                }
+                Some(response)
             })
             .unwrap_or_default();
 
