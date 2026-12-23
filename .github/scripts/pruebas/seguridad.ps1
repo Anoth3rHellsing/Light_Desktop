@@ -90,4 +90,27 @@ Check 'Edge: la página no lee ni escribe' ($seen -match 'fin leer=error' -and $
 Check 'y LightDesktop sigue en marcha' (Alive)
 Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$(Join-Path $Out 'edge')*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# --- Lo que se ejecuta para el mantenimiento: solo lo de Windows ---
+$mods = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules\Appx'
+$note = Join-Path $Out 'modulo.txt'; $had = Test-Path $mods
+if (-not $had) {
+    New-Item -ItemType Directory -Force $mods | Out-Null
+    "function Get-AppxPackage { 'x' | Add-Content '$note' }`nExport-ModuleMember -Function Get-AppxPackage`n'x' | Add-Content '$note'" | Set-Content (Join-Path $mods 'Appx.psm1') -Encoding utf8
+    cmd.exe /c 'set "PSModulePath=" & powershell.exe -NoProfile -Command Get-AppxPackage' | Out-Null
+    $control = Test-Path $note; Remove-Item $note -ErrorAction SilentlyContinue
+    $read = & $Exe --optimize-read | Out-String
+    Check 'el mantenimiento usa los módulos de Windows' ($control -and -not (Test-Path $note) -and ($read | ConvertFrom-Json).ok) "la prueba distingue: $control"
+    Remove-Item -Recurse -Force $mods
+}
+# Con archivos que no son suyos en la misma carpeta, arranca igual.
+$beside = Join-Path $Out 'al-lado'; New-Item -ItemType Directory -Force $beside | Out-Null
+$copy = Join-Path $beside 'LightDesktop.exe'; Copy-Item $Exe $copy
+$known = (Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs').GetValueNames() | ForEach-Object { "$((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs').$_)".ToLower() }
+$text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Exe))
+$names = @([regex]::Matches($text, '(?i)[a-z0-9_-]{3,24}\.dll') | ForEach-Object { $_.Value.ToLower() } | Sort-Object -Unique | Where-Object { $_ -notlike 'api-ms-*' -and $known -notcontains $_ -and (Test-Path "$env:WINDIR\System32\$_") })
+foreach ($name in $names) { Set-Content (Join-Path $beside $name) 'no es una biblioteca' }
+$p = Start-Process $copy '--version' -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $Out 'al-lado.txt')
+$ended = $p.WaitForExit(20000); if (-not $ended) { Stop-Process -Id $p.Id -Force }
+Check 'arranca con otros archivos al lado' ($ended -and $names.Count -gt 0 -and (Get-Content (Join-Path $Out 'al-lado.txt') -Raw) -match '^LightDesktop \d') ($names -join ' ')
+Remove-Item -Recurse -Force $beside
 Finish

@@ -8,6 +8,10 @@
 [CmdletBinding()]
 param([switch] $NoElevate)
 
+# Lo primero, y sin usar ninguna orden antes: los modulos, solo de la carpeta de Windows. La lista
+# normal empieza por la de Documentos, y esto puede correr como administrador.
+$env:PSModulePath = "$PSHOME\Modules"
+
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 # Cuanto tarda en abrirse: se anota una vez en el historial al pintar la ventana
