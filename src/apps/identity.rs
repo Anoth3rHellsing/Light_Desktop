@@ -26,6 +26,8 @@ pub struct Identity {
     /// Claves de icono: el que declara y el que lleva puesto la ventana.
     pub icon: String,
     pub own_icon: String,
+    /// Windows ya la tiene entre sus aplicaciones, aunque el catálogo aún no: se acaba de instalar.
+    pub installed: bool,
     /// Su marco lo pone el anfitrión de las de la Tienda.
     pub hosted: bool,
 }
@@ -137,6 +139,7 @@ pub fn resolve(catalog: &Catalog, who: &Identity, exe: &str) -> AppRef {
                 declared,
                 icon: first([&who.icon, &who.own_icon, exe]),
                 open: match who.command.as_str() {
+                    "" if who.installed => Some(Opening::App(Launch::AppsFolder(who.window.clone()))),
                     "" if other || who.hosted || exe.is_empty() => None,
                     "" => Some(Opening::App(Launch::Path(exe.to_string()))),
                     command => Some(Opening::Command(command.to_string())),
@@ -389,6 +392,9 @@ mod tests {
         let site = resolve(&catalog, &window("Chrome.chat.ejemplo.es_sala.UserData.Profile1"), CHROME);
         assert_eq!((site.name.as_str(), site.counted.as_deref()), ("chat.ejemplo.es", Some("chat.ejemplo.es")));
         assert_eq!(resolve(&catalog, &window("Chrome._crx_otra"), CHROME).name, "");
+        // Recién instalada: Windows ya la conoce.
+        let new = resolve(&catalog, &Identity { name: "Otra".into(), installed: true, ..window("Chrome._crx_otra") }, CHROME);
+        assert_eq!((new.name.as_str(), new.open), ("Otra", Some(Opening::App(Launch::AppsFolder("Chrome._crx_otra".into())))));
         // Otro perfil es el mismo navegador.
         assert_eq!(resolve(&catalog, &window("Chrome.UserData.Profile1"), CHROME), browser);
 

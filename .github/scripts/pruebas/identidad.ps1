@@ -218,18 +218,22 @@ foreach ($browser in $browsers) {
         if ($item) { Start-Process "shell:AppsFolder\$($item.Path)" } else { Start-Process $browser.path -ArgumentList ($common + @("--app-id=$($dir.Name -replace '^_crx_', '')")) }
         [void](WaitFor { (Webs).Count -ge 1 } 25); $installed = (Webs)[0]
         [void](WaitFor { (ButtonOf $installed).name -match '^Notas' -and (ButtonOf $installed).own_icon } 25); $i = ButtonOf $installed
-        Check "$name`: una web instalada" ($i.key -ne (ButtonOf $normal).key -and $i.name -match '^Notas' -and $i.own_icon) (Show $i)
-        [void](OpenMenu $installed); Shot "web-instalada-$name"; $kinds = @((Menu).rows | ForEach-Object kind) -join ' '
-        if ($item) { Check "$name`: su menú abre otra" ($kinds -match 'open') $kinds } else { Dato "$name`: su menú" $kinds }
-        [T]::Tap(0x1B); Start-Sleep -Milliseconds 500
+        Check "$name`: una web instalada" ($i.key -ne (ButtonOf $normal).key -and $i.exe -eq "$name.exe" -and $i.name -match '^Notas' -and $i.own_icon) (Show $i)
+        [void](OpenMenu $installed); Shot "web-instalada-$name"; $kinds = @((Menu).rows | ForEach-Object kind) -join ' '; $many = (Webs).Count
+        if ($item) {
+            Pick 'open'; $two = WaitFor { (Webs).Count -gt $many } 15
+            Check "$name`: su menú abre otra" ($two -and (WaitFor { (ButtonOf $installed).windows.Count -eq $many + 1 } 6)) ("{0} · {1}" -f $kinds, (Show (ButtonOf $installed)))
+        } else { Dato "$name`: su menú" $kinds; [T]::Tap(0x1B); Start-Sleep -Milliseconds 500 }
     } else { Shot "web-$name" }
     Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     if ($had) { Remove-ItemProperty $browser.policy -Name WebAppInstallForceList } else { Remove-Item $browser.policy -Recurse -Force }
     [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', '')).Count -eq 0 } 10)
+    # Para que la del siguiente no se confunda con esta.
+    Get-ChildItem ([Environment]::GetFolderPath('Programs')), ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter 'Notas*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force
+    Get-AppxPackage 'localhost-*' | Remove-AppxPackage -ErrorAction SilentlyContinue
+    if (-not (WaitFor { -not (Installed) } 15)) { Dato "$name`: queda en Windows" (Installed).Path }
     if (-not $hadData) { Remove-Item $browser.data -Recurse -Force -ErrorAction SilentlyContinue }
 }
-Get-ChildItem ([Environment]::GetFolderPath('Programs')), ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter 'Notas*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force
-Get-AppxPackage 'localhost-*' | Remove-AppxPackage -ErrorAction SilentlyContinue
 
 # ===== De la Tienda =====
 Dato 'empaquetadas que hay' @(Get-StartApps | Where-Object { $_.AppID -match '!' } | ForEach-Object { "$($_.Name) = $($_.AppID)" })

@@ -211,8 +211,17 @@ unsafe fn ask(hwnd: isize, process: u32, exe: &str) -> Answer {
     if who.name.is_empty() && !packaged.is_empty() {
         who.name = name_in_apps_folder(packaged);
     }
-    // Una web instalada sin acceso directo no dice cómo se llama, pero su título empieza por ahí.
-    if who.name.is_empty() && who.window.contains("._crx_") {
+    // Una web instalada no dice cómo se llama ni cómo se abre, pero Windows la tiene en su lista.
+    let web = who.window.contains("._crx_");
+    if !hosted && (web || who.window.contains('!')) && who.command.is_empty() {
+        let name = name_in_apps_folder(&who.window);
+        who.installed = !name.is_empty();
+        if who.installed && who.name.is_empty() {
+            who.name = name;
+        }
+    }
+    // Sin acceso directo, ni eso; su título empieza por su nombre.
+    if web && who.name.is_empty() {
         let mut title = [0u16; 256];
         let len = InternalGetWindowText(window, &mut title).max(0) as usize;
         who.name = String::from_utf16_lossy(&title[..len]).split(" - ").next().unwrap_or_default().trim().to_string();
