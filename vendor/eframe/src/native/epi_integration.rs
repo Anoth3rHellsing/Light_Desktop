@@ -421,7 +421,13 @@ impl EpiIntegration {
         app: &mut dyn epi::App,
         new_input: egui::RawInput,
     ) -> egui::RawInput {
-        let mut raw_input = core::mem::take(&mut self.pending_raw_input);
+        // LightDesktop: lo guardado es de la ventana raíz. Dárselo a la primera que se dibuje, sea la que
+        // sea, le quitaría a la raíz sus clics.
+        let mut raw_input = if self.pending_raw_input.viewport_id == new_input.viewport_id {
+            core::mem::take(&mut self.pending_raw_input)
+        } else {
+            egui::RawInput::default()
+        };
         raw_input.append(new_input); // The new input wins where they overlap
 
         raw_input.time = Some(self.beginning.elapsed().as_secs_f64());
