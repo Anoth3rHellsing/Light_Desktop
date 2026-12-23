@@ -113,7 +113,7 @@ function Back([string]$name) { if (-not (Here $name)) { Set-Content (Join-Path $
 # Un trozo de escritorio sin iconos ni ventanas.
 $empty = @(720, 900)
 # Cómo va: lo pedido, lo que ha llegado, lo elegido y quién tiene el teclado.
-function How() { $d = Drawn; "$($d.last) · deshacer: $($d.can_undo) · elegido: $(Chosen) · delante: $(Front)" }
+function How() { $d = Drawn; "$($d.last) · deshacer: $($d.can_undo) · elegido: $(Chosen) · último clic: $($d.seen -join ',') · delante: $(Front)" }
 function Drawn() { (State).shell.desktop.drawn }
 function Icon([string]$name) { @((Drawn).icons) | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
 function At([string]$name) { $r = (Icon $name).rect; if (-not $r) { Dato 'no está a la vista' $name; return , $empty }; , @([int](($r[0] + $r[2]) / 2), [int]($r[1] + 28)) }
@@ -229,8 +229,8 @@ Check 'menu' ($open -and $items.Count -ge 8 -and $subs.Count -ge 1 -and $alive -
 [void](WaitFor { $null -eq (Icon 'LDp-entretanto.txt') } 5); [void](OpenMenu 'LDp-b.txt'); $found = PickMenu 'P*roperties*'
 $props = WaitFor { @(Dialogs | Where-Object { [E]::Title($_) -like 'LDp-b*' }).Count } 10; Shot 'propiedades'
 Dialogs | ForEach-Object { [E]::Close($_) }; [void](WaitFor { (Dialogs).Count -eq 0 } 5)
-[void](OpenMenu 'LDp-b.txt'); $renames = (PickMenu 'Rename*') -and (WaitFor { (Drawn).renaming } 5); Key $esc
-Check 'menu-ordenes' ($found -and $props -and $renames) "Propiedades: $props · Cambiar nombre, en su sitio: $renames · $(How)"
+[void](OpenMenu 'LDp-b.txt'); $renames = (PickMenu 'Rename*') -and (WaitFor { (Drawn).renaming } 5); $how = How; Key $esc
+Check 'menu-ordenes' ($found -and $props -and $renames) "Propiedades: $props · Cambiar nombre, en su sitio: $renames · $how · clic en $((At 'LDp-b.txt') -join ',')"
 
 # --- Arrastrar ---
 function Drag([int[]]$from, [int[]]$to, [string]$shot = '') { Press $from[0] $from[1]; [T]::Glide($from[0], $from[1], $to[0], $to[1]); Start-Sleep -Milliseconds 700; $script:over = (Drawn).over; if ($shot) { Shot $shot }; [T]::Release(); Start-Sleep -Milliseconds 300 }

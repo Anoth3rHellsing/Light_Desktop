@@ -211,6 +211,10 @@ struct Press {
 pub struct IconsUi {
     selection: Selection,
     press: Option<Press>,
+    /// El elemento en el que se ha pulsado el botón derecho.
+    menu_on: Option<String>,
+    /// Dónde ha visto el último clic, en píxeles de pantalla (para las pruebas).
+    seen: Option<[i32; 2]>,
     /// De dónde sale el recuadro y lo que ya estaba elegido (con Ctrl se suma).
     marquee: Option<(Pos2, BTreeSet<String>)>,
     carrying: bool,
@@ -428,6 +432,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
         }
     }
     let was_focused = std::mem::replace(&mut state.was_focused, focused);
+    let field = state.rename.as_ref().map_or(Rect::NOTHING, |rename| rename.field);
+    let mine = |at: Pos2| ctx.layer_id_at(at) == Some(ui.layer_id()) && !field.contains(at);
     // Qué se ha pulsado, con las teclas que había en ese momento.
     let pressed = ui.input(|i| {
         i.events.iter().rev().find_map(|event| match event {
@@ -435,7 +441,20 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
             _ => None,
         })
     });
-    if pressed.is_some() {
+    // El menú sale al soltar donde se pulsó, se tarde lo que se tarde, como en Windows: egui tiene un
+    // tope de tiempo, y dibujando despacio se pasa.
+    let mut menu_at: Option<(Option<String>, Pos2)> = None;
+    for event in ui.input(|i| i.events.clone()) {
+        let egui::Event::PointerButton { button: PointerButton::Secondary, pressed, pos, .. } = event else { continue };
+        let path = state.spots.iter().find(|(_, rect)| rect.contains(pos)).map(|(path, _)| path.clone());
+        if pressed {
+            state.menu_on = path.filter(|_| mine(pos));
+        } else {
+            menu_at = Some((state.menu_on.take().filter(|on| Some(on) == path.as_ref()), pos));
+        }
+    }
+    if let Some((_, _, at)) = pressed {
+        state.seen = Some(to_screen(origin, at, ctx.pixels_per_point()));
         state.rename_at = None;
         state.before = None;
     }
@@ -444,8 +463,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
     }
     // En un equipo lento, pulsar y empezar a arrastrar llegan en el mismo fotograma, y egui daría por
     // pulsado lo que haya debajo del ratón al final: se llevaría otro archivo. Vale dónde se pulsó.
-    let field = state.rename.as_ref().map_or(Rect::NOTHING, |rename| rename.field);
-    let mine = |at: Pos2| ctx.layer_id_at(at) == Some(ui.layer_id()) && !field.contains(at);
     let pressed_at = pressed.filter(|(button, _, at)| *button == PointerButton::Primary && mine(*at)).map(|(_, _, at)| at);
     if pressed_at.is_some() {
         state.press = None;
@@ -527,8 +544,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
                 state.press = Some(Press { path: item.path.clone(), at, was, ctrl, shift, focused: was_focused && focused && !renaming });
                 state.selection.press(&order, &item.path, ctrl, shift);
             }
-            let secondary = pressed.is_some_and(|(button, ..)| button == PointerButton::Secondary);
-            if secondary && (resp.is_pointer_button_down_on() || resp.secondary_clicked()) {
+            if pressed.is_some_and(|(button, _, at)| button == PointerButton::Secondary && cell.contains(at) && mine(at)) {
                 if was {
                     state.selection.cursor = Some(item.path.clone());
                 } else {
@@ -549,11 +565,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
                 state.rename_at = None;
                 run(shared, DeskOp::Open(vec![item.path.clone()]));
             }
-            if resp.secondary_clicked() {
-                if let Some(at) = resp.interact_pointer_pos() {
-                    let paths = state.selection.paths(&order);
-                    run(shared, DeskOp::Menu { paths, at: to_screen(origin, at, ctx.pixels_per_point()), extended: shift });
-                }
+            if let Some((_, at)) = menu_at.take_if(|(on, _)| on.as_ref() == Some(&item.path)) {
+                let paths = state.selection.paths(&order);
+                run(shared, DeskOp::Menu { paths, at: to_screen(origin, at, ctx.pixels_per_point()), extended: shift });
             }
             if let (Some(marquee), Some((_, base))) = (marquee, &state.marquee) {
                 let inside = marquee.intersects(cell.shrink(8.0));
@@ -791,6 +805,7 @@ fn publish(state: &mut IconsUi, monitor: usize, origin: [i32; 2], scale: f32, it
         "renaming": state.rename.as_ref().map(|rename| rename.text.as_str()),
         "cut": state.cut.as_ref().map_or(0, |(paths, _)| paths.len()),
         "carrying": state.carrying,
+        "seen": state.seen,
         "bin": items.iter().find(|item| item.path == platform::BIN).map(|item| item.icon.rsplit('?').next().unwrap_or_default()),
     });
 }
