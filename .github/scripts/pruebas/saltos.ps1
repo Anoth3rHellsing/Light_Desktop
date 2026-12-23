@@ -156,10 +156,11 @@ if ($target) {
     Check 'un fichero roto no lo tumba' ($null -ne $a -and $null -ne $b) ("tareas: {0} y {1}" -f @($a.tasks).Count, @($b.tasks).Count)
 }
 
-# Cuántos píxeles claros hay en la primera fila del menú.
+# Cuántos píxeles claros hay en la segunda fila del menú: la primera cae sobre el borde de la ficha, que ya
+# es claro con el ratón encima, y daba por visto un menú que aún no estaba.
 function Ink() {
     $bmp = New-Object System.Drawing.Bitmap 60, 20; $g = [System.Drawing.Graphics]::FromImage($bmp); $n = 0
-    try { $g.CopyFromScreen(395, 253, 0, 0, $bmp.Size); for ($x = 0; $x -lt 60; $x++) { for ($y = 0; $y -lt 20; $y++) { if ($bmp.GetPixel($x, $y).G -gt 120) { $n++ } } } } finally { $g.Dispose(); $bmp.Dispose() }
+    try { $g.CopyFromScreen(395, 326, 0, 0, $bmp.Size); for ($x = 0; $x -lt 60; $x++) { for ($y = 0; $y -lt 20; $y++) { if ($bmp.GetPixel($x, $y).G -gt 120) { $n++ } } } } finally { $g.Dispose(); $bmp.Dispose() }
     $n
 }
 
