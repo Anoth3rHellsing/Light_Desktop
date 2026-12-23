@@ -193,6 +193,10 @@ unsafe extern "system" fn hook_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
     if msg == WM_DISPLAYCHANGE || (msg == WM_SETTINGCHANGE && wparam.0 as u32 == SPI_SETWORKAREA.0) {
         notice(crate::platform::notice::WINDOWS);
     }
+    if msg == WM_DEVICECHANGE && crate::platform::is_shell() {
+        drives::device_changed(wparam.0 as u32, lparam.0);
+        return LRESULT(1);
+    }
     // Como gestor de tareas del sistema, la orden "abre el menú de inicio" puede llegar aquí
     // en lugar de a la ventana de shell.
     if msg == WM_SYSCOMMAND && (wparam.0 & 0xFFF0) as u32 == SC_TASKLIST {
@@ -235,6 +239,7 @@ unsafe fn create_hook_window(shell: bool) -> bool {
     SHELL_HOOK.store(RegisterWindowMessageW(w!("SHELLHOOK")), Ordering::Relaxed);
     if shell {
         TASKMAN.store(become_task_manager(hwnd), Ordering::Relaxed);
+        drives::start_drives();
     }
     RegisterShellHookWindow(hwnd).as_bool()
 }

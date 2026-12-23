@@ -78,6 +78,10 @@ pub fn notice_counts() -> [u32; 4] {
 pub fn refresh_marks(_windows: &mut [WinInfo]) {}
 
 pub fn snapshot() -> ShellSnapshot {
+    static DRIVE: std::sync::Once = std::sync::Once::new();
+    if std::env::var("LD_PREVIEW_DRIVE").is_ok() {
+        DRIVE.call_once(|| notice(super::notice::DRIVES));
+    }
     let monitors = monitors();
     let second = monitors.len().min(2) - 1;
     let progress = std::env::var("LD_PREVIEW_PROGRESS").is_ok();
@@ -155,6 +159,21 @@ pub fn activate_window(_hwnd: isize) {}
 pub fn bring_window(_hwnd: isize) {}
 pub fn preview_count() -> usize {
     0
+}
+/// LD_PREVIEW_DRIVE: al arrancar llega una unidad (ver `snapshot`).
+pub fn take_drive_changes() -> Vec<crate::drives::Change> {
+    vec![crate::drives::Change { came: 1 << 4, gone: 0 }]
+}
+pub fn drive_look(_letter: char) -> (String, super::DriveState) {
+    ("FOTOS 2026".into(), super::DriveState::Removable)
+}
+pub fn drive_left(_letter: char) {}
+pub fn discs() -> Vec<crate::system::DiskInfo> {
+    Vec::new()
+}
+pub fn open_drive(letter: char) -> bool {
+    eprintln!("[vista previa] abrir la unidad {letter}");
+    true
 }
 pub fn eject(_mount: &str) -> Result<(), String> {
     Err("solo en Windows".into())

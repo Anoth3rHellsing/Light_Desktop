@@ -6,7 +6,7 @@
 //! identificador después de enseñar la ventana, así que se repite unas pocas veces al principio y,
 //! más tarde, cuando se activa. Nunca de forma periódica.
 
-use super::jumplist::{id_from_exe, id_of_package, indirect, property, text_of, APP_USER_MODEL, KEY_APP_ID};
+use super::jumplist::{id_from_exe, id_of_package, indirect, property, APP_USER_MODEL, KEY_APP_ID};
 use super::*;
 use crate::apps::identity::{is_host, runs_scripts, script_of, Identity};
 use parking_lot::{Condvar, MutexGuard};

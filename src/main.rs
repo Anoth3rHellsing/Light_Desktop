@@ -10,6 +10,7 @@ mod boots;
 mod brakes;
 mod clipboard;
 mod config;
+mod drives;
 mod mcp;
 mod optimize;
 mod platform;

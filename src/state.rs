@@ -345,6 +345,8 @@ pub struct Shared {
     pub layout_rev: AtomicU64,
     /// Repasos de ventanas desde el arranque (diagnóstico).
     pub passes: AtomicU64,
+    /// Los discos han cambiado y hay que volver a mirarlos.
+    pub disks_stale: AtomicBool,
     pub bells: Bells,
     desktop_due: Mutex<Option<Instant>>,
     pub icons: IconCache,
@@ -506,6 +508,7 @@ impl Shared {
             config_rev: AtomicU64::new(0),
             layout_rev: AtomicU64::new(0),
             passes: AtomicU64::new(0),
+            disks_stale: AtomicBool::new(false),
             bells: Bells::default(),
             desktop_due: Mutex::default(),
             icons: IconCache::default(),
@@ -856,6 +859,12 @@ impl Shared {
     pub fn toast(&self, title: &str, message: &str, level: crate::widgets::ToastLevel, seconds: u64, link: Option<crate::widgets::ToastLink>) {
         self.widgets.write().toast_to(title, message, level, seconds, link);
         self.repaint_bar();
+    }
+
+    /// Que los discos se miren ya, sin esperar a la próxima medida.
+    pub fn measure_disks(&self) {
+        self.disks_stale.store(true, Ordering::Relaxed);
+        self.bells.metrics.ring();
     }
 
     /// Expulsa una unidad extraíble y dice cómo ha ido.
