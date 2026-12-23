@@ -624,6 +624,35 @@ unsafe fn native_height(bounds: &RECT) -> i32 {
     here.map(|r| r.bottom - r.top).max().unwrap_or(0)
 }
 
+/// Cuando Explorer pierde así el modo, lo cuenta con un mensaje («ya hay una barra oculta en ese lado
+/// de la pantalla»). Quien usa LightDesktop no ha ocultado nada: se le contesta por él. Solo a ese: un
+/// aviso de un botón, sin nada que rellenar, del proceso y del hilo de la barra de Windows.
+unsafe fn dismiss_autohide_notice() {
+    let Some(tray) = tray_window() else { return };
+    let thread = GetWindowThreadProcessId(tray, None);
+    for notice in foreign_windows_of_class(w!("#32770")) {
+        let taskbar_owns = || GetWindow(notice, GW_OWNER).is_ok_and(|owner| native_taskbars().contains(&owner));
+        if IsWindowVisible(notice).as_bool() && (GetWindowThreadProcessId(notice, None) == thread || taskbar_owns()) && is_plain_notice(notice) {
+            let _ = PostMessageW(Some(notice), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Un mensaje con un solo botón y texto; «Ejecutar» y los demás cuadros de Explorer tienen más cosas.
+unsafe fn is_plain_notice(hwnd: HWND) -> bool {
+    let (mut buttons, mut after) = (0, None);
+    for _ in 0..16 {
+        let Ok(child) = FindWindowExW(Some(hwnd), after, PCWSTR::null(), PCWSTR::null()) else { break };
+        match class_of(child).as_str() {
+            "Button" => buttons += 1,
+            "Static" => {}
+            _ => return false,
+        }
+        after = Some(child);
+    }
+    buttons == 1
+}
+
 unsafe fn check_gap(bar: &mut BarState, placement: &BarPlacement, bounds: &RECT) {
     let Some((done, at)) = bar.checks else { return };
     if Instant::now() < at {
@@ -636,15 +665,22 @@ unsafe fn check_gap(bar: &mut BarState, placement: &BarPlacement, bounds: &RECT)
         bar.fixes = (Some(*placement), 0);
     }
     let next = Instant::now() + GAP_CHECK;
-    if !(ours || theirs) || bar.fixes.1 >= GAP_FIXES {
+    if placement.native_hidden {
+        dismiss_autohide_notice();
+    }
+    // Al cambiar de monitor principal, Explorer saca a veces sus barras del modo «ocultar
+    // automáticamente» y vuelven a guardarse sitio aunque no se vean.
+    let lost = placement.native_hidden && NATIVE.lock().original_autohide.is_some() && !taskbar_autohide();
+    if !(ours || theirs || lost) || bar.fixes.1 >= GAP_FIXES {
         bar.checks = (done + 1 < GAP_CHECKS).then_some((done + 1, next));
         return;
     }
     bar.fixes.1 += 1;
     bar.checks = Some((0, next));
-    if theirs {
-        // Quitarle y ponerle «ocultar automáticamente» también lo arregla, pero con varios monitores
-        // Explorer saca un mensaje («ya hay una barra oculta en ese lado»).
+    if lost {
+        set_taskbar_autohide(true);
+    } else if theirs {
+        // Sigue en ese modo, pero la zona de trabajo se quedó como estaba.
         let free = if top { RECT { bottom: bounds.bottom, ..work } } else { RECT { top: bounds.top, ..work } };
         set_work_area(*bounds, free);
     }

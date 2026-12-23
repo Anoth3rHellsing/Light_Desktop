@@ -25,11 +25,14 @@ public static class S {
         return list.ToArray();
     }
     // Mensajes de Windows en pantalla («ya hay una barra oculta en ese lado»): nadie los ha pedido.
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int p);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
     // `before`: los que ya tenía la máquina al empezar.
     public static List<long> before = new List<long>();
     public static string[] Messages(bool start) {
         var list = new List<string>();
-        EnumWindows((h, l) => { var s = new System.Text.StringBuilder(200); GetClassNameW(h, s, 200); if (s.ToString() == "#32770" && IsWindowVisible(h) && !before.Contains((long)h)) { if (start) before.Add((long)h); GetWindowTextW(h, s, 200); list.Add("«" + s + "»"); } return true; }, IntPtr.Zero);
+        EnumWindows((h, l) => { var s = new System.Text.StringBuilder(200); GetClassNameW(h, s, 200); if (s.ToString() == "#32770" && IsWindowVisible(h) && !before.Contains((long)h)) { if (start) before.Add((long)h); GetWindowTextW(h, s, 200); var o = GetWindow(h, 4); var c = new System.Text.StringBuilder(80); GetClassNameW(o, c, 80); int p; list.Add("«" + s + "» de " + c + ", hilo " + GetWindowThreadProcessId(h, out p) + (GetWindowThreadProcessId(FindWindowW("Shell_TrayWnd", null), out p) == GetWindowThreadProcessId(h, out p) ? " (el de la barra)" : "")); } return true; }, IntPtr.Zero);
         return list.ToArray();
     }
     public static string Front() { var s = new System.Text.StringBuilder(200); GetWindowTextW(GetForegroundWindow(), s, 200); return s.ToString(); }
@@ -211,7 +214,7 @@ function Post([string]$path, $body = $null) { Invoke-RestMethod "http://127.0.0.
 function Gone([string]$title) { WaitFor { -not [T]::Seen($title) } 6 }
 # Con Esc tiene que irse: si no, es que se abrió sin el teclado (y taparía lo que se prueba después).
 function Closes([string]$name, [string]$title) {
-    $front = [S]::Front(); if (-not (Gone $title)) { Check "$name-esc" $false "sigue abierto · delante: $front, y ahora $([S]::Front()) · $((State).shell.switcher | ConvertTo-Json -Compress -Depth 4)" }
+    $front = [S]::Front(); if (-not (Gone $title)) { Check "$name-esc" $false "sigue abierto · delante: $front, y ahora $([S]::Front()) · $((State).shell | Select-Object switcher, panel | ConvertTo-Json -Compress -Depth 5)" }
 }
 # ¿Se ve en blanco? Recién abierta, una ventana sin dibujar todavía lo estaría.
 function Blank([string]$title) {
