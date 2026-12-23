@@ -2,7 +2,7 @@
 # sin él, y si la tecla sola se puede quedar sin un gancho de teclado.
 param([string]$Exe, [string]$Out)
 . (Join-Path $PSScriptRoot 'comun.ps1')
-Add-Type -ReferencedAssemblies System.Threading.Thread, System.Diagnostics.Process, System.Collections, System.ComponentModel.Primitives @"
+Add-Type @"
 using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class S {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
