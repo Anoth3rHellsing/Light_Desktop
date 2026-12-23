@@ -13,6 +13,36 @@ public static class HC {
     public static bool Set(uint flags) { var i = new Info(); i.size = Marshal.SizeOf(i); Spi(0x42, i.size, ref i, 0); i.flags = flags; return Spi(0x43, i.size, ref i, 0); }
 }
 "@
+Add-Type @"
+using System; using System.Collections.Generic; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text;
+public static class Threads {
+    [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, int id);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr h, out IntPtr text);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationThread(IntPtr h, int what, out IntPtr value, int size, IntPtr got);
+    // Milisegundos de CPU de cada hilo, por su nombre o, si no tiene, por la biblioteca que lo creó.
+    public static Dictionary<string, double> Times(int pid) {
+        var result = new Dictionary<string, double>();
+        var process = Process.GetProcessById(pid);
+        var modules = new List<ProcessModule>(); foreach (ProcessModule m in process.Modules) modules.Add(m);
+        foreach (ProcessThread t in process.Threads) {
+            string name = ""; IntPtr h = OpenThread(0x0840, false, t.Id);
+            if (h != IntPtr.Zero) {
+                IntPtr text; if (GetThreadDescription(h, out text) >= 0) { name = Marshal.PtrToStringUni(text); LocalFree(text); }
+                if (String.IsNullOrEmpty(name)) {
+                    IntPtr start; NtQueryInformationThread(h, 9, out start, IntPtr.Size, IntPtr.Zero);
+                    foreach (var m in modules) { long d = start.ToInt64() - m.BaseAddress.ToInt64(); if (d >= 0 && d < m.ModuleMemorySize) name = "(" + m.ModuleName + ")"; }
+                }
+                CloseHandle(h);
+            }
+            double ms = 0; try { ms = t.TotalProcessorTime.TotalMilliseconds; } catch {}
+            double old; result.TryGetValue(name ?? "", out old); result[name ?? ""] = old + ms;
+        }
+        return result;
+    }
+}
+"@
 $title = 'LightDesktop Director'
 $A = [System.Windows.Automation.AutomationElement]
 function Post([string]$path, $body = @{}) { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body ($body | ConvertTo-Json) -TimeoutSec 10 | Out-Null }
@@ -57,7 +87,15 @@ $env:LIGHTDESKTOP_NEWS = 'off'
 function Mem() { $p = Get-Process LightDesktop | Sort-Object WorkingSet64 -Descending | Select-Object -First 1; [math]::Round((Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)" -Property PrivateBytes).PrivateBytes / 1MB, 1) }
 function Cpu() { (Get-Process LightDesktop | Measure-Object -Property { $_.TotalProcessorTime.TotalMilliseconds } -Sum).Sum }
 Dato 'exe-mb' ([math]::Round((Get-Item $Exe).Length / 1MB, 2))
-function Idle([string]$name) { $f = (State).ui.director_frames; $c = Cpu; Start-Sleep -Seconds 10; $now = (State).ui.director_frames; Dato $name @{ dibujos = $now - $f; cpu_ms = [math]::Round((Cpu) - $c); mb = Mem }; $now - $f }
+function Mine() { (Get-Process LightDesktop | Sort-Object WorkingSet64 -Descending | Select-Object -First 1).Id }
+function Idle([string]$name) {
+    $f = (State).ui.director_frames; $id = Mine; $a = [Threads]::Times($id); $c = Cpu; $each = @()
+    foreach ($i in 1..10) { $was = Cpu; Start-Sleep -Seconds 1; $each += [math]::Round((Cpu) - $was) }
+    $spent = [math]::Round((Cpu) - $c); $b = [Threads]::Times($id); $now = (State).ui.director_frames
+    $who = ($b.Keys | ForEach-Object { [pscustomobject]@{ n = $_; ms = [math]::Round($b[$_] - $(if ($a.ContainsKey($_)) { $a[$_] } else { 0 })) } } | Where-Object ms -ge 10 | Sort-Object ms -Descending | Select-Object -First 6 | ForEach-Object { "$($_.n) $($_.ms)" }) -join ', '
+    Dato $name @{ dibujos = $now - $f; cpu_ms = $spent; mb = Mem; hilos = $who; por_segundo = ($each -join ' '); procesos = @(Get-Process LightDesktop).Count }
+    $now - $f
+}
 $idle = Idle 'cerrado-antes'
 $times = @(foreach ($i in 1..4) {
     $clock = [Diagnostics.Stopwatch]::StartNew(); $f = (State).ui.director_frames; Post '/api/open' @{ tab = 'director' }
@@ -117,6 +155,10 @@ Check 'escape-paso-a-paso' ($open -and $null -ne $back -and $closed) "vuelve al 
 # --- Cerrado, después de haber tenido un lector ---
 Start-Sleep -Seconds 3
 $after = Idle 'cerrado-despues'
+foreach ($i in 1..3) {
+    OpenDirector; Keys 'novedades'; Start-Sleep -Seconds 1; CloseDirector; Start-Sleep -Seconds 3
+    $after = [math]::Max($after, (Idle "cerrado-buscando-$i"))
+}
 Check 'cerrado-no-dibuja' ($idle -eq 0 -and $after -eq 0) "dibujos del Director en 10 s: $idle antes, $after después"
 
 # --- Lo mismo recorrido sin nadie escuchando y con un lector: lo que cuesta de verdad ---
