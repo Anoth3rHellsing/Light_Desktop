@@ -35,7 +35,6 @@ pub struct LightDesktopApp {
     removable: Option<Vec<String>>,
     /// `--no-shell`: no toca la barra de Windows ni reserva espacio (pruebas).
     touch_shell: bool,
-    launcher_was_open: bool,
     /// Modo shell: la capa de escritorio ya es la ventana de shell de la sesión.
     shell_claimed: bool,
     /// Modo shell: ya se avisó a Winlogon de que el escritorio está listo.
@@ -73,7 +72,6 @@ impl LightDesktopApp {
             tray_retry_at: Instant::now(),
             removable: None,
             touch_shell,
-            launcher_was_open: false,
             shell_claimed: false,
             shell_ready: false,
         }
@@ -480,10 +478,6 @@ impl eframe::App for LightDesktopApp {
             let ui_state = self.shared.ui.lock();
             (ui_state.launcher_open, ui_state.launcher_monitor.min(monitors.len() - 1))
         };
-        if launcher_open && !std::mem::replace(&mut self.launcher_was_open, launcher_open) {
-            crate::ui::access::refresh();
-        }
-        self.launcher_was_open = launcher_open;
         if launcher_open {
             let (pos, size) = monitor_geometry(&monitors[launcher_monitor]);
             let shared = self.shared.clone();

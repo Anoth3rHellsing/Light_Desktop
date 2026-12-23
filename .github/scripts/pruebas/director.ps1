@@ -136,7 +136,12 @@ $old = (Get-ItemProperty $key -Name TextScaleFactor -ErrorAction SilentlyContinu
 function SearchHeight() { $e = HearFor { $_.kind -eq 'Edit' } 15; if ($e) { $e.rect.Height } else { 0 } }
 OpenDirector; $small = SearchHeight; CloseDirector
 Set-ItemProperty $key -Name TextScaleFactor -Value 150 -Type DWord
-Start-Sleep -Seconds 1; OpenDirector; $big = SearchHeight; Shot 'texto-150'
+Start-Sleep -Seconds 1; OpenDirector
+# El lector puede dar aún lo del dibujo de antes: se apunta cada altura que da y cuándo.
+$heights = @(); $since = [Diagnostics.Stopwatch]::StartNew(); $big = 0
+$null = WaitFor { $script:big = SearchHeight; if (@($heights)[-1].alto -ne $big) { $script:heights += @{ alto = $big; ms = $since.ElapsedMilliseconds } }; $big -gt $small * 1.3 } 12
+Dato 'tamano-del-texto-alturas' $heights
+Shot 'texto-150'
 $library = HearFor { $_.kind -eq 'TabItem' -and $_.name -eq 'Biblioteca' } 10
 if ($library) { [T]::Click([int]($library.rect.X + $library.rect.Width / 2), [int]($library.rect.Y + $library.rect.Height / 2)) }
 $rail = HearFor { $_.name -like 'Todas, *aplicaci*' } 10

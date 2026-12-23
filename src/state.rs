@@ -711,6 +711,8 @@ impl Shared {
         {
             let mut ui = self.ui.lock();
             if !ui.launcher_open {
+                // Aquí y no al dibujar: cerrado y abierto entre dos dibujos, se quedaría el de antes.
+                crate::ui::access::refresh();
                 ui.launcher_open = true;
                 ui.launcher_opened = Instant::now();
                 ui.launcher_monitor = crate::platform::cursor_monitor();
