@@ -14,6 +14,7 @@ public static class Raw {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern IntPtr CreateRemoteThread(IntPtr p, IntPtr a, IntPtr s, IntPtr start, IntPtr arg, uint flags, IntPtr id);
+    [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr p, int kind);
     public static bool WindowsBar() { return IsWindowVisible(FindWindowW("Shell_TrayWnd", null)); }
     // Un fallo de los que no avisan: un hilo que ejecuta donde no hay nada.
     public static bool Crash(int pid) { return CreateRemoteThread(OpenProcess(0x1FFFFF, false, pid), IntPtr.Zero, IntPtr.Zero, new IntPtr(16), IntPtr.Zero, 0, IntPtr.Zero) != IntPtr.Zero; }
@@ -97,6 +98,19 @@ Check 'Edge: la página no lee ni escribe' ($seen -match 'fin leer=error' -and $
 Check 'y LightDesktop sigue en marcha' (Alive)
 Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$(Join-Path $Out 'edge')*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# Abrir y cerrar muchas veces no deja nada acumulado.
+function Used() { $p = Get-Process -Id $app.Id; return @($p.HandleCount, [Raw]::GetGuiResources($p.Handle, 0), [Raw]::GetGuiResources($p.Handle, 1), $p.Threads.Count) }
+function Rounds([int]$count) {
+    foreach ($i in 1..$count) {
+        foreach ($what in 'open', 'close') { Invoke-RestMethod -Method Post "$base/api/$what" -ContentType 'application/json' -Body '{}' -TimeoutSec 20 | Out-Null; Start-Sleep -Milliseconds 350 }
+        1..10 | ForEach-Object { $null = State }
+    }
+    Start-Sleep -Seconds 3
+}
+Rounds 5; $first = Used; Rounds 25; $last = Used
+$grown = 0..3 | ForEach-Object { $last[$_] - $first[$_] }
+Check 'nada se acumula' ($grown[0] -lt 100 -and $grown[1] -lt 25 -and $grown[2] -lt 25 -and $grown[3] -lt 10) "identificadores, GDI, USER e hilos: $($first -join ' ') -> $($last -join ' ')"
+
 # Otra cuenta del mismo equipo no es quien ha abierto LightDesktop.
 $ask = "-NoProfile -Command `"try { exit [int](Invoke-WebRequest -UseBasicParsing $base/api/state).StatusCode } catch { exit [int]`$_.Exception.Response.StatusCode }`""
 $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -135,6 +149,7 @@ $names = @([regex]::Matches($text, '(?i)[a-z0-9_-]{3,24}\.dll') | ForEach-Object
 foreach ($name in $names) { Set-Content (Join-Path $beside $name) 'no es una biblioteca' }
 $p = Start-Process $copy '--version' -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $Out 'al-lado.txt')
 $ended = $p.WaitForExit(20000); if (-not $ended) { Stop-Process -Id $p.Id -Force }
-Check 'arranca con otros archivos al lado' ($ended -and $names.Count -gt 0 -and (Get-Content (Join-Path $Out 'al-lado.txt') -Raw) -match '^LightDesktop \d') (@([regex]::Matches($text, '(?i)[a-z0-9_-]{3,24}\.dll').Value | Sort-Object -Unique) -join ' ')
+Check 'arranca con otros archivos al lado' ($ended -and $names.Count -gt 0 -and (Get-Content (Join-Path $Out 'al-lado.txt') -Raw) -match '^LightDesktop \d') ($names -join ' ')
+Check 'no necesita Visual C++ instalado' ($text -notmatch '(?i)(vcruntime|msvcp)\d+\.dll|api-ms-win-crt-')
 Remove-Item -Recurse -Force $beside
 Finish
