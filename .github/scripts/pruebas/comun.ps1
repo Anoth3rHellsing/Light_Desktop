@@ -70,6 +70,14 @@ function StartLightDesktop([hashtable]$config = @{}, [switch]$Shell) {
     Start-Sleep -Seconds 4
     Check 'arranca' $up $(if (-not $up) { "en marcha: $(@(Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join ' · ')" })
 }
+# El tamaño de texto de Windows. La que lo toque acaba con `RestoreText`.
+$textKey = 'HKCU:\Software\Microsoft\Accessibility'; $textKeyMissing = -not (Test-Path $textKey)
+$textBefore = (Get-ItemProperty $textKey -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
+function SetText([int]$percent) { if (-not (Test-Path $textKey)) { New-Item $textKey -Force | Out-Null }; Set-ItemProperty $textKey -Name TextScaleFactor -Value $percent -Type DWord }
+function RestoreText() {
+    if ($null -ne $textBefore) { SetText $textBefore } else { Remove-ItemProperty $textKey -Name TextScaleFactor -ErrorAction SilentlyContinue }
+    if ($textKeyMissing) { CloseLightDesktop; Remove-Item $textKey -Force -ErrorAction SilentlyContinue }
+}
 function Port() { (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).port }
 function State() { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/state" -TimeoutSec 10 }
 function Finish() { CloseLightDesktop; exit $(if ($script:failures) { 1 } else { 0 }) }

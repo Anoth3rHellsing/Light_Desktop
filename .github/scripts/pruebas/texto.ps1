@@ -12,10 +12,6 @@ public static class X {
 "@
 $env:LIGHTDESKTOP_NEWS = 'off'
 $bar = 'LightDesktop Bar'; $panel = 'LightDesktop Panel'; $toasts = 'LightDesktop Avisos'
-$key = 'HKCU:\Software\Microsoft\Accessibility'; $made = -not (Test-Path $key)
-$old = (Get-ItemProperty $key -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
-function SetText([int]$percent) { if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }; Set-ItemProperty $key -Name TextScaleFactor -Value $percent -Type DWord }
-function UnsetText() { if ($null -ne $old) { SetText $old } else { Remove-ItemProperty $key -Name TextScaleFactor -ErrorAction SilentlyContinue } }
 function Box([string]$title) { ,[X]::Rect([T]::ByTitle($title)) }
 function Wide([string]$title) { $r = Box $title; $r[2] - $r[0] }
 function Tall([string]$title) { $r = Box $title; $r[3] - $r[1] }
@@ -39,7 +35,7 @@ function Sizes([string]$name) {
 function PanelFits($m, [double]$zoom) { (Near $m.panel (340 * $zoom)) -or (Near $m.panel (673 * $zoom)) }
 
 try {
-    UnsetText; if ($null -ne $old) { SetText 100 }
+    SetText 100
     StartLightDesktop @{ bar = @{ own_panel = $true } }
     $plain = Sizes 'texto-100'
     Check 'texto-100-como-siempre' ($plain.barra -eq 44 -and $plain.hueco -eq 44 -and (Near $plain.aviso 380) -and (PanelFits $plain 1)) ($plain | ConvertTo-Json -Compress)
@@ -60,14 +56,12 @@ try {
     Dato 'texto-en-reposo' @{ segundos = 10; barra = $b.frames - $a.frames; escritorio = $b.desktop_frames - $a.desktop_frames }
 
     # Sin el valor, que es como viene Windows.
-    Remove-ItemProperty $key -Name TextScaleFactor -ErrorAction SilentlyContinue
+    Remove-ItemProperty $textKey -Name TextScaleFactor -ErrorAction SilentlyContinue
     $back = WaitFor { (Tall $bar) -eq 44 -and @((State).shell.work_areas)[0][1] -eq 44 } 10
     Check 'texto-vuelve-a-lo-de-antes' ($back -and (Wide $bar) -eq 1920) "barra: $((Box $bar) -join ',') · hueco: $(@((State).shell.work_areas)[0][1])"
     Start-Sleep -Seconds 3; $a = (State).ui; Start-Sleep -Seconds 10; $b = (State).ui
     Dato 'texto-en-reposo-al-100' @{ segundos = 10; barra = $b.frames - $a.frames; escritorio = $b.desktop_frames - $a.desktop_frames }
 } finally {
-    UnsetText
-    CloseLightDesktop
-    if ($made) { Remove-Item $key -Force -ErrorAction SilentlyContinue }
+    RestoreText
 }
 Finish
