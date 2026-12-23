@@ -51,6 +51,10 @@ public static class S {
     public static void Hide(bool on) { var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)), h = FindTray(), p = new IntPtr(on ? 1 : 2) }; SHAppBarMessage(10, ref bar); }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
     static IntPtr FindTray() { return FindWindowW("Shell_TrayWnd", null); }
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    // Una barra ajena escondida en el borde de abajo del monitor principal.
+    public static string Claim(IntPtr h, bool on) { var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)), h = h, edge = 3, p = new IntPtr(on ? 1 : 0) }; return SHAppBarMessage(8, ref bar).ToString(); }
+    public static IntPtr Message() { IntPtr found = IntPtr.Zero; EnumWindows((h, l) => { var s = new System.Text.StringBuilder(200); GetClassNameW(h, s, 200); if (s.ToString() == "#32770" && IsWindowVisible(h) && !before.Contains((long)h)) found = h; return true; }, IntPtr.Zero); return found; }
     public static string State() { var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)) }; return SHAppBarMessage(4, ref bar).ToString(); }
     public static string Trays() {
         var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)) }; var text = "estado " + SHAppBarMessage(4, ref bar);
@@ -196,27 +200,28 @@ function CheckQuiet([string]$name) {
 $order = Join-Path $Out 'orden.txt'; Set-Content $order 'normal'
 $app = BuildApp 'prueba' $source
 
-# SONDA TEMPORAL: cuándo sale el mensaje de Explorer al cambiar de principal, y cuándo se va.
-$a = @((Mon $real 0 0 1920 1080 100), (Mon $left -2560 -200 2560 1440 150), (Mon $right 1920 0 1200 1920 125 1))
-$b = @((Mon $left 0 0 2560 1440 200), (Mon $real -1920 100 1920 1080 125), (Mon $right 2560 0 1366 768 125))
-function Swaps([string]$who, [int]$times) {
-    for ($n = 1; $n -le $times; $n++) {
-        if ($n % 2) { Arrange $b } else { Arrange $a }
-        $clock = [Diagnostics.Stopwatch]::StartNew(); $last = $null; $story = @()
-        while ($clock.ElapsedMilliseconds -lt 11000) {
-            $now = "estado $([S]::State()) · " + (@([S]::Messages($false)) -join ' + ')
-            if ($now -ne $last) { $story += "$($clock.ElapsedMilliseconds) ms $now"; $last = $now }
-            Start-Sleep -Milliseconds 100
-        }
-        Dato "$who $n" ($story -join ' | ')
-        if ([S]::Messages($false)) { ShotSmall "$who-$n" }
+
+# SONDA TEMPORAL: el mensaje de Explorer, provocado.
+function Watch([string]$what, [int]$ms) {
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $last = $null; $story = @()
+    while ($clock.ElapsedMilliseconds -lt $ms) {
+        $now = "estado $([S]::State()) · " + (@([S]::Messages($false)) -join ' + ')
+        if ($now -ne $last) { $story += "$($clock.ElapsedMilliseconds) ms $now"; $last = $now }
+        Start-Sleep -Milliseconds 100
     }
+    Dato $what ($story -join ' | ')
 }
-function ShotSmall([string]$name) { $d = [Screens]::Desk(); $bmp = [System.Drawing.Bitmap]::new($d[2], $d[3]); $g = [System.Drawing.Graphics]::FromImage($bmp); try { $g.CopyFromScreen($d[0], $d[1], 0, 0, $bmp.Size); $bmp.Save((Join-Path $Out "$name.png")) } finally { $g.Dispose(); $bmp.Dispose() } }
-Arrange $a; Start-Sleep 2
-[S]::Hide($true); Start-Sleep 2
-Swaps 'solo-explorer' 6
+$form = [System.Windows.Forms.Form]::new(); $form.Text = 'barra ajena'; $form.ShowInTaskbar = $false; $form.Show(); $h = $form.Handle
+Dato 'la barra ajena se apunta' ([S]::Claim($h, $true))
+[S]::Hide($true); Watch 'sin LightDesktop' 4000
+$m = [S]::Message()
+if ($m -ne [IntPtr]::Zero) {
+    [void][S]::PostMessageW($m, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); Watch 'tras WM_CLOSE' 1500
+    [void][S]::PostMessageW($m, 0x400 + 102, [IntPtr]1, [IntPtr]::Zero); Watch 'tras TDM_CLICK_BUTTON' 1500
+    $m = [S]::Message(); if ($m -ne [IntPtr]::Zero) { [void][S]::PostMessageW($m, 0x111, [IntPtr]2, [IntPtr]::Zero); Watch 'tras WM_COMMAND 2' 1500; [void][S]::PostMessageW($m, 0x111, [IntPtr]1, [IntPtr]::Zero); Watch 'tras WM_COMMAND 1' 1500 }
+}
 [S]::Hide($false); Start-Sleep 1
-Arrange $a; StartLightDesktop @{ bar = @{ all_monitors = $true } }; Start-Sleep 8
-Swaps 'lightdesktop' 14
+StartLightDesktop @{ bar = @{ all_monitors = $true } }; Watch 'con LightDesktop, la barra ajena sigue' 20000
+Dato 'la barra ajena se va' ([S]::Claim($h, $false)); $form.Close()
+StartLightDesktop @{ bar = @{ all_monitors = $true } }; Watch 'con LightDesktop, sin ella' 8000
 CloseLightDesktop; Arrange @((Mon $real 0 0 1920 1080 100)); RemoveDisplays; Mark 'fin'; Finish
