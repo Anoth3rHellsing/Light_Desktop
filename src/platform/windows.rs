@@ -1888,10 +1888,7 @@ pub fn install_self() -> Result<String, String> {
     let target = installed_exe().ok_or("no existe LOCALAPPDATA")?;
     let current = std::env::current_exe().map_err(|e| e.to_string())?;
     if current != target {
-        if let Some(dir) = target.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        std::fs::copy(&current, &target).map_err(|e| format!("no se pudo copiar el ejecutable: {e}"))?;
+        crate::update::put(&current, &target).map_err(|e| format!("no se pudo copiar el ejecutable: {e}"))?;
     }
 
     com_init();

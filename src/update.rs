@@ -450,6 +450,17 @@ pub fn install(bytes: &[u8], exe: &Path) -> Result<PathBuf, String> {
     Ok(old)
 }
 
+/// Copia este programa a su carpeta definitiva. Si ya hay uno, puede estar en marcha: se sustituye
+/// igual que en una actualización.
+pub fn put(from: &Path, to: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
+    match std::fs::read(to) {
+        Ok(there) if there == bytes => Ok(()),
+        Ok(_) => install(&bytes, to).map(|old| crate::trial::begin(to, env!("CARGO_PKG_VERSION"), &old)),
+        Err(_) => crate::config::write_durable(to, &bytes).map_err(|e| e.to_string()),
+    }
+}
+
 /// Hasta que esté de verdad en el disco: tras un corte de luz no puede quedar un programa a medias
 /// con el nombre del bueno.
 fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -795,6 +806,20 @@ mod tests {
         assert!(busy.is_dir());
         clean_leftovers(&exe);
         assert!(!sibling(&exe, ".old1").exists() && exe.exists());
+    }
+
+    #[test]
+    fn copying_itself_replaces_whatever_was_there() {
+        let from = temp_exe("copia");
+        let to = from.parent().unwrap().join("Programs/LightDesktop.exe");
+        put(&from, &to).unwrap();
+        put(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"version vieja");
+        assert!(!sibling(&to, ".old").exists(), "igual: no se toca");
+        std::fs::write(&from, b"version nueva").unwrap();
+        put(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"version nueva");
+        assert_eq!(std::fs::read(sibling(&to, ".old")).unwrap(), b"version vieja");
     }
 
     #[test]

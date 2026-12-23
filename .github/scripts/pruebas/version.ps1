@@ -57,11 +57,22 @@ try {
     Shot 'version-final'
     Check 'sin procesos de más' (WaitFor { @(Get-Process LightDesktop).Count -eq 1 } 10)
 
+    # Instalarla encima de la que está en marcha (`--install` desde otra carpeta).
+    CloseLightDesktop; Start-Sleep -Seconds 1
+    $local = $env:LOCALAPPDATA; $env:LOCALAPPDATA = Join-Path $dir 'local'
+    $home2 = Join-Path $env:LOCALAPPDATA 'Programs\LightDesktop\LightDesktop.exe'; $down = Join-Path $dir 'descargas\LightDesktop.exe'
+    New-Item -ItemType Directory -Force (Split-Path $home2), (Split-Path $down) | Out-Null
+    Copy-Item $Exe $home2; Copy-Item $new $down
+    Start-Process $home2; $sixth = Next @($fifth)
+    $p = Start-Process $down '--install' -NoNewWindow -Wait -PassThru
+    Check 'se instala encima de la que está abierta' ($sixth -ne 0 -and $p.ExitCode -eq 0 -and (Sha $home2) -eq $newSha -and (Running) -eq $sixth) "salida $($p.ExitCode)"
+    Start-Process $down '--uninstall' -NoNewWindow -Wait; $env:LOCALAPPDATA = $local
+
     # Como shell de Windows, lo mismo: vuelve la anterior y sigue siendo el shell, sin abrir Explorer.
     CloseLightDesktop; Start-Sleep -Seconds 1
     Copy-Item $Exe "$prog.old" -Force; "99.0.0`n0`nLightDesktop.exe.old`n" | Set-Content "$prog.trial" -NoNewline -Encoding ascii
     & taskkill.exe /f /im explorer.exe 2>&1 | Out-Null; Start-Sleep -Seconds 3
-    $seen = @($fifth); Start-Process $prog '--shell'
+    $seen = @($fifth, $sixth); Start-Process $prog '--shell'
     foreach ($i in 1..2) { $id = Next $seen; $seen += $id; if ($id) { Stop-Process -Id $id -Force } }
     $last = Next $seen
     $shell = try { (State).shell.active } catch { $false }
