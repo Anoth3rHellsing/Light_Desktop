@@ -618,6 +618,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 let items = shared.desktop_items.read();
                 state["shell"]["desktop"] = json!({ "items": items.len(), "names": items.iter().take(60).map(|item| item.name.clone()).collect::<Vec<_>>() });
             }
+            state["shell"]["menu"] = crate::ui::bar_menu::report(&shared);
             state["jump_lists"] = crate::ui::jump::stats();
             state["startup"] = shared.startup.read().to_json();
             {

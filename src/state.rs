@@ -237,6 +237,8 @@ pub struct UiState {
     pub peek_until: Option<Instant>,
     pub focus_search: bool,
     pub library_category: Option<&'static str>,
+    /// La sección de Ajustes en la que abrir.
+    pub settings_section: Option<crate::ui::settings::Section>,
 }
 
 /// Lo que en la barra de Windows vive en "ajustes rápidos".
@@ -284,6 +286,10 @@ pub struct Shared {
     pub panel: Mutex<Option<crate::ui::quick_panel::Panel>>,
     pub panel_info: RwLock<crate::ui::quick_panel::Info>,
     pub panel_closed: Mutex<Option<&'static str>>,
+    /// El menú de clic derecho de la barra: lo mismo, y el que cerró la última pulsación en ella.
+    pub menu: Mutex<Option<crate::ui::bar_menu::Menu>>,
+    pub menu_closed: Mutex<Option<&'static str>>,
+    pub menu_pressed: Mutex<Option<(crate::ui::bar_menu::Target, isize)>>,
     /// Archivos, ajustes y recientes que encajan con lo escrito en el buscador del Director.
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
@@ -382,6 +388,10 @@ pub fn panel_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-panel")
 }
 
+pub fn menu_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-menu")
+}
+
 pub fn switcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-switcher")
 }
@@ -425,6 +435,9 @@ impl Shared {
             panel: Mutex::new(None),
             panel_info: Default::default(),
             panel_closed: Mutex::new(None),
+            menu: Mutex::new(None),
+            menu_closed: Mutex::new(None),
+            menu_pressed: Mutex::new(None),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
             update: RwLock::new(crate::update::Status::default()),
@@ -440,6 +453,7 @@ impl Shared {
                 peek_until: None,
                 focus_search: false,
                 library_category: None,
+                settings_section: None,
             }),
             ctx: OnceLock::new(),
             mcp_port: AtomicU16::new(0),

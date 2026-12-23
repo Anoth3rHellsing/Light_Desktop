@@ -1,5 +1,6 @@
 //! La barra: Director, apps fijadas, ventanas abiertas, agentes, métricas y reloj.
 
+use super::bar_menu::Target;
 use super::components::{self, Icon};
 use super::wallpaper;
 use crate::config::{UiStyle, WallpaperStyle};
@@ -193,6 +194,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         wallpaper::paint(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy: 0.0, dim: 0.0, image });
     });
 
+    if ui.input(|i| i.pointer.any_pressed()) {
+        shared.press_on_bar();
+    }
     let cy = rect.center().y;
     let cell = |x: f32, w: f32| Rect::from_min_max(pos2(x, rect.top() + 6.0), pos2(x + w, rect.bottom() - 6.0));
 
@@ -228,8 +232,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         let resp = ui.interact(r, ui.scope_id().with(("pin", id)), Sense::click());
         hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
         components::app_icon(&painter, shared, icon_key, name, Rect::from_center_size(r.center(), vec2(22.0, 22.0)), theme::rgb(*color));
-        if resp.clicked() {
+        let target = Target::Pinned(id.clone());
+        if resp.contains_pointer() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
+            shared.expect_menu(&target, "");
+        }
+        if (resp.clicked() || resp.secondary_clicked()) && shared.just_closed_menu(&target) {
+            // El segundo clic solo cierra el menú que abrió el primero.
+        } else if resp.clicked() {
             shared.launch_app(id);
+        } else if resp.secondary_clicked() {
+            shared.open_menu(monitor, r.center().x, target, "");
         }
         x = r.right() + 2.0;
     }
@@ -493,6 +505,17 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
 
     // --- Centro: ventanas abiertas ------------------------------------------------------
     super::windows_bar::draw(ui, shared, &mut state.windows, monitor, rect, x, right, &cfg, playing);
+
+    // --- Clic derecho en un hueco -------------------------------------------------------
+    // Se mira qué ha recibido el clic en vez de poner algo detrás de todo: eso se quedaría los que
+    // caen justo al lado de un botón. Con la barra llena no hay huecos, así que también vale en lo
+    // que no tiene un clic derecho propio.
+    if let Some(at) = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.secondary_clicked())) {
+        let plain = ["director", "clock", "metrics", "agents"].map(|name| ui.scope_id().with(name));
+        if ui.ctx().viewport(|v| v.interact_widgets.clicked).is_none_or(|id| plain.contains(&id)) {
+            shared.open_menu(monitor, at.x, Target::Gap, "");
+        }
+    }
 
     // El latido del agente necesita repintar. Lo demás la despierta al cambiar (ventanas, avisos y
     // cifras: ver `spawn_sampler`), así que sola solo repasa que siga en su sitio y da la hora.

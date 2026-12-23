@@ -1,6 +1,7 @@
 //! Los botones de las ventanas abiertas: su orden, cuándo se juntan los de una misma aplicación,
 //! cómo se arrastran y qué enseñan. Lo que se decide aquí no depende de cómo se dibuja.
 
+use super::bar_menu::Target;
 use super::components;
 use super::switcher::Peek;
 use crate::config::{Config, SameApp};
@@ -36,11 +37,14 @@ const DRAG_FROM: f32 = 6.0;
 // Orden y grupos
 // ---------------------------------------------------------------------------
 
-/// ¿Son de la misma aplicación? Las de la Tienda comparten un programa anfitrión que no dice cuál
-/// es cada una: esas van siempre por su cuenta.
+/// El programa anfitrión que comparten las de la Tienda: no dice cuál es cada una.
+pub fn is_host(exe: &str) -> bool {
+    exe.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("ApplicationFrameHost.exe"))
+}
+
+/// ¿Son de la misma aplicación? Las de la Tienda van siempre por su cuenta.
 fn same_app(a: &WinInfo, b: &WinInfo) -> bool {
-    let host = |exe: &str| exe.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("ApplicationFrameHost.exe"));
-    a.hwnd == b.hwnd || (!a.exe.is_empty() && !host(&a.exe) && a.exe.eq_ignore_ascii_case(&b.exe))
+    a.hwnd == b.hwnd || (!a.exe.is_empty() && !is_host(&a.exe) && a.exe.eq_ignore_ascii_case(&b.exe))
 }
 
 /// Pone al día el orden: las nuevas, detrás de las de su aplicación o al final. Una ventana que
@@ -261,6 +265,11 @@ impl Hover {
             self.pinned = None;
         }
         result
+    }
+
+    /// Con el menú abierto no se enseña ninguna, ni al cerrarlo hasta que el ratón vuelva a entrar.
+    fn hush(&mut self, over: Option<isize>) {
+        *self = Hover { muted: over, ..Default::default() };
     }
 
     /// Clic en un botón fundido: la lista, ya; con ella abierta por otro clic, fuera.
@@ -598,7 +607,19 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         }
         // Pulsado mucho rato pero sin moverlo sigue siendo un clic.
         let still = release && state.drag.as_ref().is_some_and(|d| d.key == key && !d.moved);
-        if resp.clicked() || (still && resp.contains_pointer()) {
+        let target = Target::Windows(button.windows.clone());
+        if resp.contains_pointer() && ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary)) {
+            shared.expect_menu(&target, &first.exe);
+        }
+        let clicked = resp.clicked() || (still && resp.contains_pointer());
+        if (clicked || resp.secondary_clicked()) && shared.just_closed_menu(&target) {
+            // El segundo clic solo cierra el menú que abrió el primero.
+        } else if resp.secondary_clicked() {
+            shared.open_menu(monitor, r.center().x, target, &first.exe);
+        } else if clicked && ui.input(|i| i.modifiers.shift) {
+            state.hover.muted = Some(key);
+            shared.open_another(key, &first.exe);
+        } else if clicked {
             if merged {
                 state.hover.toggle(key, now);
             } else {
@@ -659,7 +680,11 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     let y = real.map(|at| pixels.point(at)).or(carried).or(pointer).map(|at| if top_bar { at.y } else { -at.y });
     let toward = matches!((state.last_y, y), (Some(before), Some(now)) if now > before);
     state.last_y = y;
-    let (key, wait) = if moving.is_some() { (None, None) } else { state.hover.step(now, over, before, inside, toward) };
+    let menu = shared.menu.lock().is_some();
+    if menu {
+        state.hover.hush(over);
+    }
+    let (key, wait) = if moving.is_some() || menu { (None, None) } else { state.hover.step(now, over, before, inside, toward) };
     // Si las miniaturas aún no saben que tienen el ratón, tampoco avisarán de que se va.
     let wait = wait.or((inside && !told && key.is_some()).then_some(PEEK_LINGER));
     let peek = key.and_then(|key| {
@@ -734,6 +759,19 @@ mod tests {
                 assert!(used <= available as f32 + 0.1, "{available}: {used}");
             }
         }
+    }
+
+    #[test]
+    fn the_menu_keeps_the_pictures_away() {
+        let (start, mut hover) = (Instant::now(), Hover::default());
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        hover.step(at(0), Some(1), None, false, false);
+        hover.hush(Some(1));
+        // Cerrado el menú con el ratón aún en el botón, tampoco salen de golpe.
+        assert_eq!(hover.step(at(5000), Some(1), None, false, false), (None, None));
+        hover.step(at(5100), None, None, false, false);
+        hover.step(at(5200), Some(1), None, false, false);
+        assert_eq!(hover.step(at(5200) + PEEK_AFTER, Some(1), None, false, false).0, Some(1));
     }
 
     #[test]

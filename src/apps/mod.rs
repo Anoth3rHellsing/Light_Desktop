@@ -147,6 +147,30 @@ impl Catalog {
             .or_else(|| self.apps.iter().find(|a| !key.is_empty() && a.search_key.contains(&key)))
     }
 
+    /// La aplicación de una ventana: por los identificadores que se le conocen, de mejor a peor, y si
+    /// no por su programa. Con los juegos de una tienda, que solo dicen su carpeta, vale estar en ella.
+    pub fn of_window(&self, ids: &[String], exe: &str) -> Option<&AppEntry> {
+        let is = |app: &AppEntry, id: &str| matches!(&app.launch, Launch::AppsFolder(own) if own.eq_ignore_ascii_case(id));
+        let by_id = |id: &str| self.apps.iter().find(|app| is(app, id));
+        if let Some(app) = ids.iter().find_map(|id| by_id(id)) {
+            return Some(app);
+        }
+        let exe = exe.to_lowercase();
+        let (folder, name) = exe.rsplit_once('\\').unwrap_or(("", &exe));
+        match name {
+            // Es el anfitrión de las de la Tienda: no dice cuál es.
+            "" | "applicationframehost.exe" => return None,
+            "explorer.exe" => return by_id("Microsoft.Windows.Explorer"),
+            _ => {}
+        }
+        // Varias entradas pueden abrir el mismo programa: la del nombre más corto es la suya.
+        let same = self.apps.iter().filter(|app| app.target.to_lowercase() == exe).min_by_key(|app| (app.noise, app.name.len()));
+        same.or_else(|| {
+            let inside = |dir: &str| !dir.is_empty() && format!("{folder}\\").starts_with(&format!("{}\\", dir.to_lowercase().trim_end_matches('\\')));
+            self.apps.iter().find(|app| matches!(app.source, Source::Steam | Source::Epic) && inside(&app.target))
+        })
+    }
+
     pub fn replace(&mut self, apps: Vec<AppEntry>) {
         self.index = apps.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
         self.apps = apps;
@@ -332,7 +356,16 @@ pub fn demo_apps() -> Vec<RawApp> {
             name: name.to_string(),
             launch: Launch::Path(format!("/demo/{name}")),
             // Un juego con carpeta conocida, para poder simular el modo juego.
-            target: if *name == "Elden Ring" { DEMO_GAME_DIR.to_string() } else { String::new() },
+            // Y los programas de las ventanas de ejemplo, para que se sepa de quién son.
+            target: match *name {
+                "Elden Ring" => DEMO_GAME_DIR,
+                "Visual Studio Code" => "Code.exe",
+                "Word" => "WINWORD.EXE",
+                "Excel" => "EXCEL.EXE",
+                "Claude" => "claude.exe",
+                _ => "",
+            }
+            .to_string(),
             folder: String::new(),
             source: Source::Demo,
             icon_key: String::new(),
@@ -363,6 +396,33 @@ mod tests {
         assert_eq!(normalize("  Configuración (Beta)™ "), "configuracion beta");
         assert_eq!(normalize("Notepad++"), "notepad++");
         assert_eq!(normalize("C# Tools"), "c# tools");
+    }
+
+    #[test]
+    fn a_window_finds_its_app() {
+        let store = |name: &str, id: &str| RawApp { launch: Launch::AppsFolder(id.into()), ..raw(name, Source::Store, "") };
+        let mut catalog = Catalog::default();
+        catalog.replace(build_catalog(vec![
+            store("Calculadora", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            store("Explorador de archivos", "Microsoft.Windows.Explorer"),
+            raw("Node.js command prompt", Source::StartMenu, "C:\\Windows\\System32\\cmd.exe"),
+            raw("Consola", Source::StartMenu, "C:\\Windows\\System32\\cmd.exe"),
+            raw("Hades", Source::Steam, "D:\\Juegos\\Hades"),
+        ]));
+        let find = |ids: &[&str], exe: &str| {
+            let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+            catalog.of_window(&ids, exe).map(|app| app.name.clone())
+        };
+        let host = "C:\\Windows\\System32\\ApplicationFrameHost.exe";
+        assert_eq!(find(&["microsoft.windowscalculator_8wekyb3d8bbwe!app"], host).as_deref(), Some("Calculadora"));
+        assert_eq!(find(&["Otra!App"], host), None);
+        // El identificador manda sobre el programa; si no está en el catálogo, vale el programa.
+        assert_eq!(find(&["x", "Microsoft.Windows.Explorer"], "C:\\windows\\system32\\CMD.EXE").as_deref(), Some("Explorador de archivos"));
+        assert_eq!(find(&["x"], "C:\\windows\\system32\\CMD.EXE").as_deref(), Some("Consola"));
+        assert_eq!(find(&[], "C:\\Windows\\explorer.exe").as_deref(), Some("Explorador de archivos"));
+        assert_eq!(find(&[], "D:\\Juegos\\Hades\\x64\\Hades.exe").as_deref(), Some("Hades"));
+        assert_eq!(find(&[], "D:\\Juegos\\Hades II\\Hades2.exe"), None);
+        assert_eq!(find(&[], ""), None);
     }
 
     #[test]

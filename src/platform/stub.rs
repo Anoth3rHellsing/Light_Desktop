@@ -120,7 +120,16 @@ pub fn preview_count() -> usize {
 pub fn eject(_mount: &str) -> Result<(), String> {
     Err("solo en Windows".into())
 }
-pub fn close_window(_hwnd: isize) {}
+pub fn close_window(hwnd: isize) {
+    eprintln!("[vista previa] cerrar la ventana {hwnd}");
+}
+pub fn minimize_window(hwnd: isize) {
+    eprintln!("[vista previa] minimizar la ventana {hwnd}");
+}
+/// Sus programas ya dicen a qué aplicación del catálogo de ejemplo pertenecen.
+pub fn window_ids(_hwnd: isize, _exe: &str) -> Vec<String> {
+    Vec::new()
+}
 pub fn window_alive(_hwnd: isize) -> bool {
     false
 }
@@ -573,17 +582,17 @@ impl Backlight {
 pub fn front_id() -> isize {
     0
 }
-pub fn place_panel(_at: [i32; 4], _focus: bool) -> bool {
+pub fn place_panel(_title: &str, _at: [i32; 4], _focus: bool) -> bool {
     true
 }
-pub fn panel_shown() -> bool {
+pub fn panel_shown(_title: &str) -> bool {
     true
 }
-pub fn panel_focus() -> super::PanelFocus {
+pub fn panel_focus(_title: &str) -> super::PanelFocus {
     super::PanelFocus::Own
 }
 
-pub fn hide_panel(_before: isize) {}
+pub fn hide_panel(_title: &str, _before: isize) {}
 
 pub fn power_available() -> Vec<super::PowerAction> {
     super::PowerAction::ALL.to_vec()

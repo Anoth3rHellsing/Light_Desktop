@@ -77,11 +77,12 @@ impl Shared {
     }
 
     pub fn toggle_panel(self: &Arc<Self>, monitor: usize) {
+        self.close_menu("panel");
         // Fuera del `match`: ahí el candado duraría hasta el final, y repintar vuelve a pedirlo.
         let open = self.panel.lock().take();
         let before = match open {
             Some(open) if open.monitor == monitor => {
-                platform::hide_panel(open.before);
+                platform::hide_panel(platform::PANEL_TITLE, open.before);
                 *self.panel_closed.lock() = Some("segunda pulsación");
                 return self.repaint_panel();
             }
@@ -100,7 +101,7 @@ impl Shared {
     pub fn close_panel(&self, why: &'static str) {
         let open = self.panel.lock().take();
         if let Some(open) = open {
-            platform::hide_panel(open.before);
+            platform::hide_panel(platform::PANEL_TITLE, open.before);
             *self.panel_closed.lock() = Some(why);
         }
         self.repaint_panel();
@@ -109,7 +110,7 @@ impl Shared {
     /// Lo cierra sin devolver el teclado: se acaba de abrir otra ventana, que es quien lo quiere.
     fn leave_panel(&self) {
         if self.panel.lock().take().is_some() {
-            platform::hide_panel(0);
+            platform::hide_panel(platform::PANEL_TITLE, 0);
             *self.panel_closed.lock() = Some("ajustes de Windows");
         }
         self.repaint_panel();
@@ -263,8 +264,10 @@ pub fn geometry(parts: Parts, monitor: &Monitor, bar_height: f32, top: bool) -> 
 // Dibujo
 // ---------------------------------------------------------------------------
 
+/// Una ventana de la barra que toma el teclado (este panel, el menú): se coloca, se queda el foco y
+/// dice cuándo hay que cerrarla.
 #[derive(Default)]
-pub struct PanelUi {
+pub struct Popup {
     opened: Option<Instant>,
     placed: Option<[i32; 4]>,
     had_focus: bool,
@@ -276,75 +279,86 @@ pub struct PanelUi {
     waited: u32,
     /// Veces que se le ha devuelto el foco al abrirse.
     retaken: u32,
+}
+
+impl Popup {
+    /// ¿Es la misma que en el fotograma anterior?
+    pub fn is(&self, opened: Instant) -> bool {
+        self.opened == Some(opened)
+    }
+
+    /// Coloca la ventana y vigila si se ha ido a otra cosa: entonces devuelve por qué cerrarla.
+    pub fn settle(&mut self, ctx: &egui::Context, title: &str, opened: Instant, at: [i32; 4]) -> Option<&'static str> {
+        if !self.is(opened) {
+            *self = Popup { opened: Some(opened), ..Default::default() };
+            platform::mouse_pressed(); // solo cuentan los clics de ahora en adelante
+        }
+        if self.placed != Some(at) {
+            // Hasta terminar el primer dibujo, la biblioteca de ventanas la vuelve a esconder.
+            if !platform::panel_shown(title) && self.waited < 20 {
+                self.waited += 1;
+                ctx.request_repaint();
+                return None;
+            }
+            // Al crecer, sin quitarle el foco a quien lo tenga.
+            if platform::place_panel(title, at, !self.had_focus) {
+                self.placed = Some(at);
+            }
+        }
+        use platform::PanelFocus;
+        match if self.placed.is_some() { platform::panel_focus(title) } else { PanelFocus::Moving } {
+            PanelFocus::Own => {
+                self.had_focus = true;
+                self.away = None;
+            }
+            // Lo cierra también el propio escritorio, pero a veces el clic solo le llega como foco.
+            PanelFocus::Desktop => return Some("clic en el escritorio"),
+            // Un clic en la barra lo cierra desde allí; si no ha habido, es que Windows se lo ha dado
+            // por su cuenta.
+            PanelFocus::Lost => {
+                self.away.get_or_insert_with(Instant::now);
+                if !platform::mouse_pressed() {
+                    platform::place_panel(title, at, true);
+                }
+            }
+            PanelFocus::Other => {
+                self.pressed |= platform::mouse_pressed();
+                // Recién abierto y sin que nadie haya pulsado nada, tampoco es que se haya ido a otra cosa.
+                if self.retaken < 3 && !self.pressed && opened.elapsed() < Duration::from_secs(2) {
+                    self.retaken += 1;
+                    platform::place_panel(title, at, true);
+                }
+                if self.away.get_or_insert_with(Instant::now).elapsed() > AWAY && (self.had_focus || self.pressed) {
+                    return Some("otra ventana delante");
+                }
+            }
+            PanelFocus::Moving => {}
+        }
+        // Perder el foco despierta a la ventana; a partir de ahí se mira hasta saber en qué queda.
+        if self.away.is_some() || !self.had_focus {
+            ctx.request_repaint_after(Duration::from_millis(80));
+        }
+        None
+    }
+}
+
+#[derive(Default)]
+pub struct PanelUi {
+    popup: Popup,
     /// El mes que se mira, contado desde el de hoy.
     month: i32,
     volume: Option<(Instant, Volume)>,
-}
-
-/// Coloca la ventana y vigila si se ha ido a otra cosa. `false` si se acaba de cerrar.
-fn settle(ctx: &egui::Context, shared: &Shared, state: &mut PanelUi, opened: Instant, at: [i32; 4]) -> bool {
-    if state.opened != Some(opened) {
-        *state = PanelUi { opened: Some(opened), ..Default::default() };
-        platform::mouse_pressed(); // solo cuentan los clics de ahora en adelante
-    }
-    if state.placed != Some(at) {
-        // Hasta terminar el primer dibujo, la biblioteca de ventanas la vuelve a esconder.
-        if !platform::panel_shown() && state.waited < 20 {
-            state.waited += 1;
-            ctx.request_repaint();
-            return true;
-        }
-        // Al crecer, sin quitarle el foco a quien lo tenga.
-        if platform::place_panel(at, !state.had_focus) {
-            state.placed = Some(at);
-        }
-    }
-    use platform::PanelFocus;
-    match if state.placed.is_some() { platform::panel_focus() } else { PanelFocus::Moving } {
-        PanelFocus::Own => {
-            state.had_focus = true;
-            state.away = None;
-        }
-        // Lo cierra también el propio escritorio, pero a veces el clic solo le llega como foco.
-        PanelFocus::Desktop => {
-            shared.close_panel("clic en el escritorio");
-            return false;
-        }
-        // Un clic en la barra lo cierra desde allí; si no ha habido, es que Windows se lo ha dado
-        // por su cuenta.
-        PanelFocus::Lost => {
-            state.away.get_or_insert_with(Instant::now);
-            if !platform::mouse_pressed() {
-                platform::place_panel(at, true);
-            }
-        }
-        PanelFocus::Other => {
-            state.pressed |= platform::mouse_pressed();
-            // Recién abierto y sin que nadie haya pulsado nada, tampoco es que se haya ido a otra cosa.
-            if state.retaken < 3 && !state.pressed && opened.elapsed() < Duration::from_secs(2) {
-                state.retaken += 1;
-                platform::place_panel(at, true);
-            }
-            if state.away.get_or_insert_with(Instant::now).elapsed() > AWAY && (state.had_focus || state.pressed) {
-                shared.close_panel("otra ventana delante");
-                return false;
-            }
-        }
-        PanelFocus::Moving => {}
-    }
-    // Perder el foco despierta a la ventana; a partir de ahí se mira hasta saber en qué queda.
-    if state.away.is_some() || !state.had_focus {
-        ctx.request_repaint_after(Duration::from_millis(80));
-    }
-    true
 }
 
 pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut PanelUi, at: Rect, scale: f32, wide: bool) {
     let ctx = ui.ctx().clone();
     let Some(opened) = shared.panel.lock().as_ref().map(|panel| panel.opened) else { return };
     let px = [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * scale).round() as i32);
-    if !settle(&ctx, shared, state, opened, px) {
-        return;
+    if !state.popup.is(opened) {
+        *state = PanelUi::default();
+    }
+    if let Some(why) = state.popup.settle(&ctx, platform::PANEL_TITLE, opened, px) {
+        return shared.close_panel(why);
     }
     if ui.input(|i| i.key_pressed(Key::Escape)) {
         return shared.close_panel("Esc");

@@ -1309,6 +1309,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     if let Some(category) = wanted_category {
         state.category = Some(category);
     }
+    if let Some(section) = shared.ui.lock().settings_section.take() {
+        state.settings = section;
+    }
     if !state.placed && state.place_tries < 40 {
         let target = {
             let monitor = shared.ui.lock().launcher_monitor;

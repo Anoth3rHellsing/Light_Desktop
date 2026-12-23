@@ -45,7 +45,7 @@ pub use drag::{drag_over, watch_drags};
 pub use facts::*;
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
-pub use jumplist::{jump_list, jump_open};
+pub use jumplist::{jump_list, jump_open, window_ids};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use panel::*;
 pub use quick::*;
@@ -847,9 +847,10 @@ pub fn reveal_tick(delay: Duration) -> bool {
                 } else {
                     let rect = bar.rect;
                     let over = point.x >= rect.left && point.x < rect.right && point.y >= rect.top - 8 && point.y < rect.bottom + 8;
-                    // Las miniaturas de sus botones son parte de la barra.
+                    // Su menú y las miniaturas de sus botones son parte de la barra.
+                    let in_menu = || own_window(super::MENU_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool());
                     let in_peek = || own_window(super::PEEK_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool() && PtInRect(&window_rect(hwnd), point).as_bool());
-                    if over || pressed || in_peek() {
+                    if over || pressed || in_peek() || in_menu() {
                         bar.away_since = None;
                     } else if now.duration_since(*bar.away_since.get_or_insert(now)) >= LINGER {
                         bar.shown = false;
@@ -1473,6 +1474,13 @@ pub fn activate_window(hwnd: isize) {
         if !SetForegroundWindow(hwnd).as_bool() {
             SwitchToThisWindow(hwnd, true);
         }
+    }
+}
+
+/// Sin esperarla: puede ser de un programa que ahora no contesta.
+pub fn minimize_window(hwnd: isize) {
+    unsafe {
+        let _ = ShowWindowAsync(hwnd_of(hwnd), SW_MINIMIZE);
     }
 }
 
