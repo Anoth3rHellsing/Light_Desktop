@@ -902,8 +902,8 @@ pub fn reveal_tick(delay: Duration) -> bool {
         let pressed = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0;
         let now = Instant::now();
         let mut moves: Vec<(isize, RECT, u32, bool)> = Vec::new();
-        // Lejos del borde se mira menos; con el ratón capturado por el juego, casi nada.
-        let mut wait = if visible { 100 } else { 250 };
+        // Lejos del borde se mira menos, y menos aún con el ratón capturado por el juego.
+        let mut wait = if visible { 100 } else { 150 };
         {
             let mut bars = BARS.lock();
             for bar in bars.values_mut().filter(|bar| bar.reveal) {
@@ -2094,8 +2094,22 @@ pub fn show_info(message: &str) {
     }
 }
 
+/// Un archivo como memoria de solo lectura, sin copiarlo: Windows trae las partes que se miran y las
+/// comparte con quien ya lo tenga abierto. No se suelta nunca; es para las fuentes, que hacen falta
+/// siempre. Mientras está así nadie puede acortarlo, y por eso vale tratarlo como fijo.
+unsafe fn map_file(path: &Path) -> Option<&'static [u8]> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, FILE_MAP_READ, PAGE_READONLY};
+    let file = std::fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len() as usize;
+    let mapping = CreateFileMappingW(HANDLE(file.as_raw_handle()), None, PAGE_READONLY, 0, 0, PCWSTR::null()).ok()?;
+    let view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    let _ = CloseHandle(mapping);
+    (!view.Value.is_null() && size > 0).then(|| std::slice::from_raw_parts(view.Value as *const u8, size))
+}
+
 /// Fuentes del sistema para que la interfaz no parezca ajena a Windows.
-pub fn load_ui_fonts() -> Vec<(String, Vec<u8>)> {
+pub fn load_ui_fonts() -> Vec<(String, &'static [u8])> {
     let fonts_dir = std::env::var("WINDIR").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("C:\\Windows")).join("Fonts");
     let mut out = Vec::new();
     for (name, candidates) in [
@@ -2104,7 +2118,7 @@ pub fn load_ui_fonts() -> Vec<(String, Vec<u8>)> {
         ("display", &["bahnschrift.ttf", "seguisb.ttf"][..]),
     ] {
         for file in candidates {
-            if let Ok(bytes) = std::fs::read(fonts_dir.join(file)) {
+            if let Some(bytes) = unsafe { map_file(&fonts_dir.join(file)) } {
                 out.push((name.to_string(), bytes));
                 break;
             }

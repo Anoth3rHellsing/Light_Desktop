@@ -291,7 +291,7 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
             }
 
             let start = Instant::now();
-            let mut last = start;
+            let (mut last, mut last_net) = (start, start);
             let (mut last_disks, mut last_temp, mut last_gpu, mut last_procs, mut last_battery) = (start, start, start, start, start);
             loop {
                 // La primera muestra se toma siempre: si se arranca con un juego abierto, que al
@@ -330,20 +330,29 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                     continue;
                 }
                 first = false;
-                let dt = last.elapsed().as_secs_f64().max(0.2);
                 last = Instant::now();
                 let stretch = sampling.stretch();
 
                 sys.refresh_cpu_usage();
                 sys.refresh_memory();
-                let (mut rx, mut tx) = (0u64, 0u64);
-                if let Some(n) = networks.as_mut() {
-                    n.refresh(true);
-                    for (_, data) in n.iter() {
-                        rx += data.received();
-                        tx += data.transmitted();
+                // La red cuesta el doble que CPU y memoria juntas y la barra no la enseña: con el
+                // escritorio tapado y sin nadie mirando, de vez en cuando.
+                let unseen = !shared.detail_wanted() && shared.shell.read().all_covered();
+                let net = if !unseen || last_net.elapsed() >= Duration::from_millis(9_500) {
+                    let dt = last_net.elapsed().as_secs_f64().max(0.2);
+                    last_net = Instant::now();
+                    let (mut rx, mut tx) = (0u64, 0u64);
+                    if let Some(n) = networks.as_mut() {
+                        n.refresh(true);
+                        for (_, data) in n.iter() {
+                            rx += data.received();
+                            tx += data.transmitted();
+                        }
                     }
-                }
+                    Some((rx as f64 / dt, tx as f64 / dt))
+                } else {
+                    None
+                };
 
                 let disks_now = if last_disks.elapsed() >= Duration::from_secs(20) * stretch {
                     last_disks = Instant::now();
@@ -410,10 +419,10 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
                     push(&mut m.mem_history, mem);
                     m.swap_used = sys.used_swap();
                     m.swap_total = sys.total_swap();
-                    m.net_rx = rx as f64 / dt;
-                    m.net_tx = tx as f64 / dt;
-                    let net = (m.net_rx + m.net_tx) as f32;
-                    push(&mut m.net_history, net);
+                    if let Some((rx, tx)) = net {
+                        (m.net_rx, m.net_tx) = (rx, tx);
+                        push(&mut m.net_history, (rx + tx) as f32);
+                    }
                     m.uptime_secs = System::uptime().unwrap_or(m.uptime_secs);
                     m.battery = battery;
                     if let Some(d) = disks_now {

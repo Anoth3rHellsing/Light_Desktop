@@ -116,6 +116,10 @@ pub struct ShellSnapshot {
 }
 
 impl ShellSnapshot {
+    pub fn all_covered(&self) -> bool {
+        !self.covered.is_empty() && self.covered.iter().all(|covered| *covered)
+    }
+
     pub fn is_covered(&self, monitor: usize) -> bool {
         self.covered.get(monitor).copied().unwrap_or(false)
     }
@@ -651,7 +655,7 @@ impl Shared {
             let shell = self.shell.read();
             let Some(full) = shell.fullscreen_monitor else { return false };
             // La barra de otro monitor sigue a la vista.
-            shell.covered.iter().all(|covered| *covered) && (shell.monitors.len() == 1 || (full == 0 && !self.config.read().bar.all_monitors))
+            shell.all_covered() && (shell.monitors.len() == 1 || (full == 0 && !self.config.read().bar.all_monitors))
         };
         screens && !self.detail_wanted() && !crate::platform::bars_insist() && self.panel_monitor().is_none() && !self.ui.lock().launcher_open
     }

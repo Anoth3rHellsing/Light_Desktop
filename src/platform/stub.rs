@@ -712,7 +712,7 @@ pub fn show_info(message: &str) {
     eprintln!("{message}");
 }
 
-pub fn load_ui_fonts() -> Vec<(String, Vec<u8>)> {
+pub fn load_ui_fonts() -> Vec<(String, &'static [u8])> {
     Vec::new()
 }
 

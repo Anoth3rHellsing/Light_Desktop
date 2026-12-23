@@ -309,6 +309,10 @@ fn main() {
             Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) });
     }
 
+    // Dos imágenes por ventana en vez de tres: a pantalla completa son 8 MB menos por monitor, y en
+    // un equipo sin tarjeta gráfica salen de la memoria normal. La tercera es para juegos.
+    options.wgpu_options.surface = eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY;
+
     let app_shared = shared.clone();
     let result = eframe::run_native(
         "LightDesktop",

@@ -554,7 +554,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     } else if shared.playing() {
         Duration::from_secs(5)
     } else {
-        Duration::from_secs(if theme::still() { 5 } else { 1 })
+        // Sin gráfica cada dibujo a pantalla completa cuesta más de un segundo de procesador.
+        Duration::from_secs(if theme::software_drawing() { 10 } else if theme::still() { 5 } else { 1 })
     };
     // Los avisos los retira el hilo de ventanas, que ya pide repintar.
     ctx.request_repaint_after(super::rest(wait, wait.max(Duration::from_secs(60))));
