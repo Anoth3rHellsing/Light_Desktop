@@ -373,8 +373,8 @@ impl UiBeat {
     }
 }
 
-/// Hace un rato. Windows cuenta desde que se enciende el equipo: antes de eso no hay nada, y restar
-/// sin mirar cerraría el programa en los primeros segundos.
+/// Hace un rato. Rust no promete que ese momento quepa en el reloj, y restar sin mirar cerraría el
+/// programa si no cupiera.
 pub fn ago(time: Duration) -> Instant {
     let now = Instant::now();
     now.checked_sub(time).unwrap_or(now)
@@ -642,6 +642,9 @@ impl Shared {
     }
 
     pub fn save_config(&self) {
+        // De uno en uno: que no acabe en el disco la penúltima.
+        static TURN: Mutex<()> = Mutex::new(());
+        let _turn = TURN.lock();
         let snapshot = self.config.read().clone();
         snapshot.save();
     }

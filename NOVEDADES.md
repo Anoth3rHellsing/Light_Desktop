@@ -8,6 +8,8 @@ Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como
 - **Lo que suena,** con su carátula y sus botones, en el escritorio, en el panel y en la barra. El panel del reloj ajusta también el volumen de cada aplicación.
 - **Clic derecho en la barra:** menú propio, con lo reciente y las tareas de cada aplicación.
 - **Teclado:** sección nueva en Ajustes. La tecla Windows puede abrir el Director aunque Explorer siga debajo.
+- **Actualizaciones con vuelta atrás:** a partir de esta, si una versión nueva se cierra al abrirse, vuelve sola la anterior.
+- **Ya no hace falta tener Visual C++ instalado,** y la configuración aguanta un apagón a medias.
 - **Equipos lentos:** ya no se pierden clics ni teclas cuando la pantalla tarda en dibujarse.
 - **Una configuración con un valor desconocido** ya no se pierde entera: solo ese valor.
 - **Modo shell:** se puede probar desde Ajustes sin dejar nada cambiado, hace sitio a las barras de otros programas, enseña qué abre al iniciar sesión y deja elegir otro gestor de archivos. Con él, además: capturas de una zona, historial del portapapeles e idioma del teclado.

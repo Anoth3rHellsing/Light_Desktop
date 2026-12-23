@@ -135,12 +135,12 @@ pub fn set_update_token(token: Option<&str>) -> Result<(), String> {
 }
 
 /// Espera a que termine otro proceso (el LightDesktop que se está actualizando).
-pub fn wait_for_exit(pid: u32, timeout: Duration) {
+pub fn wait_for_exit(pid: u32, timeout: Duration) -> bool {
     unsafe {
         // Si no se puede abrir es que ya no existe.
-        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            WaitForSingleObject(process, timeout.as_millis() as u32);
-            let _ = CloseHandle(process);
-        }
+        let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return true };
+        let gone = WaitForSingleObject(process, timeout.as_millis() as u32) == WAIT_OBJECT_0;
+        let _ = CloseHandle(process);
+        gone
     }
 }

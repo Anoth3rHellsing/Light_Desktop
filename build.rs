@@ -31,6 +31,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // Las bibliotecas de Windows, siempre de la carpeta de Windows y no de la del programa, que
+    // puede ser la de descargas.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    }
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon.ico")
         .set_manifest(MANIFEST)

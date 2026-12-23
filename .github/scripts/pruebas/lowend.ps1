@@ -112,8 +112,9 @@ Check 'LowEnd: el Director abierto no se redibuja solo' ($open.director -le 8) "
 Post '/api/close' @{}; Start-Sleep -Seconds 6
 $rows += $open; $rows += Measure-State 'lowend' 'Director ya cerrado'
 foreach ($r in $low) {
-    # A la vista puede caer dentro el cambio de minuto: un dibujo de la pantalla entera.
-    $clock = if ($r.estado -eq 'a la vista') { 1 } else { 0 }
+    # Puede caer dentro el cambio de minuto: un dibujo de la pantalla entera. Recién tapado aún queda
+    # ese pendiente; con el juego ya se ha esperado a que pase.
+    $clock = if ($r.estado -eq 'con un juego') { 0 } else { 1 }
     Check "LowEnd en reposo: $($r.estado)" ($r.fondo -le $clock -and $r.barra -le 8 -and $r.cpu -le 0.6 + 3 * $r.fondo) "$($r.cpu) % de CPU, $($r.barra) dibujos de la barra y $($r.fondo) del escritorio en $seconds s"
 }
 $rows | Select-Object caso, estado, cpu, mb, reservado_mb, barra, fondo | Format-Table -AutoSize | Out-String | Write-Host

@@ -396,7 +396,7 @@ pub fn restart(shared: &crate::state::Shared) -> Result<(), String> {
 /// Opción con la que arranca la versión nueva: `--after-update <pid de la anterior>`.
 pub const AFTER_UPDATE: &str = "--after-update";
 
-fn sibling(exe: &Path, suffix: &str) -> PathBuf {
+pub fn sibling(exe: &Path, suffix: &str) -> PathBuf {
     let mut name = exe.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     exe.with_file_name(name)
@@ -413,14 +413,23 @@ fn old_names(exe: &Path) -> impl Iterator<Item = PathBuf> + '_ {
 /// pasa a `.old` (lo sigue usando este proceso) y el nuevo ocupa su nombre. Si ese `.old` sigue
 /// en uso (segunda actualización sin haber reiniciado, o un puente MCP abierto desde antes),
 /// Windows no deja borrarlo ni pisarlo: se usa el siguiente nombre libre.
-pub fn install(bytes: &[u8], exe: &Path) -> Result<(), String> {
+/// Devuelve dónde ha quedado el anterior.
+pub fn install(bytes: &[u8], exe: &Path) -> Result<PathBuf, String> {
     let new = sibling(exe, ".new");
-    std::fs::write(&new, bytes).map_err(|e| format!("no se puede escribir junto al programa ({e})"))?;
+    write_synced(&new, bytes).map_err(|e| {
+        let _ = std::fs::remove_file(&new);
+        format!("no se puede escribir junto al programa ({e})")
+    })?;
     // Con los mismos permisos que el actual (en Linux, el de ejecutarse).
     if let Ok(meta) = std::fs::metadata(exe) {
         let _ = std::fs::set_permissions(&new, meta.permissions());
     }
-    let old = old_names(exe).find(|old| {
+    if let Err(error) = opens(&new) {
+        let _ = std::fs::remove_file(&new);
+        return Err(error);
+    }
+    let kept = crate::trial::kept(exe);
+    let old = old_names(exe).filter(|old| Some(old) != kept.as_ref()).find(|old| {
         let _ = std::fs::remove_file(old);
         matches!(std::fs::symlink_metadata(old), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
     });
@@ -438,7 +447,55 @@ pub fn install(bytes: &[u8], exe: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(&new);
         return Err(format!("no se puede colocar la versión nueva ({error})"));
     }
-    Ok(())
+    Ok(old)
+}
+
+/// Copia este programa a su carpeta definitiva. Si ya hay uno, puede estar en marcha: se sustituye
+/// igual que en una actualización.
+pub fn put(from: &Path, to: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(from).map_err(|e| e.to_string())?;
+    match std::fs::read(to) {
+        Ok(there) if there == bytes => Ok(()),
+        Ok(_) => install(&bytes, to).map(|old| crate::trial::begin(to, env!("CARGO_PKG_VERSION"), &old)),
+        Err(_) => crate::config::write_durable(to, &bytes).map_err(|e| e.to_string()),
+    }
+}
+
+/// Hasta que esté de verdad en el disco: tras un corte de luz no puede quedar un programa a medias
+/// con el nombre del bueno.
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    std::io::Write::write_all(&mut file, bytes)?;
+    file.sync_all()
+}
+
+/// Antes de ponerla en su sitio: que Windows la deje abrir y sepa decir su versión. Lo que falle
+/// después, ya en marcha, lo resuelve `trial`.
+fn opens(new: &Path) -> Result<(), String> {
+    if cfg!(test) {
+        return Ok(()); // en las pruebas no es un programa
+    }
+    let failed = |why: String| format!("la versión descargada no se abre en este equipo ({why})");
+    let mut child = std::process::Command::new(new)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| failed(e.to_string()))?;
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => return Err(failed(status.to_string())),
+            Ok(None) if started.elapsed() < std::time::Duration::from_secs(60) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(failed("no contesta".into()));
+            }
+        }
+    }
 }
 
 /// Restos de actualizaciones anteriores. Los que sigan en uso se quedan para otra vez.
@@ -447,6 +504,7 @@ pub fn clean_leftovers(exe: &Path) {
         let _ = std::fs::remove_file(old);
     }
     let _ = std::fs::remove_file(sibling(exe, ".new"));
+    let _ = std::fs::remove_file(sibling(exe, ".bad"));
 }
 
 // ---------------------------------------------------------------------------
@@ -562,7 +620,10 @@ pub fn run(source: &Source, current: &Version, install_it: bool, exe: &Path, fet
     }
     set(Status { phase: Phase::Downloading, latest: latest.clone(), ..Default::default() });
     match fetch_verified(source, &release, fetch).and_then(|bytes| install(&bytes, exe)) {
-        Ok(()) => Status { phase: Phase::Ready, latest, checked: now(), ..Default::default() },
+        Ok(old) => {
+            crate::trial::begin(exe, &release.version.to_string(), &old);
+            Status { phase: Phase::Ready, latest, checked: now(), ..Default::default() }
+        }
         Err(error) => Status { phase: Phase::Failed, latest, error: Some(error), checked: now(), needs_token: false },
     }
 }
@@ -745,6 +806,20 @@ mod tests {
         assert!(busy.is_dir());
         clean_leftovers(&exe);
         assert!(!sibling(&exe, ".old1").exists() && exe.exists());
+    }
+
+    #[test]
+    fn copying_itself_replaces_whatever_was_there() {
+        let from = temp_exe("copia");
+        let to = from.parent().unwrap().join("Programs/LightDesktop.exe");
+        put(&from, &to).unwrap();
+        put(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"version vieja");
+        assert!(!sibling(&to, ".old").exists(), "igual: no se toca");
+        std::fs::write(&from, b"version nueva").unwrap();
+        put(&from, &to).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"version nueva");
+        assert_eq!(std::fs::read(sibling(&to, ".old")).unwrap(), b"version vieja");
     }
 
     #[test]

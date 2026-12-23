@@ -564,7 +564,9 @@ try {
     }
     $newPath = ''
     try { $newPath = (Get-Process -Id $newPid -ErrorAction Stop).Path } catch {}
-    Start-Sleep -Seconds 4
+    # La anterior se guarda hasta que la nueva lleva un rato en marcha.
+    foreach ($i in 1..60) { if (-not (Test-Path "$updExe.old*") -and -not (Test-Path "$updExe.trial")) { break }; Start-Sleep -Seconds 1 }
+    Start-Sleep -Seconds 2
     $instances = @(Get-Process -Name LightDesktop -ErrorAction SilentlyContinue).Count
     Check 'actualizacion-reinicia' ($gone -and $newPid -ne 0 -and $newPath -eq $updExe -and $instances -eq 1) "proceso $oldPid -> $newPid · el anterior se cerró: $gone · instancias: $instances · programa: $newPath"
     Check 'actualizacion-limpia-la-anterior' (-not (Test-Path "$updExe.old*") -and (Sha $updExe) -eq $newSha) "queda algún .old: $(Test-Path "$updExe.old*") · sigue siendo el nuevo: $((Sha $updExe) -eq $newSha)"

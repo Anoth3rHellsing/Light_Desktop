@@ -20,6 +20,7 @@ mod state;
 mod system;
 mod theme;
 mod toolkit;
+mod trial;
 mod ui;
 mod update;
 mod widgets;
@@ -81,6 +82,7 @@ fn main() {
         }
         // El relevo de Explorer a LightDesktop al probar el modo shell desde Ajustes.
         Some("--shell-try") => std::process::exit(shell::run_try(args.get(1).and_then(|pid| pid.parse().ok()))),
+        Some(trial::GUARD) => std::process::exit(trial::run_guard(&args[1..])),
         _ => {}
     }
 
@@ -94,6 +96,7 @@ fn main() {
     }
 
     if has("--toolkit") {
+        platform::only_system_dlls();
         // Suele llegar elevado y sin terminal: si algo falla, se dice en un cuadro.
         platform::init();
         if let Err(err) = toolkit::open() {
@@ -105,6 +108,7 @@ fn main() {
 
     if let Some(at) = args.iter().position(|a| a == "--optimize") {
         // Llega elevado y sin ventana desde la pestaña «Optimizar».
+        platform::only_system_dlls();
         platform::init();
         if let Err(err) = optimize::run_elevated(args.get(at + 1).map_or("", |s| s)) {
             platform::show_error(&format!("No se pudo optimizar: {err}."));
@@ -159,6 +163,7 @@ fn main() {
         std::process::exit(result.is_err() as i32);
     }
 
+    let after = args.iter().position(|a| a == update::AFTER_UPDATE).and_then(|i| args.get(i + 1)).and_then(|pid| pid.parse::<u32>().ok());
     if has("--help") || has("-h") || has("--version") || has("--scan") || has("--selftest") || has("--bench") || has("--restore") || has("--install") || has("--uninstall") || has("--shell-install") || has("--shell-uninstall") || has("--startup-list") {
         platform::attach_console();
         platform::init();
@@ -178,7 +183,13 @@ fn main() {
         } else if has("--bench") {
             selftest::bench()
         } else if has("--restore") {
-            platform::restore_native_taskbar();
+            // Tras una caída: cuando la que se ha caído ya no esté, o la volvería a esconder.
+            if let Some(pid) = after {
+                platform::wait_for_exit(pid, std::time::Duration::from_secs(20));
+            }
+            if after.is_none() || !platform::instance_running() {
+                platform::restore_native_taskbar();
+            }
             println!("Barra de tareas de Windows restaurada.");
             0
         } else if has("--shell-install") {
@@ -241,7 +252,7 @@ fn main() {
 
     platform::init();
     // Recién actualizado: la versión anterior aún se está cerrando.
-    if let Some(pid) = args.iter().position(|a| a == update::AFTER_UPDATE).and_then(|i| args.get(i + 1)).and_then(|pid| pid.parse::<u32>().ok()) {
+    if let Some(pid) = after {
         platform::wait_for_exit(pid, std::time::Duration::from_secs(20));
     }
     if !platform::acquire_single_instance() {
@@ -253,6 +264,21 @@ fn main() {
         // Ya hay una instancia: le pedimos que abra el Director y salimos.
         mcp::client::ask_running_instance_to_open();
         return;
+    }
+
+    // Recién actualizado: si la versión nueva no consigue arrancar, vuelve la anterior.
+    let exe = update::exe_path().unwrap_or_default();
+    let on_trial = trial::on_start(&exe);
+    if on_trial == trial::Start::Undone {
+        shell::undone();
+        let mut again: Vec<&str> = args.iter().map(String::as_str).collect();
+        if let Some(at) = again.iter().position(|a| *a == update::AFTER_UPDATE) {
+            again.drain(at..(at + 2).min(again.len()));
+        }
+        let pid = std::process::id().to_string();
+        again.extend([update::AFTER_UPDATE, &pid]);
+        platform::spawn_detached(&exe, &again);
+        std::process::exit(shell::EXIT_CODE);
     }
 
     let demo = has("--demo");
@@ -269,17 +295,34 @@ fn main() {
     }
     if shell_mode {
         platform::hide_minimized_windows();
+    } else if on_trial == trial::Start::Trying {
+        trial::spawn_guard(&exe, &args);
     }
 
     // Si algo revienta, la barra de Windows no puede quedarse escondida.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if touch_shell {
-            platform::release_bar();
-            platform::restore_native_taskbar();
+            // Desde otro hilo y con un límite: este puede tener cogido lo que hace falta para
+            // devolverla, y se quedaría esperándose a sí mismo.
+            let (done, wait) = std::sync::mpsc::channel();
+            for restore in [platform::restore_native_taskbar, platform::release_bar] {
+                let done = done.clone();
+                let _ = std::thread::Builder::new().spawn(move || {
+                    restore();
+                    let _ = done.send(());
+                });
+            }
+            drop(done);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while wait.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).is_ok() {}
         }
         default_hook(info);
     }));
+
+    if touch_shell && !shell_mode {
+        platform::restore_after_crash();
+    }
 
     // Un escritorio pasa el día encendido: preferimos la gráfica integrada.
     if std::env::var_os("WGPU_POWER_PREF").is_none() {
@@ -299,8 +342,12 @@ fn main() {
     if trial {
         shared.toast("LightDesktop hace ahora de Windows Explorer", "Es solo una prueba. Para volver: Ctrl+Alt+Mayús+E.", widgets::ToastLevel::Info, 20, None);
     }
-    let ending = shared.clone();
-    platform::watch_session_end(move || shell::on_session_end(&ending));
+    let (ending, ours) = (shared.clone(), exe.clone());
+    platform::watch_session_end(move || {
+        // Apagar el equipo no es una caída de la versión recién instalada.
+        trial::closed_well(&ours);
+        shell::on_session_end(&ending);
+    });
     // `--open <pestaña>`: arranca con el Director abierto (capturas y accesos directos).
     if let Some(name) = args.iter().position(|a| a == "--open").and_then(|i| args.get(i + 1)) {
         let tab = state::Tab::parse(&name.to_lowercase()).unwrap_or(state::Tab::Director);
@@ -346,11 +393,13 @@ fn main() {
     mcp::close(&shared);
     if let Err(err) = result {
         // En modo shell no se bloquea aquí con un cuadro de diálogo: el guardián ya está relanzando.
-        if !shell_mode {
+        // Tampoco con una versión a prueba: se vuelve a intentar o vuelve la anterior.
+        if !shell_mode && on_trial != trial::Start::Trying {
             platform::show_error(&format!("LightDesktop no pudo iniciar la interfaz gráfica:\n{err}"));
         }
         std::process::exit(1);
     }
+    trial::closed_well(&exe);
     if shell_mode {
         shell::on_exit();
         // Nunca 0 (ver `shell::EXIT_CODE`); qué pasa ahora lo decide el guardián.

@@ -56,7 +56,7 @@ impl Boots {
 
     fn save(&self) {
         if let Ok(text) = serde_json::to_string(self) {
-            let _ = std::fs::write(Self::file(), text);
+            let _ = crate::config::write_atomic(&Self::file(), text.as_bytes());
         }
     }
 

@@ -291,7 +291,7 @@ pub fn parse_tasks(value: Option<&Value>) -> Vec<TaskItem> {
                     .map(|k| str_of(item, k))
                     .find(|s| !s.is_empty())?;
                 let id = match item.get("id") {
-                    Some(Value::String(s)) => s.clone(),
+                    Some(Value::String(s)) => clip(s, 80),
                     Some(Value::Number(n)) => n.to_string(),
                     _ => (i + 1).to_string(),
                 };
@@ -485,7 +485,7 @@ impl WidgetStore {
     /// Procesa el JSON que Claude Code entrega a sus hooks (`LightDesktop.exe hook`).
     /// Devuelve false si el evento no traía sesión y se ignoró.
     pub fn apply_hook(&mut self, event: &Value, show_prompts: bool) -> bool {
-        let session_id = str_of(event, "session_id");
+        let session_id = &clip(str_of(event, "session_id"), 200);
         if session_id.is_empty() {
             return false;
         }
@@ -494,7 +494,7 @@ impl WidgetStore {
         let now = Instant::now();
 
         if name == "SessionEnd" {
-            if let Some(s) = self.sessions.iter_mut().find(|s| s.id == session_id) {
+            if let Some(s) = self.sessions.iter_mut().find(|s| s.id == *session_id) {
                 s.status = AgentStatus::Ended;
                 s.activity = "Sesión cerrada".into();
                 s.updated = now;
@@ -502,7 +502,7 @@ impl WidgetStore {
             return true;
         }
 
-        let idx = match self.sessions.iter().position(|s| s.id == session_id) {
+        let idx = match self.sessions.iter().position(|s| s.id == *session_id) {
             Some(i) => i,
             None => {
                 if self.sessions.len() >= 12 {
@@ -530,8 +530,8 @@ impl WidgetStore {
         let s = &mut self.sessions[idx];
         s.updated = now;
         if !cwd.is_empty() {
-            s.cwd = cwd.to_string();
-            s.project = file_name(cwd).to_string();
+            s.cwd = clip(cwd, 400);
+            s.project = clip(file_name(cwd), 80);
         }
 
         let tool = str_of(event, "tool_name");
@@ -579,7 +579,7 @@ impl WidgetStore {
                     }
                     "TaskUpdate" => {
                         let id = match input.get("taskId").or_else(|| input.get("task_id")).or_else(|| input.get("id")) {
-                            Some(Value::String(v)) => v.clone(),
+                            Some(Value::String(v)) => clip(v, 80),
                             Some(Value::Number(n)) => n.to_string(),
                             _ => String::new(),
                         };
@@ -611,7 +611,7 @@ impl WidgetStore {
             // Eventos documentados de la lista de tareas: `task_id` y `task_subject`.
             "TaskCreated" | "TaskCompleted" => {
                 let id = match event.get("task_id") {
-                    Some(Value::String(v)) => v.clone(),
+                    Some(Value::String(v)) => clip(v, 80),
                     Some(Value::Number(n)) => n.to_string(),
                     _ => String::new(),
                 };
@@ -683,7 +683,7 @@ fn task_id_from_response(response: Option<&Value>) -> Option<String> {
         .or_else(|| r.get("id"))
         .or_else(|| r.get("taskId"))?;
     match candidate {
-        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        Value::String(s) if !s.is_empty() => Some(clip(s, 80)),
         Value::Number(n) => Some(n.to_string()),
         _ => None,
     }

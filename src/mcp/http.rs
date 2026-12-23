@@ -3,7 +3,7 @@
 //! cerraría el escritorio entero, así que nada de lo que llega se da por bueno.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,6 +32,8 @@ pub struct Request {
     pub path: String,
     headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// Los dos extremos de la conexión: el suyo y el nuestro.
+    pub ends: Option<(SocketAddr, SocketAddr)>,
 }
 
 impl Request {
@@ -246,13 +248,14 @@ fn parse_head(head: &[u8]) -> Result<Request, Reply> {
         headers.push((name.to_string(), value.trim().to_string()));
     }
     let path = target.split('?').next().unwrap_or("").trim_end_matches('/').to_string();
-    Ok(Request { method: method.to_string(), path, headers, body: Vec::new() })
+    Ok(Request { method: method.to_string(), path, headers, body: Vec::new(), ends: None })
 }
 
 /// `gate` ve la petición sin el cuerpo, y puede rechazarla antes de leerlo.
 fn receive(wire: &mut Wire, gate: &impl Fn(&Request) -> Option<Reply>) -> Result<Request, Reply> {
     let mut request = parse_head(&wire.until(b"\r\n\r\n", MAX_HEAD)?)?;
     request.single("Host")?;
+    request.ends = wire.stream.peer_addr().ok().zip(wire.stream.local_addr().ok());
     if let Some(reply) = gate(&request) {
         return Err(reply);
     }

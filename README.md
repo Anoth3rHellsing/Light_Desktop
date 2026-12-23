@@ -49,6 +49,8 @@ LightDesktop.exe --restore
 
 Para salir: Director › Ajustes › *Mantén pulsado para salir*.
 
+Los ajustes se guardan en `config.json`, en la carpeta de datos (`%APPDATA%\LightDesktop`). `config.bak.json` es la última configuración buena: se usa sola si la otra se estropea.
+
 ### Opciones de línea de comandos
 
 ```
@@ -190,7 +192,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:47821/api/widget -ContentTy
 | `GET /api/state` | Widgets, sesiones, estado del sistema, actualizaciones e iconos de la bandeja propia en JSON |
 | `POST /mcp` | MCP por HTTP (JSON-RPC) |
 
-Seguridad: el servidor no acepta conexiones de fuera del equipo, solo atiende a quien lo llama `127.0.0.1`, `localhost` o `[::1]` (cabecera `Host`), rechaza las peticiones que lleguen desde una página web de fuera (cabecera `Origin`), limita el tamaño y la duración de cada petición, y admite un token opcional (Ajustes › MCP) que entonces hay que enviar como `Authorization: Bearer …`.
+Seguridad: el servidor no acepta conexiones de fuera del equipo ni de otras cuentas de Windows abiertas en él, solo atiende a quien lo llama `127.0.0.1`, `localhost` o `[::1]` (cabecera `Host`), rechaza las peticiones que lleguen desde una página web de fuera (cabecera `Origin`), limita el tamaño y la duración de cada petición, y admite un token opcional (Ajustes › MCP) que entonces hay que enviar como `Authorization: Bearer …`.
 
 **Sobre «Claude Duet» y otros asistentes:** LightDesktop no depende de ningún producto concreto. Todo lo que hable MCP (HTTP o stdio) o pueda hacer un `POST` local puede publicar widgets. La integración que está hecha a medida y probada con eventos reales es la de Claude Code mediante hooks.
 
@@ -387,7 +389,7 @@ Si necesitas algo de esto, usa LightDesktop encima de Explorer, que es como vien
 
 ## Actualizaciones
 
-*Ajustes › Sistema › Actualizaciones.* LightDesktop mira cada seis horas (y poco después de arrancar) si hay una [release](../../releases) `vX.Y.Z` más nueva que la que tienes. Cada commit que llega a `main` y pasa todas las pruebas en Windows [sale solo como release](#ci-y-versiones), así que la aplicación instalada sigue al repositorio. Las compilaciones de prueba (`ci-latest`, `ci-dev`) y las versiones previas (`v1.0.0-beta.1`) no cuentan.
+*Ajustes › Inicio y actualizaciones.* LightDesktop mira cada seis horas (y poco después de arrancar) si hay una [release](../../releases) `vX.Y.Z` más nueva que la que tienes. Cada commit que llega a `main` y pasa todas las pruebas en Windows [sale solo como release](#ci-y-versiones), así que la aplicación instalada sigue al repositorio. Las compilaciones de prueba (`ci-latest`, `ci-dev`) y las versiones previas (`v1.0.0-beta.1`) no cuentan.
 
 | Modo | |
 |---|---|
@@ -398,12 +400,12 @@ Si necesitas algo de esto, usa LightDesktop encima de Explorer, que es como vien
 Cómo lo hace:
 
 - Baja `LightDesktop.exe` y `SHA256SUMS.txt` de la release y solo instala si la suma SHA-256 coincide. Una descarga a medias o alterada por el camino se descarta y el programa no se toca.
-- Sustituye el ejecutable allí donde esté: el que está en marcha pasa a llamarse `LightDesktop.exe.old` (Windows permite renombrar un programa abierto) y el nuevo ocupa su sitio. El `.old` se borra en el siguiente arranque. Si sale otra versión antes de que hayas reiniciado, se instala igual (`.old1`, `.old2`…). Si la carpeta no se puede escribir, falla y lo dice.
+- Sustituye el ejecutable allí donde esté: el que está en marcha pasa a llamarse `LightDesktop.exe.old` (Windows permite renombrar un programa abierto) y el nuevo ocupa su sitio. Antes de sustituirlo se comprueba que el nuevo se abre. El `.old` se guarda hasta que la versión nueva lleva un minuto en marcha; si no arranca, la anterior vuelve sola y esa versión no se instala otra vez por su cuenta. Si sale otra versión antes de que hayas reiniciado, se instala igual (`.old1`, `.old2`…). Si la carpeta no se puede escribir, falla y lo dice.
 - Con un juego en marcha no consulta ni descarga nada.
 - En [modo shell](#modo-shell-experimental), *Reiniciar para usarla* arranca la versión nueva como shell en el sitio de la anterior: no vuelve Explorer ni cuenta como una caída.
 - Solo habla con `api.github.com` y con el almacén de descargas al que GitHub redirige.
 
-**No hace falta ninguna cuenta ni token.** Si usas una copia privada de este repositorio, GitHub sí pide uno: crea un [token de acceso personal de grano fino](https://github.com/settings/personal-access-tokens) con permiso *Contents: Read-only* y pégalo en *Ajustes › Sistema › Actualizaciones › Token…* o con
+**No hace falta ninguna cuenta ni token.** Si usas una copia privada de este repositorio, GitHub sí pide uno: crea un [token de acceso personal de grano fino](https://github.com/settings/personal-access-tokens) con permiso *Contents: Read-only* y pégalo en *Ajustes › Inicio y actualizaciones › Token…* o con
 
 ```
 echo TU_TOKEN | LightDesktop.exe --update-token

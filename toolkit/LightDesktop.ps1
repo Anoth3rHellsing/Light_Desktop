@@ -17,6 +17,10 @@
 [CmdletBinding()]
 param([switch] $Read, [string] $Plan)
 
+# Lo primero, y sin usar ninguna orden antes: los módulos, solo de la carpeta de Windows. La lista
+# normal empieza por la de Documentos, y esto puede correr como administrador.
+$env:PSModulePath = "$PSHOME\Modules"
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
