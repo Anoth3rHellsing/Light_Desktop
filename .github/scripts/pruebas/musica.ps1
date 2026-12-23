@@ -54,7 +54,7 @@ static class Reproductor {
     // Lo que Windows cuenta de él a los demás.
     static void Told() { try {
         var op = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); while (op.Status == Windows.Foundation.AsyncStatus.Started) System.Threading.Thread.Sleep(5);
-        foreach (var s in op.GetResults().GetSessions()) { var c = s.GetPlaybackInfo().Controls; var t = s.GetTimelineProperties(); Log("cuenta " + s.SourceAppUserModelId + " posicion=" + c.IsPlaybackPositionEnabled + " pausa=" + c.IsPauseEnabled + " alternar=" + c.IsPlayPauseToggleEnabled + " tiempo=" + t.StartTime + "-" + t.EndTime + " mover=" + t.MinSeekTime + "-" + t.MaxSeekTime + " en=" + t.Position); }
+        foreach (var s in op.GetResults().GetSessions()) { var c = s.GetPlaybackInfo().Controls; var t = s.GetTimelineProperties(); Log("cuenta " + s.GetPlaybackInfo().PlaybackStatus + " " + c.IsPlaybackPositionEnabled + " " + (int)t.EndTime.TotalSeconds + " " + (int)t.MaxSeekTime.TotalSeconds + " " + (int)t.Position.TotalSeconds); }
     } catch (Exception e) { Log("ERROR " + e.Message); } }
     [STAThread] static void Main(string[] a) {
         log = a[0]; var f = new Form { Text = "Reproductor de prueba", StartPosition = FormStartPosition.Manual, Left = 100, Top = 760, Width = 420, Height = 200 };
@@ -63,10 +63,10 @@ static class Reproductor {
             var factory = (Interop)WindowsRuntimeMarshal.GetActivationFactory(typeof(SystemMediaTransportControls)); var iid = new Guid("99FA3FF4-1742-42A6-902E-087D41F965EC");
             smtc = factory.GetForWindow(f.Handle, ref iid); smtc.IsEnabled = smtc.IsPlayEnabled = smtc.IsPauseEnabled = smtc.IsNextEnabled = smtc.IsPreviousEnabled = true;
             smtc.ButtonPressed += (s, e) => f.BeginInvoke((Action)(() => { Log("boton " + e.Button);
-                if (e.Button == SystemMediaTransportControlsButton.Pause) { Set(Now()); smtc.PlaybackStatus = MediaPlaybackStatus.Paused; } else if (e.Button == SystemMediaTransportControlsButton.Play) { Set(at); smtc.PlaybackStatus = MediaPlaybackStatus.Playing; }
+                if (e.Button == SystemMediaTransportControlsButton.Pause) { Set(Now()); smtc.PlaybackStatus = MediaPlaybackStatus.Paused; } else if (e.Button == SystemMediaTransportControlsButton.Play) { Set(at); smtc.PlaybackStatus = MediaPlaybackStatus.Playing; System.Threading.ThreadPool.QueueUserWorkItem(z => { foreach (int wait in new[] { 0, 100, 300 }) { System.Threading.Thread.Sleep(wait); Told(); } }); }
                 else { track = (track + (e.Button == SystemMediaTransportControlsButton.Next ? 1 : 3)) % 4; Set(TimeSpan.Zero); Show(); } }));
             smtc.PlaybackPositionChangeRequested += (s, e) => f.BeginInvoke((Action)(() => { Set(e.RequestedPlaybackPosition); Log("mover " + (int)at.TotalSeconds); Time(); }));
-            smtc.PlaybackStatus = MediaPlaybackStatus.Playing; Show(); clock.Start(); Log("publicado"); System.Threading.ThreadPool.QueueUserWorkItem(z => { System.Threading.Thread.Sleep(3000); Told(); });
+            smtc.PlaybackStatus = MediaPlaybackStatus.Playing; Show(); clock.Start(); Log("publicado"); 
         } catch (Exception e) { Log("ERROR " + e); } };
         Application.Run(f);
     }
@@ -108,10 +108,18 @@ Check 'musica-siguiente' ((Press $next[0] $next[1] 'boton Next') -and (WaitFor {
 Check 'musica-pausa' ((Press $pause[0] $pause[1] 'boton Pause') -and (WaitFor { -not (Sounding) } 8)) ''
 Start-Sleep -Seconds 1; Shot 'musica-en-pausa'
 Check 'musica-reanudar' ((Press $pause[0] $pause[1] 'boton Play') -and (WaitFor { Sounding } 8)) ''
-# Tres cuartos de 200 s.
-[void](Press 1802 202 'mover'); $moved = [int]((Get-Content $log | Where-Object { $_ -match '^mover' } | Select-Object -Last 1) -replace '\D')
-Check 'musica-mover' ([math]::Abs($moved - 150) -le 2) "a $moved s"
-Dato 'musica-lo-que-cuenta' "$(Get-Content $log | Where-Object { $_ -match '^(cuenta|ERROR)' })"
+# La línea mide 304 y dura 200 s. Cada vez, justo después de pausar y seguir.
+$missed = @()
+foreach ($to in 150, 40, 120, 60, 170, 90) {
+    $frames = (State).ui.desktop_frames; $since = Get-Date
+    $ok = Press (1574 + [int]($to * 304 / 200)) 202 'mover'
+    $moved = [int]((Get-Content $log | Where-Object { $_ -match '^mover' } | Select-Object -Last 1) -replace '\D')
+    if (-not $ok -or [math]::Abs($moved - $to) -gt 2) { $missed += "a ${to}: $moved" }
+    Dato 'musica-mover' ("a {0}: {1}, llega {2}, {3:N0} ms, {4} dibujos" -f $to, $moved, $ok, ((Get-Date) - $since).TotalMilliseconds, ((State).ui.desktop_frames - $frames))
+    [void](Press $pause[0] $pause[1] 'boton Pause'); [void](Press $pause[0] $pause[1] 'boton Play')
+}
+Check 'musica-mover' ($missed.Count -eq 0) "fallan $($missed.Count) de 6 · $($missed -join '; ')"
+Dato 'musica-lo-que-cuenta' (@(Get-Content $log | Where-Object { $_ -match '^(cuenta|ERROR)' }) -join ' // ')
 # En la barra, a la izquierda de los accesos de Windows.
 Check 'musica-barra' ((Press 1700 22 'boton Pause') -and (WaitFor { -not (Sounding) } 8) -and (Press 1700 22 'boton Play')) 'pausa y sigue'
 [void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 2; $bad = Hue @cover; Shot 'musica-sin-caratula'
