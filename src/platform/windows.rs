@@ -1506,6 +1506,7 @@ pub fn launch(launch: &Launch) -> bool {
             return shellmode::open_explorer();
         }
         match launch {
+            Launch::AppsFolder(id) if super::is_shell() && id.to_ascii_lowercase().starts_with(crate::apps::WINDOWS_SETTINGS) => open_windows_settings(),
             Launch::AppsFolder(id) if super::is_shell() && id.contains('!') => shellmode::activate_app(id),
             Launch::AppsFolder(id) => {
                 let target = format!("shell:AppsFolder\\{id}");
@@ -1607,6 +1608,15 @@ unsafe fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     }
 }
 
+/// ¿Es una app de la Store de las de verdad (no un programa clásico empaquetado, como Terminal)?
+/// Su marco lo pone Explorer; Windows lo apunta en «HostEnvironment» (1) de cada elemento.
+unsafe fn drawn_by_explorer(item: &IShellItem) -> bool {
+    use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
+    let mut key = Default::default();
+    PSGetPropertyKeyFromName(w!("System.AppUserModel.HostEnvironment"), &mut key).is_ok()
+        && item.cast::<IShellItem2>().and_then(|item| item.GetUInt32(&key)).map_or(false, |host| host == 1)
+}
+
 /// Todo lo que Windows lista en "Todas las aplicaciones" (clásicas y de la Store).
 unsafe fn scan_apps_folder(out: &mut Vec<RawApp>) {
     let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(w!("shell:AppsFolder"), None) else { return };
@@ -1624,6 +1634,7 @@ unsafe fn scan_apps_folder(out: &mut Vec<RawApp>) {
             continue;
         }
         let packaged = id.contains('!');
+        let native_id = if packaged && drawn_by_explorer(&item) { crate::apps::DRAWN_BY_EXPLORER.to_string() } else { String::new() };
         out.push(RawApp {
             name,
             icon_key: format!("shell:AppsFolder\\{id}"),
@@ -1631,7 +1642,7 @@ unsafe fn scan_apps_folder(out: &mut Vec<RawApp>) {
             target: String::new(),
             folder: String::new(),
             source: if packaged { Source::Store } else { Source::StartMenu },
-            native_id: String::new(),
+            native_id,
         });
     }
 }

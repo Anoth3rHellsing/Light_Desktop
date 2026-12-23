@@ -115,6 +115,8 @@ struct Tile {
     pinned: bool,
     hidden: bool,
     search_key: String,
+    /// En modo shell: por qué no se abre.
+    blocked: Option<&'static str>,
 }
 
 fn collect_tiles(shared: &Shared, cfg: &Config) -> Vec<Tile> {
@@ -134,6 +136,7 @@ fn collect_tiles(shared: &Shared, cfg: &Config) -> Vec<Tile> {
             pinned: cfg.apps.pinned.contains(&a.id),
             hidden: !a.visible(&cfg.apps),
             search_key: a.search_key.clone(),
+            blocked: a.without_explorer().filter(|_| crate::platform::is_shell()),
         })
         .collect()
 }
@@ -200,13 +203,21 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
     let rect = rect.translate(vec2(-2.0 * lean.x, -4.0 * lift - 2.0 * lean.y));
     let icon_rect = Rect::from_center_size(pos2(rect.center().x - 4.0 * lean.x, rect.top() + 40.0 - 2.0 * lift - 3.0 * lean.y), vec2(44.0, 44.0));
     components::app_icon(&p, shared, &tile.icon_key, &tile.name, icon_rect, color);
-    let text_color = if tile.hidden { theme::text_faint() } else { theme::text() };
+    let text_color = if tile.hidden || tile.blocked.is_some() { theme::text_faint() } else { theme::text() };
     components::text_block(&p, pos2(rect.left() + 8.0, rect.top() + 72.0), rect.width() - 16.0, 2, &tile.name, theme::body(12.5), text_color, Align::Center);
     if tile.favorite {
         components::icon(&p, Icon::Star, Rect::from_center_size(pos2(rect.right() - 14.0, rect.top() + 14.0), vec2(10.0, 10.0)), theme::text());
     }
     if tile.pinned {
         components::icon(&p, Icon::Pin, Rect::from_center_size(pos2(rect.left() + 14.0, rect.top() + 14.0), vec2(10.0, 10.0)), theme::text_dim());
+    }
+
+    if let Some(why) = tile.blocked {
+        // Una esquina que no usa ninguna otra marca.
+        let at = pos2(rect.right() - 14.0, rect.top() + if tile.favorite { 30.0 } else { 14.0 });
+        p.circle(at, 7.0, theme::alpha(theme::WARN, 0.16), Stroke::new(1.0, theme::WARN));
+        p.text(at, Align2::CENTER_CENTER, "!", theme::bold(10.5), theme::WARN);
+        resp.clone().on_hover_text(why);
     }
 
     if hovered {
@@ -606,6 +617,9 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
                     let label = if tile.target.to_lowercase().ends_with(".exe") { "Ejecutable" } else { "Ubicación" };
                     row(label, &tile.target, 4, &mut y);
                 }
+                if let Some(why) = tile.blocked {
+                    row("En modo shell", why, 4, &mut y);
+                }
                 let mut marks = Vec::new();
                 if tile.favorite {
                     marks.push("favorita");
@@ -639,6 +653,7 @@ fn match_score_key(search_key: &str, query: &str) -> u32 {
         icon_key: String::new(),
         auto_category: "other",
         noise: false,
+        needs_explorer: false,
         search_key: search_key.to_string(),
     };
     match_score(&probe, query)

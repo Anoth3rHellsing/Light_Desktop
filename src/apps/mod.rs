@@ -77,6 +77,11 @@ pub enum Launch {
     Toolkit,
 }
 
+/// `native_id` de las aplicaciones de la Microsoft Store cuya ventana dibuja Explorer.
+pub const DRAWN_BY_EXPLORER: &str = "uwp";
+/// La Configuración de Windows, la única de ellas con sustituto (los paneles clásicos).
+pub const WINDOWS_SETTINGS: &str = "windows.immersivecontrolpanel_";
+
 /// Lo que produce el escaneo, antes de clasificar.
 #[derive(Clone, Debug)]
 pub struct RawApp {
@@ -106,6 +111,8 @@ pub struct AppEntry {
     /// Desinstaladores, léame, enlaces web… se ocultan por defecto.
     pub noise: bool,
     pub search_key: String,
+    /// Su ventana la dibuja Explorer: sin él (modo shell) no llega a verse.
+    pub needs_explorer: bool,
 }
 
 impl AppEntry {
@@ -113,6 +120,15 @@ impl AppEntry {
         match cfg.overrides.get(&self.id) {
             Some(cat) if category_exists(cat) => cat.as_str(),
             _ => self.auto_category,
+        }
+    }
+
+    /// Qué pasa con ella en modo shell, si es que pasa algo.
+    pub fn without_explorer(&self) -> Option<&'static str> {
+        match &self.launch {
+            Launch::AppsFolder(id) if id.to_ascii_lowercase().starts_with(WINDOWS_SETTINGS) => Some("Sin Explorer no se abre: en su lugar sale el Panel de control."),
+            _ if self.needs_explorer => Some("Su ventana la pone Explorer, así que en modo shell no llega a aparecer."),
+            _ => None,
         }
     }
 
@@ -261,6 +277,7 @@ pub fn build_catalog(raw: Vec<RawApp>) -> Vec<AppEntry> {
                 auto_category,
                 noise,
                 search_key: key,
+                needs_explorer: raw.source != Source::Steam && raw.source != Source::Epic && raw.native_id == DRAWN_BY_EXPLORER,
             }
         })
         .collect();
@@ -326,6 +343,7 @@ pub fn demo_apps() -> Vec<RawApp> {
         "Microsoft Store", "Panel de control de NVIDIA", "Seguridad de Windows", "HWiNFO64",
         "Explorador de archivos", "Uninstall Hades", "Gestor Interno ACME", "Kiosko Almacén",
     ];
+    const STORE: &[&str] = &["Calculadora", "Fotos", "Microsoft Store", "Seguridad de Windows"];
     NAMES
         .iter()
         .map(|name| RawApp {
@@ -336,7 +354,7 @@ pub fn demo_apps() -> Vec<RawApp> {
             folder: String::new(),
             source: Source::Demo,
             icon_key: String::new(),
-            native_id: String::new(),
+            native_id: if STORE.contains(name) { DRAWN_BY_EXPLORER.to_string() } else { String::new() },
         })
         .collect()
 }
@@ -356,6 +374,20 @@ mod tests {
             icon_key: String::new(),
             native_id: "42".into(),
         }
+    }
+
+    #[test]
+    fn says_what_does_not_open_without_explorer() {
+        let store = |name: &str, id: &str, native: &str| RawApp { launch: Launch::AppsFolder(id.into()), native_id: native.into(), ..raw(name, Source::Store, "") };
+        let apps = build_catalog(vec![
+            store("Fotos", "Microsoft.Windows.Photos_8wekyb3d8bbwe!App", DRAWN_BY_EXPLORER),
+            store("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", ""),
+            store("Configuración", "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", DRAWN_BY_EXPLORER),
+            raw("Notepad", Source::StartMenu, ""),
+        ]);
+        let why = |name: &str| apps.iter().find(|a| a.name == name).unwrap().without_explorer();
+        assert!(why("Fotos").unwrap().contains("Explorer") && why("Configuración").unwrap().contains("Panel de control"));
+        assert_eq!((why("Terminal"), why("Notepad")), (None, None));
     }
 
     #[test]

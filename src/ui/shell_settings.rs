@@ -80,7 +80,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, edi
         note(ui, "El modo shell es experimental: LightDesktop arranca en lugar de Explorer, el programa de Windows que pone el escritorio, la barra de tareas y el menú Inicio.");
         heading(ui, "Qué cambia");
         point(ui, "No están la barra, el menú Inicio ni los avisos de Windows: solo los de LightDesktop. Las carpetas se siguen abriendo igual.");
-        point(ui, "La Configuración de Windows no se abre; en su lugar salen los paneles clásicos. Algunas aplicaciones de la Microsoft Store tampoco: la Biblioteca marca cuáles.");
+        point(ui, "La Configuración de Windows no se abre; en su lugar salen los paneles clásicos. Muchas aplicaciones de la Microsoft Store tampoco: estando en modo shell, la Biblioteca marca cuáles.");
         point(ui, "Solo afecta a este usuario de Windows. No hace falta ser administrador y los archivos no se tocan.");
     }
     heading(ui, "Cómo se vuelve");

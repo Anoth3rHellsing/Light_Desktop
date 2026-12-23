@@ -845,10 +845,10 @@ impl Shared {
 
     /// Abre una app del catálogo y anota el lanzamiento. Devuelve su nombre si existía.
     pub fn launch_app(self: &std::sync::Arc<Self>, id: &str) -> Option<String> {
-        let (name, launch): (String, Launch) = {
+        let (name, launch, hidden): (String, Launch, Option<&'static str>) = {
             let catalog = self.catalog.read();
             let app = catalog.get(id)?;
-            (app.name.clone(), app.launch.clone())
+            (app.name.clone(), app.launch.clone(), app.without_explorer().filter(|_| app.needs_explorer))
         };
         if launch == Launch::Toolkit {
             self.open_toolkit();
@@ -864,9 +864,23 @@ impl Shared {
             // Sin Explorer, abrir por aquí puede tardar o no volver: que no congele la barra.
             let (shared, title) = (self.clone(), name.clone());
             let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(move || {
+                let seen = |shared: &Self| shared.shell.read().windows.iter().map(|w| w.hwnd).collect::<Vec<_>>();
+                let before = seen(&shared);
                 if !crate::platform::launch(&launch) {
                     failed(&shared, &title);
+                    return;
                 }
+                // Windows dice que la ha abierto aunque su ventana no vaya a verse nunca: se mira,
+                // y si no sale nada se cuenta el motivo.
+                let Some(why) = hidden else { return };
+                let started = Instant::now();
+                while started.elapsed() < Duration::from_secs(8) {
+                    std::thread::sleep(Duration::from_millis(500));
+                    if seen(&shared).iter().any(|hwnd| !before.contains(hwnd)) {
+                        return;
+                    }
+                }
+                shared.toast(&format!("{title} no se puede abrir así"), why, crate::widgets::ToastLevel::Warning, 10, None);
             });
         } else if !crate::platform::launch(&launch) {
             failed(self, &name);
