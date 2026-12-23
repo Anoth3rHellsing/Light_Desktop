@@ -118,7 +118,7 @@ function OpenPage() {
     foreach ($try in 1..5) {
         Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -Body '{"tab":"settings"}' -ContentType 'application/json' -TimeoutSec 10 | Out-Null
         if (-not (WaitFor { [T]::Seen('LightDesktop Director') } 15)) { continue }
-        Start-Sleep -Seconds 2; [T]::Click(130, 396); Start-Sleep -Seconds 2
+        Start-Sleep -Seconds 2; [T]::Click(130, 440); Start-Sleep -Seconds 2
         $y = HoldButton 370 300 1000
         if ($y -gt 0) { return $y }
         Write-Host ("Intento {0}: Director a la vista {1}, delante {2}" -f $try, [T]::Seen('LightDesktop Director'), [S]::Exe([T]::GetForegroundWindow()))

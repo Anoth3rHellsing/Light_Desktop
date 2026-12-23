@@ -470,12 +470,18 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         }
     }
 
+    // Lo que suena, si se quiere aquí.
+    if cfg.desktop.widgets.media {
+        shared.media.listen(shared);
+    }
+
     // Iconos y widgets viven en un solo monitor; los demás solo llevan el fondo.
     if monitor == cfg.desktop.content_monitor.min(monitor_count - 1) {
         // --- Widgets: columnas desde la derecha ----------------------------------------------
         let toggles = &cfg.desktop.widgets;
         let widgets: Vec<(&str, WidgetFn, Option<Tab>)> = [
             (toggles.clock, "clock", w_clock as WidgetFn, None),
+            (toggles.media && shared.media.fresh().is_some(), "media", super::media::w_media as WidgetFn, None),
             (toggles.agents, "agents", w_agents as WidgetFn, Some(Tab::Agents)),
             (toggles.system, "system", w_system as WidgetFn, Some(Tab::Device)),
             (toggles.health, "health", w_health as WidgetFn, Some(Tab::Device)),
@@ -507,6 +513,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
             let origin = pos2(column_x, y);
             draw_widget(&p, shared, origin, accent, ui.input(|i| i.time));
             leftmost = leftmost.min(column_x);
+            if name == "media" {
+                super::media::desktop_card(ui, shared, origin, accent);
+            }
             if let Some(tab) = tab {
                 let rect = Rect::from_min_size(origin, vec2(WIDGET_W, height));
                 let resp = ui.interact(rect, ui.scope_id().with(("widget", name)), Sense::click());

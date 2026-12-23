@@ -16,6 +16,7 @@ Lleva dentro un servidor **MCP** local: Claude Code y cualquier otra aplicación
 | **Fondo dinámico** | Aurora, Constelación, Mareas, Retícula, Relieve, Solsticio (un reloj de sol que da la hora), Planetario (un cuerpo por categoría: crece lo que más usas hoy), Ciudad (más ventanas encendidas cuanta más carga, y un faro ámbar si un agente te necesita), Pliegue, Estático o una imagen tuya. Se eligen por miniatura en Ajustes. Puede reaccionar a la carga del equipo y a la actividad de los agentes. Se pausa solo cuando una ventana maximizada lo tapa o cuando tiras de batería. |
 | **Iconos ordenados** | Lo que hay en tu carpeta Escritorio aparece agrupado en Accesos, Carpetas, Documentos, Imágenes, Código, Comprimidos… No mueve ni renombra ningún archivo: solo cambia cómo se ven. |
 | **Widgets** | Reloj, agentes, sistema, salud, espacio en disco y uso de hoy. Más los que publique cualquier programa por MCP o por HTTP. |
+| **Lo que suena** | Si algo se está reproduciendo (Spotify, el navegador, cualquier reproductor que use los controles multimedia de Windows), aparece en el escritorio con su carátula y sus botones, en el panel rápido y, si queda sitio, en la barra. El panel también ajusta el volumen de cada aplicación. Qué suena no se guarda ni sale por la API: solo si hay algo sonando o no. |
 | **Director** | Lanzador a pantalla completa con seis pestañas: Director, Biblioteca, Agentes, Dispositivo, Optimizar y Ajustes. `Ctrl+Alt+Espacio` lo abre desde cualquier sitio. |
 | **Catálogo de apps** | Lee las aplicaciones instaladas en el primer arranque y vuelve a mirar cada 3 minutos: menú Inicio, apps de la Store, Steam y Epic Games. Las clasifica solo y tú (o un agente) puedes corregirlo con clic derecho › *Mover a…* Ese mismo menú trae lo que la app ofrece en la barra de Windows: sus tareas, lo anclado y lo último que abrió. |
 | **Avisos** | Los de LightDesktop, los agentes y los programas salen junto a la barra, por encima de lo que tengas abierto y sin quitarte el teclado. Con el ratón encima no se van; a pantalla completa esperan a que acabes. |
@@ -368,7 +369,7 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 - **Hace sitio a las barras acopladas de otros programas** y les avisa cuando algo se pone a pantalla completa. Si uno se cierra de golpe, recupera su hueco.
 - **La bandeja del sistema es la de LightDesktop**, siempre encendida (sin Explorer no hay otra). Los globos de aviso de los programas salen como avisos de LightDesktop. Arranca también los iconos del propio Windows, como «Quitar hardware con seguridad» (salvo con LowEnd).
 - **Volumen y red en la barra**, junto al reloj: la rueda sube y baja el volumen, un clic silencia y el botón derecho abre los ajustes de sonido; el icono de red dice si hay internet, solo red local o nada, y abre los ajustes de red.
-- **El reloj abre un panel propio** en la pantalla donde se pulsa: calendario, volumen, brillo, red, Bluetooth y batería. Lo que el equipo no tiene no sale. La salida de sonido se ve, pero se cambia en los ajustes de sonido: Windows no da una forma documentada de hacerlo.
+- **El reloj abre un panel propio** en la pantalla donde se pulsa: calendario, volumen, brillo, red, Bluetooth y batería. Lo que el equipo no tiene no sale. La salida de sonido se ve, pero se cambia en los ajustes de sonido: Windows no da una forma documentada de hacerlo. Con Explorer debajo, el reloj abre lo de Windows salvo que marques «El reloj abre el panel de LightDesktop» en *Ajustes › Barra*.
 - **Las ventanas que piden atención** (un mensaje nuevo, una descarga terminada) laten en ámbar en la barra hasta que las miras.
 - **Unidades USB.** Avisa al conectar una y la expulsa desde *Director › Dispositivo*: la desmonta con todo guardado y, si algún programa tiene archivos abiertos en ella, lo dice en vez de forzarla. (Sin probar todavía con una unidad de verdad: las pruebas automáticas no tienen ninguna.)
 
@@ -443,4 +444,4 @@ cargo test
 
 ## Licencia
 
-MIT. Ver [LICENSE](LICENSE). Incluye una copia de Another's Toolbox, con la misma licencia: ver [CREDITOS.md](toolkit/CREDITOS.md).
+MIT. Ver [LICENSE](LICENSE). Incluye una copia de Another's Toolbox, con la misma licencia: ver [CREDITOS.md](toolkit/CREDITOS.md). Y una de [eframe](https://github.com/emilk/egui) (MIT) con un cambio: ver [vendor](vendor/README.md).

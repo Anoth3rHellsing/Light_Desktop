@@ -294,6 +294,8 @@ pub struct Shared {
     pub menu: Mutex<Option<crate::ui::bar_menu::Menu>>,
     pub menu_closed: Mutex<Option<&'static str>>,
     pub menu_pressed: Mutex<Option<(crate::ui::bar_menu::Target, isize)>>,
+    /// Lo que suena. Es privado: no se guarda ni se cuenta fuera.
+    pub media: crate::ui::media::Media,
     /// Archivos, ajustes y recientes que encajan con lo escrito en el buscador del Director.
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
@@ -454,6 +456,7 @@ impl Shared {
             menu: Mutex::new(None),
             menu_closed: Mutex::new(None),
             menu_pressed: Mutex::new(None),
+            media: Default::default(),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
             update: RwLock::new(crate::update::Status::default()),

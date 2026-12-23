@@ -37,6 +37,7 @@ pub struct IconImage {
 
 pub mod docked;
 pub mod jump_files;
+pub mod media;
 pub mod shortcuts;
 pub mod taskband_wire;
 pub mod tray_wire;

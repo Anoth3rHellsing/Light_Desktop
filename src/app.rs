@@ -367,12 +367,12 @@ impl eframe::App for LightDesktopApp {
             self.shared.close_panel("sin barra");
         } else if let Some(index) = panel {
             let scale = monitors[index].scale;
-            let (rect, wide) = quick_panel::geometry(quick_panel::parts(&self.shared), &monitors[index], bar_height, bar_top);
+            let place = quick_panel::geometry(quick_panel::parts(&self.shared), &monitors[index], bar_height, bar_top);
             let shared = self.shared.clone();
             let state = self.panel.clone();
             viewports.push(panel_viewport());
             if index == 0 {
-                beside = Some(rect.left());
+                beside = Some(place.rect.left());
             }
             ctx.show_viewport_deferred(
                 panel_viewport(),
@@ -382,9 +382,9 @@ impl eframe::App for LightDesktopApp {
                     .with_taskbar(false)
                     .with_resizable(false)
                     .with_always_on_top()
-                    .with_position(rect.min)
-                    .with_inner_size(rect.size()),
-                move |ui, _class| quick_panel::draw(ui, &shared, &mut state.lock(), rect, scale, wide),
+                    .with_position(place.rect.min)
+                    .with_inner_size(place.rect.size()),
+                move |ui, _class| quick_panel::draw(ui, &shared, &mut state.lock(), &place, scale),
             );
         }
 

@@ -8,6 +8,7 @@ pub mod components;
 pub mod desktop;
 pub mod jump;
 pub mod launcher;
+pub mod media;
 pub mod optimize;
 pub mod quick_panel;
 pub mod shortcuts;

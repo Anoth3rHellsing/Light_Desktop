@@ -1,11 +1,13 @@
-//! El panel rápido: calendario, volumen, brillo, red, Bluetooth y batería. Sale del reloj de la
-//! barra cuando LightDesktop es el shell; con Explorer debajo, todo eso lo lleva Windows.
+//! El panel rápido: calendario, lo que suena, volumen (también por aplicación), brillo, red,
+//! Bluetooth y batería. Sale del reloj de la barra cuando LightDesktop es el shell; con Explorer
+//! debajo todo eso lo lleva Windows, salvo que se elija este en Ajustes.
 //!
 //! Mientras está cerrado no cuesta nada. Al abrirse arranca un hilo que lee lo que es lento
 //! (un monitor externo tarda décimas de segundo en contestar) y cumple los cambios; se acaba solo
 //! al cerrarse, porque su canal de órdenes se va con el panel.
 
 use super::components::{self, Icon};
+use crate::platform::media::AppVolume;
 use crate::platform::{self, Bluetooth, Monitor, Network, Volume};
 use crate::state::{panel_viewport, Shared};
 use crate::theme;
@@ -25,6 +27,10 @@ const MONTH: f32 = 34.0;
 const WEEKDAYS: f32 = 20.0;
 const WEEK: f32 = 28.0;
 const SOUND: f32 = 58.0;
+/// «Volumen por aplicación», y cada una de ellas al desplegarlo.
+const APPS: f32 = 30.0;
+const APP: f32 = 42.0;
+const MOST_APPS: usize = 6;
 const BRIGHTNESS: f32 = 38.0;
 const ROW: f32 = 48.0;
 /// Hueco entre el panel y la barra, y entre el panel y el borde del monitor.
@@ -53,6 +59,7 @@ pub struct Panel {
 enum Order {
     Brightness(f32),
     Bluetooth(bool),
+    App { exe: String, level: f32, muted: bool },
 }
 
 /// Lo que solo se lee con el panel abierto. Se guarda de una vez para otra: así se abre ya completo.
@@ -68,6 +75,10 @@ pub struct Info {
     pub bluetooth: Option<Bluetooth>,
     /// Windows no dejó encenderlo o apagarlo.
     pub bluetooth_stuck: bool,
+    /// Lo que suena, y lo que ha sonado desde que se abrió el panel.
+    pub apps: Vec<AppVolume>,
+    /// Con su volumen por aplicación a la vista.
+    pub apps_open: bool,
 }
 
 impl Shared {
@@ -90,6 +101,10 @@ impl Shared {
             Some(open) => open.before,
             None => platform::front_id(),
         };
+        // Siempre plegado: el panel se abre pequeño.
+        self.panel_info.write().apps_open = false;
+        self.media.listen(self);
+        self.media.refresh();
         let (orders, received) = std::sync::mpsc::channel();
         let opened = Instant::now();
         *self.panel.lock() = Some(Panel { monitor, opened, before, orders });
@@ -158,7 +173,21 @@ fn attend(shared: &Shared, monitor: usize, opened: Instant, orders: Receiver<Ord
             info.bluetooth_stuck = stuck;
         });
     };
+    let mut heard: Vec<String> = Vec::new();
+    let mut volumes = || {
+        let mut now = platform::app_volumes();
+        // Una que calla un momento no se va de la lista, ni una silenciada: se movería todo bajo el ratón.
+        now.retain(|app| {
+            let known = heard.contains(&app.exe);
+            if !known && (app.active || app.muted) {
+                heard.push(app.exe.clone());
+            }
+            known || app.active || app.muted
+        });
+        publish(&|info| info.apps = now.clone());
+    };
     quick();
+    volumes();
     let light = platform::Backlight::open(monitor);
     publish(&|info| info.brightness = light.as_ref().map(|(_, level)| *level));
     bluetooth(false);
@@ -168,12 +197,22 @@ fn attend(shared: &Shared, monitor: usize, opened: Instant, orders: Receiver<Ord
         match orders.recv_timeout(REFRESH) {
             Ok(first) => {
                 // Arrastrar la barra manda decenas de órdenes: solo cuenta la última.
-                let (mut level, mut radio) = (None, None);
+                let (mut level, mut radio, mut apps) = (None, None, Vec::<(String, f32, bool)>::new());
                 for order in std::iter::once(first).chain(orders.try_iter()) {
                     match order {
                         Order::Brightness(to) => level = Some(to),
                         Order::Bluetooth(on) => radio = Some(on),
+                        Order::App { exe, level, muted } => {
+                            apps.retain(|(other, ..)| *other != exe);
+                            apps.push((exe, level, muted));
+                        }
                     }
+                }
+                if !apps.is_empty() {
+                    for (exe, level, muted) in &apps {
+                        platform::set_app_volume(exe, *level, *muted);
+                    }
+                    volumes();
                 }
                 if let (Some(level), Some(light)) = (level, &light) {
                     light.set(level);
@@ -185,6 +224,7 @@ fn attend(shared: &Shared, monitor: usize, opened: Instant, orders: Receiver<Ord
             }
             Err(RecvTimeoutError::Timeout) => {
                 quick();
+                volumes();
                 if let Some(level) = light.as_ref().and_then(|light| light.level()) {
                     publish(&|info| info.brightness = Some(level));
                 }
@@ -234,6 +274,11 @@ fn capitalized(text: &str) -> String {
 /// Las partes que este equipo tiene.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Parts {
+    /// Algo suena, o está en pausa.
+    media: bool,
+    /// Aplicaciones con volumen propio, y si están desplegadas.
+    apps: usize,
+    open: bool,
     brightness: bool,
     bluetooth: bool,
     battery: bool,
@@ -241,23 +286,41 @@ pub struct Parts {
 
 pub fn parts(shared: &Shared) -> Parts {
     let info = shared.panel_info.read();
-    Parts { brightness: info.brightness.is_some(), bluetooth: info.bluetooth.is_some(), battery: shared.metrics.read().battery.is_some() }
+    Parts { media: shared.media.now().is_some(), apps: info.apps.len(), open: info.apps_open, brightness: info.brightness.is_some(), bluetooth: info.bluetooth.is_some(), battery: shared.metrics.read().battery.is_some() }
 }
 
-/// Pegado a la barra, en la esquina del reloj. Si no cabe de alto, el calendario va al lado de lo
-/// demás (`true`) en vez de encima.
-pub fn geometry(parts: Parts, monitor: &Monitor, bar_height: f32, top: bool) -> (Rect, bool) {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Place {
+    pub rect: Rect,
+    /// El calendario, al lado de lo demás en vez de encima.
+    wide: bool,
+    /// Aplicaciones que caben desplegadas.
+    apps: usize,
+    /// Lo que suena está a la vista.
+    media: bool,
+}
+
+/// Pegado a la barra, en la esquina del reloj. Si no cabe de alto, el calendario va al lado.
+pub fn geometry(parts: Parts, monitor: &Monitor, bar_height: f32, top: bool) -> Place {
     let [x, y] = monitor.logical_pos();
     let [w, h] = monitor.logical_size();
     let calendar = DATE + MONTH + WEEKDAYS + WEEK * 6.0;
     let rows = 1 + parts.bluetooth as u32 + parts.battery as u32;
-    let controls = SOUND + if parts.brightness { BRIGHTNESS } else { 0.0 } + 8.0 + ROW * rows as f32;
-    let tall = vec2(COLUMN, calendar + SPLIT + controls) + Vec2::splat(PAD * 2.0);
+    let controls = if parts.media { super::media::PANEL_HEIGHT } else { 0.0 } + SOUND + if parts.apps > 0 { APPS } else { 0.0 } + if parts.brightness { BRIGHTNESS } else { 0.0 } + 8.0 + ROW * rows as f32;
+    let tall = calendar + SPLIT + controls + PAD * 2.0;
     let room = h - bar_height - MARGIN * 2.0;
-    let wide = tall.y > room;
-    let size = if wide { vec2(COLUMN * 2.0 + SPLIT, calendar.max(controls)) + Vec2::splat(PAD * 2.0) } else { tall };
+    // Contando con sitio para un par de aplicaciones: desplegarlas no lo cambia todo de lado.
+    let wide = tall + APP * parts.apps.min(2) as f32 > room;
+    let mut free = room - if wide { controls + PAD * 2.0 } else { tall };
+    // En una pantalla mínima no cabría ni una: al desplegarlas, lo que suena les deja su sitio.
+    let gives_way = parts.media && parts.open && parts.apps > 0 && free < APP;
+    let less = if gives_way { super::media::PANEL_HEIGHT } else { 0.0 };
+    free += less;
+    let apps = if parts.open { parts.apps.min(MOST_APPS).min((free / APP).max(0.0) as usize) } else { 0 };
+    let more = APP * apps as f32 - less;
+    let size = if wide { vec2(COLUMN * 2.0 + SPLIT + PAD * 2.0, calendar.max(controls + more) + PAD * 2.0) } else { vec2(COLUMN + PAD * 2.0, tall + more) };
     let from = if top { bar_height + MARGIN } else { h - bar_height - MARGIN - size.y };
-    (Rect::from_min_size(pos2(x + (w - size.x - MARGIN).max(0.0), y + from), size), wide)
+    Place { rect: Rect::from_min_size(pos2(x + (w - size.x - MARGIN).max(0.0), y + from), size), wide, apps, media: parts.media && !gives_way }
 }
 
 // ---------------------------------------------------------------------------
@@ -350,7 +413,8 @@ pub struct PanelUi {
     volume: Option<(Instant, Volume)>,
 }
 
-pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut PanelUi, at: Rect, scale: f32, wide: bool) {
+pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut PanelUi, place: &Place, scale: f32) {
+    let Place { rect: at, wide, .. } = *place;
     let ctx = ui.ctx().clone();
     let Some(opened) = shared.panel.lock().as_ref().map(|panel| panel.opened) else { return };
     let px = [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * scale).round() as i32);
@@ -380,7 +444,7 @@ pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut PanelUi, at: Rect, sc
         p.hline(left.x_range(), bottom + SPLIT / 2.0, Stroke::new(1.0, theme::line()));
         pos2(left.left(), bottom + SPLIT)
     };
-    controls(ui, shared, state, Rect::from_min_size(start, vec2(COLUMN, 0.0)), accent);
+    controls(ui, shared, state, Rect::from_min_size(start, vec2(COLUMN, 0.0)), place, accent);
     // Por si cambia el día con el panel abierto.
     ctx.request_repaint_after(Duration::from_secs(60));
 }
@@ -483,11 +547,17 @@ fn calendar(ui: &Ui, state: &mut PanelUi, area: Rect, accent: egui::Color32) -> 
     grid.bottom()
 }
 
-fn controls(ui: &Ui, shared: &Arc<Shared>, state: &mut PanelUi, area: Rect, accent: egui::Color32) {
+fn controls(ui: &Ui, shared: &Arc<Shared>, state: &mut PanelUi, area: Rect, place: &Place, accent: egui::Color32) {
     let info = shared.panel_info.read().clone();
     let quick = *shared.quick.read();
     let mut y = area.top();
     let strip = |y: f32, height: f32| Rect::from_min_size(pos2(area.left(), y), vec2(COLUMN, height));
+
+    // --- Lo que suena ---
+    if place.media {
+        super::media::panel_card(ui, shared, pos2(area.left(), y), COLUMN, accent);
+        y += super::media::PANEL_HEIGHT;
+    }
 
     // --- Sonido ---
     let now = match state.volume {
@@ -538,6 +608,10 @@ fn controls(ui: &Ui, shared: &Arc<Shared>, state: &mut PanelUi, area: Rect, acce
     }
     resp.on_hover_text("Elegir por dónde suena");
     y += SOUND;
+    if !info.apps.is_empty() {
+        app_volumes(ui, shared, &info, strip(y, APPS), place.apps, accent);
+        y += APPS + APP * place.apps as f32;
+    }
 
     // --- Brillo ---
     if let Some(level) = info.brightness {
@@ -596,6 +670,73 @@ fn controls(ui: &Ui, shared: &Arc<Shared>, state: &mut PanelUi, area: Rect, acce
         let low = !battery.plugged && battery.percent <= 20;
         let title = format!("{} %", battery.percent);
         row(ui, strip(y, ROW), Row { glyph: Icon::Battery(battery.percent), title: &title, text: &text, live: battery.plugged, warn: low, action: None, selected: None }, accent);
+    }
+}
+
+/// «Volumen por aplicación»: plegado, los iconos de lo que suena; desplegado, una fila para cada una.
+fn app_volumes(ui: &Ui, shared: &Arc<Shared>, info: &Info, head: Rect, shown: usize, accent: egui::Color32) {
+    let p = ui.painter();
+    let open = info.apps_open;
+    let rect = Rect::from_min_max(pos2(head.left() + 32.0, head.top()), pos2(head.right(), head.bottom() - 6.0));
+    let resp = ui.interact(rect, ui.scope_id().with("aplicaciones"), Sense::click());
+    resp.widget_info(|| WidgetInfo::selected(Role::Button, true, open, "Volumen por aplicación"));
+    touched(ui, rect, &resp, accent);
+    let color = if open || resp.hovered() || resp.has_focus() { theme::text() } else { theme::text_dim() };
+    p.text(pos2(rect.left() + 8.0, rect.center().y), Align2::LEFT_CENTER, "Volumen por aplicación", theme::body(12.0), color);
+    let (x, y, dip) = (rect.right() - 14.0, rect.center().y, if open { -2.0 } else { 2.0 });
+    p.add(egui::Shape::line(vec![pos2(x - 4.0, y - dip), pos2(x, y + dip), pos2(x + 4.0, y - dip)], Stroke::new(1.3, color)));
+    if resp.clicked() {
+        shared.panel_info.write().apps_open = !open;
+        shared.repaint_panel();
+    }
+    if !open {
+        for (i, app) in info.apps.iter().filter(|app| app.active).take(4).enumerate() {
+            let small = Rect::from_center_size(pos2(x - 22.0 - i as f32 * 21.0, y), Vec2::splat(16.0));
+            components::app_icon(p, shared, &app.exe, &app.name, small, accent);
+        }
+        return;
+    }
+    if info.apps.len() > shown {
+        p.text(pos2(x - 14.0, y), Align2::RIGHT_CENTER, format!("y {} más", info.apps.len() - shown), theme::body(11.0), theme::text_faint());
+    }
+    // Las que suenan primero, por si no caben todas; en pantalla, por su nombre: no bailan.
+    let mut order: Vec<usize> = (0..info.apps.len()).collect();
+    order.sort_by_key(|i| !info.apps[*i].active);
+    order.truncate(shown);
+    order.sort_unstable();
+    for (row, app) in order.into_iter().map(|i| &info.apps[i]).enumerate() {
+        let top = head.bottom() + APP * row as f32;
+        let silent = app.muted || app.level <= 0.004;
+        let mut wanted = (app.level, app.muted);
+
+        let name = if app.muted { format!("Volver a oír {}", app.name) } else { format!("Silenciar {}", app.name) };
+        let button = Rect::from_min_size(pos2(head.left(), top + 4.0), Vec2::splat(32.0));
+        let resp = ui.interact(button, ui.scope_id().with(("silenciar", &app.exe)), Sense::click());
+        resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        touched(ui, button, &resp, accent);
+        if resp.hovered() || app.muted {
+            // El dibujo del altavoz dice qué hace el botón; quieto, manda el icono de la aplicación.
+            components::icon(p, if app.muted { Icon::VolumeMuted } else { Icon::Volume }, Rect::from_center_size(button.center(), Vec2::splat(16.0)), if resp.hovered() { theme::text() } else { theme::text_faint() });
+        } else {
+            components::app_icon(p, shared, &app.exe, &app.name, Rect::from_center_size(button.center(), Vec2::splat(22.0)), accent);
+        }
+        if resp.clicked() {
+            wanted.1 = !app.muted;
+        }
+        resp.on_hover_text(name);
+
+        components::text_fit(p, pos2(head.left() + 42.0, top + 9.0), Align2::LEFT_CENTER, COLUMN - 96.0, &app.name, theme::body(11.5), if app.active && !silent { theme::text() } else { theme::text_dim() });
+        let line = Rect::from_min_max(pos2(head.left(), top + 17.0), pos2(head.right(), top + 37.0));
+        if let Some(level) = slider(ui, line, &format!("Volumen de {}", app.name), app.level, !silent, accent) {
+            wanted = (level, false);
+        }
+        if wanted != (app.level, app.muted) {
+            if let Some(app) = shared.panel_info.write().apps.iter_mut().find(|other| other.exe == app.exe) {
+                (app.level, app.muted) = wanted;
+            }
+            shared.order(Order::App { exe: app.exe.clone(), level: wanted.0, muted: wanted.1 });
+            ui.ctx().request_repaint();
+        }
     }
 }
 
@@ -744,11 +885,15 @@ mod tests {
         let at = |x: i32, width: i32, height: i32, scale: f32| Monitor { x, width, height, scale, ..Monitor::fallback() };
         let monitors = [at(0, 1920, 1080, 1.0), at(1920, 1920, 1080, 1.5), at(-1366, 1366, 768, 1.0), at(0, 1366, 768, 1.25), at(0, 1920, 1080, 2.0), at(0, 1280, 720, 1.5)];
         for monitor in monitors {
-            for n in 0..8 {
-                let parts = Parts { brightness: n & 1 != 0, bluetooth: n & 2 != 0, battery: n & 4 != 0 };
+            for n in 0..64 {
+                let parts = Parts { media: n & 8 != 0, apps: [0, 1, 3, 12][n >> 4], open: n & 3 != 0, brightness: n & 1 != 0, bluetooth: n & 2 != 0, battery: n & 4 != 0 };
                 for top in [true, false] {
                     let ([x, y], [w, h]) = (monitor.logical_pos(), monitor.logical_size());
-                    let (rect, _) = geometry(parts, &monitor, 44.0, top);
+                    let Place { rect, wide, apps, media } = geometry(parts, &monitor, 44.0, top);
+                    let folded = geometry(Parts { open: false, ..parts }, &monitor, 44.0, top);
+                    assert!(folded.wide == wide && folded.apps == 0, "desplegar no cambia la forma");
+                    assert!(folded.media == parts.media && (media || !parts.media || apps > 0));
+                    assert!(!parts.open || apps >= parts.apps.min(1), "{monitor:?} {parts:?}: ni una");
                     let free = if top { Rect::from_min_max(pos2(x, y + 44.0), pos2(x + w, y + h)) } else { Rect::from_min_max(pos2(x, y), pos2(x + w, y + h - 44.0)) };
                     assert!(free.contains_rect(rect), "{monitor:?} {parts:?}: {rect:?}");
                     // Pegado a la barra.
