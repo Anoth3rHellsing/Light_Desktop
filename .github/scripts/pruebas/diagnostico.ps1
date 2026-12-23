@@ -36,18 +36,95 @@ function Probe([string]$name, $app, [int]$pause) {
     [Z]::Push(960, 0); $clock = [Diagnostics.Stopwatch]::StartNew(); $shown = WaitFor { [Z]::Above($bar, $over) } 5; $took = $clock.ElapsedMilliseconds; $mouse = [Z]::Mouse()
     $again = 'no hace falta'
     if (-not $shown) { [Z]::Push(960, 540); Start-Sleep 1; [Z]::Push(960, 0); $again = WaitFor { [Z]::Above($bar, $over) } 5 }
-    Dato $name "se esconde $hidden · sale $shown en $took ms · otra vez $again · $mouse · juego $((State).system.game | ConvertTo-Json -Compress)"
+    Dato $name "se esconde $hidden · sale $shown en $took ms · otra vez $again · $mouse · repasos $((State).shell.watch | ConvertTo-Json -Compress) · juego $((State).system.game | ConvertTo-Json -Compress)"
     [Z]::Push(960, 540); Start-Sleep -Milliseconds 1200; Stop-Process -Id $p.Id -Force; Start-Sleep -Seconds 1
 }
-try {
-    foreach ($text in 100, 225) {
-        SetText $text
-        StartLightDesktop @{}
-        Probe "$text de serie, conocido" $known 700; Probe "$text de serie, otro" $plain 700; Probe "$text de serie, otro, sin pausa" $plain 0
-        StartLightDesktop @{ bar = @{ show_metrics = $false } }
-        Probe "$text sin cifras, otro" $plain 700
-        StartLightDesktop @{ bar = @{ tray = $true } }
-        Probe "$text con bandeja, otro" $plain 700; Probe "$text con bandeja, conocido" $known 700
+# Dos iconos de colores lisos (con los de la máquina, los que caben sin desplegar la bandeja). Cada 0,2 s apunta dónde le dicen que está cada uno, y siempre, quién recibe un clic.
+$tray = BuildApp 'Iconos' @'
+using System; using System.Drawing; using System.IO; using System.Reflection; using System.Runtime.InteropServices; using System.Windows.Forms;
+static class P {
+    [StructLayout(LayoutKind.Sequential)] struct ID { public int cb; public IntPtr h; public int id; public Guid guid; }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref ID i, out RECT r);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+    static object Field(NotifyIcon i, string name) { return typeof(NotifyIcon).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(i); }
+    [STAThread] static void Main(string[] a) {
+        SetProcessDpiAwarenessContext(new IntPtr(-4));
+        var colors = new[] { Color.FromArgb(230, 0, 200), Color.FromArgb(0, 200, 60) }; var icons = new NotifyIcon[2];
+        for (int n = 0; n < 2; n++) {
+            var bmp = new Bitmap(32, 32); using (var g = Graphics.FromImage(bmp)) g.Clear(colors[n]);
+            int me = n; icons[n] = new NotifyIcon { Icon = Icon.FromHandle(bmp.GetHicon()), Text = "Color " + n, Visible = true };
+            icons[n].MouseUp += (s, e) => File.AppendAllText(a[0], me + " " + e.Button + "\n");
+        }
+        var t = new Timer { Interval = 200 };
+        t.Tick += (s, e) => {
+            string all = "";
+            foreach (var i in icons) {
+                var id = new ID { cb = Marshal.SizeOf(typeof(ID)), h = ((NativeWindow)Field(i, "window")).Handle, id = Convert.ToInt32(Field(i, "id")) }; RECT r;
+                all += Shell_NotifyIconGetRect(ref id, out r) == 0 ? r.L + "," + r.T + "," + r.R + "," + r.B + " " : "no ";
+            }
+            try { File.WriteAllText(a[1], all.Trim()); } catch { }
+        };
+        t.Start(); Application.Run();
     }
+}
+'@
+$bottom = $false
+function BarNow() { , [Screens]::Rect([T]::ByTitle('LightDesktop Bar')) }
+function CheckTray([string]$name, [double]$zoom) {
+    $log = Join-Path $Out 'clics.txt'; $file = Join-Path $Out 'sitios.txt'; Remove-Item $log, $file -ErrorAction SilentlyContinue
+    $p = Start-Process $tray -ArgumentList "`"$log`"", "`"$file`"" -PassThru
+    [T]::Move(960, 700)
+    $colors = @(@(230, 0, 200), @(0, 200, 60)); $size = "$(26 * $zoom)x$(32 * $zoom)"
+    # El dibujo mide 16 puntos y va en el centro de su sitio: sus cuatro esquinas, del color; por fuera, no.
+    $see = {
+        $script:said = "$(Get-Content $file -Raw -ErrorAction SilentlyContinue)".Trim(); $script:places = @($script:said -split ' ')
+        if ($places.Count -ne 2 -or $places -contains 'no') { return $false }
+        # Hasta que la barra se queda con la bandeja contesta Explorer, y sus sitios no están en ella.
+        $b = BarNow; $script:wrong = foreach ($place in $places) { $r = [int[]]($place -split ','); if ($r[0] -lt 9 -or $r[2] -gt 1911 -or $r[1] -lt $b[1] -or $r[3] -gt $b[3]) { "$place no está en la barra ($($b -join ','))" } }
+        if ($script:wrong) { return $false }
+        $bmp = [System.Drawing.Bitmap]::new(1920, $b[3] - $b[1]); $g = [System.Drawing.Graphics]::FromImage($bmp)
+        try {
+            $g.CopyFromScreen(0, $b[1], 0, 0, $bmp.Size)
+            $script:wrong = for ($n = 0; $n -lt 2; $n++) {
+                $r = [int[]]($places[$n] -split ','); if ("$($r[2] - $r[0])x$($r[3] - $r[1])" -ne $size) { "el $n mide $($r[2] - $r[0])x$($r[3] - $r[1]), no $size" }
+                $x = ($r[0] + $r[2]) / 2; $y = ($r[1] + $r[3]) / 2 - $b[1]; $half = 8 * $zoom
+                foreach ($corner in @(-1, -1), @(1, -1), @(-1, 1), @(1, 1)) {
+                    foreach ($edge in @(($half - 2), $true), @(($half + 2), $false)) {
+                        $c = $bmp.GetPixel([int]($x + $corner[0] * $edge[0]), [int]($y + $corner[1] * $edge[0])); $w = $colors[$n]
+                        $is = [Math]::Abs($c.R - $w[0]) + [Math]::Abs($c.G - $w[1]) + [Math]::Abs($c.B - $w[2]) -lt 60
+                        if ($is -ne $edge[1]) { "el $n, a $($edge[0]) del centro: $($c.R),$($c.G),$($c.B)" }
+                    }
+                }
+            }
+        } finally { $g.Dispose(); $bmp.Dispose() }
+        -not $script:wrong
+    }
+    $ok = WaitFor $see 15; Shot "bandeja-$name"
+    Check "bandeja-$name-sitio" $ok "$said · $($wrong -join ' · ')"
+    $got = @()
+    if ($places.Count -eq 2 -and $places -notcontains 'no') {
+        foreach ($n in 0, 1, 1) {
+            $r = [int[]]($places[$n] -split ','); $at = @([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)); $want = @(Get-Content $log -ErrorAction SilentlyContinue).Count
+            if ($want -lt 2) { [T]::Click($at[0], $at[1]) } else { [T]::RightClick($at[0], $at[1]) }
+            [void](WaitFor { @(Get-Content $log -ErrorAction SilentlyContinue).Count -gt $want } 5)
+        }
+        $got = @(Get-Content $log -ErrorAction SilentlyContinue)
+    }
+    Check "bandeja-$name-clics" (($got -join ', ') -eq '0 Left, 1 Left, 1 Right') ($got -join ', ')
+    Stop-Process -Id $p.Id -Force; [T]::Move(960, 700)
+}
+
+try {
+    SetText 225
+    StartLightDesktop @{ bar = @{ tray = $true; own_panel = $true } }
+    Probe 'panel propio' $plain 700
+    StartLightDesktop @{ performance = @{ low_end = $false }; bar = @{ tray = $true; own_panel = $true; show_metrics = $false }; desktop = @{ widgets = @{ system = $false } } }
+    Probe 'como en la otra' $plain 0
+    CheckTray 'a' 1.5; Probe 'tras los clics' $plain 0; Start-Sleep -Seconds 5; Probe 'cinco segundos después' $plain 700
+    StartLightDesktop @{ bar = @{ tray = $true } }
+    $i = Start-Process $tray -ArgumentList "`"$Out\c.txt`"", "`"$Out\s.txt`"" -PassThru; Start-Sleep -Seconds 4; Stop-Process -Id $i.Id -Force
+    Probe 'iconos sin pulsar' $plain 0; [T]::Click(960, 700); Probe 'un clic en el escritorio' $plain 0
+    CheckTray 'b' 1.5; Probe 'tras los clics, de serie' $plain 0
 } catch { Broken $_ } finally { RestoreText }
 Finish
