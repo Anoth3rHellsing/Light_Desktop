@@ -1,7 +1,8 @@
 //! Lo que se está reproduciendo (la «sesión multimedia» que publican Spotify, los navegadores y los
 //! reproductores) y el volumen de cada aplicación.
 //!
-//! Lo primero va por avisos: su hilo duerme hasta que cambia algo.
+//! Lo primero va por avisos: su hilo duerme hasta que cambia algo. Si un reproductor muere de golpe,
+//! Windows tarda hasta unos diez segundos en enterarse, y hasta entonces sigue en su lista.
 
 use super::panel::{answer, com_ready};
 use super::*;
@@ -18,10 +19,6 @@ use windows::Win32::Media::Audio::{eMultimedia, eRender, AudioSessionStateActive
 /// Lo que se espera antes de dar por ido a un reproductor: los navegadores se van y vuelven entre
 /// un vídeo y el siguiente.
 const VANISH: Duration = Duration::from_millis(1200);
-
-/// Windows puede avisar de que un reproductor se va antes de quitarlo de su lista, y no repetirlo:
-/// pasado esto, se mira otra vez.
-const SECOND_LOOK: Duration = Duration::from_millis(2500);
 
 /// Un reproductor, y los avisos que se le han pedido.
 struct Wired {
@@ -123,7 +120,7 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
     let mut shown: Option<Shown> = None;
     let (mut sessions, mut track) = (true, true);
     // Hasta cuándo se espera cada cosa.
-    let (mut vanishing, mut settled, mut second_look): (Option<Instant>, Option<Instant>, Option<Instant>) = (None, None, None);
+    let (mut vanishing, mut settled): (Option<Instant>, Option<Instant>) = (None, None);
     let due = |at: Option<Instant>| at.is_some_and(|at| at <= Instant::now());
     loop {
         if sessions {
@@ -150,14 +147,10 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
         let target = chosen.or_else(|| wired.iter().position(|w| shown.as_ref().is_some_and(|s| s.playing.player.id == w.id)));
         (sessions, track) = (false, false);
         loop {
-            let first = if let Some(at) = [vanishing, settled, second_look].into_iter().flatten().min() {
+            let first = if let Some(at) = [vanishing, settled].into_iter().flatten().min() {
                 match news.recv_timeout(at.saturating_duration_since(Instant::now())) {
                     Ok(first) => first,
                     Err(RecvTimeoutError::Timeout) => {
-                        if due(second_look) {
-                            second_look = None;
-                            (sessions, track) = (true, true);
-                        }
                         settled = settled.filter(|at| !due(Some(*at)));
                         break;
                     }
@@ -197,9 +190,6 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
                     obey(&wired[i].session, order);
                 }
                 settled = Some(Instant::now() + SETTLE);
-            }
-            if sessions {
-                second_look = Some(Instant::now() + SECOND_LOOK);
             }
             break;
         }

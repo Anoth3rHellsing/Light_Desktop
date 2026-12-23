@@ -175,15 +175,15 @@ $opened = OpenPanel; $r = [P]::Rect([T]::ByTitle($panel)); [T]::Click($r[0] + 15
 Check 'panel-explorer-red' ($opened -and $closed) "abierto: $opened, cerrado: $closed · $((State).shell.panel.closed)"
 Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
 
-# El reproductor se cierra de golpe: desaparece todo.
+# El reproductor se cierra de golpe: desaparece todo, cuando Windows se entera (medido: hasta 11 s).
 Stop-Process -Id $song.Id -Force
-Check 'musica-se-va' ((WaitFor { -not (Sounding) } 10) -and (WaitFor { (Hue @cover) -eq 'ninguna' } 10)) "$(Hue @cover)"
+Check 'musica-se-va' ((WaitFor { -not (Sounding) } 30) -and (WaitFor { (Hue @cover) -eq 'ninguna' } 10)) "$(Hue @cover)"
 Shot 'musica-cerrada'
-# Varias veces: Windows puede avisar de que se va antes de quitarlo de su lista.
+# Varias veces seguidas.
 $stuck = 0
 foreach ($i in 1..5) {
     StartPlayer; $on = WaitFor { Sounding } 20; Stop-Process -Id $song.Id -Force
-    if (-not ($on -and (WaitFor { -not (Sounding) } 10))) { $stuck++; Dato 'no se va' "vez $i, sonaba: $on" }
+    if (-not ($on -and (WaitFor { -not (Sounding) } 30))) { $stuck++; Dato 'no se va' "vez $i, sonaba: $on" }
 }
 Check 'musica-se-va-siempre' ($stuck -eq 0) "$stuck de 5 se quedan"
 
@@ -200,6 +200,6 @@ $r = [P]::Rect([T]::ByTitle($panel)); $card = @(($r[0] + 16), ($r[1] + 297)); St
 Check 'musica-shell-pausa' ((Press ($card[0] + 131) ($card[1] + 59) 'boton Pause') -and (WaitFor { -not (Sounding) } 8)) ''
 [T]::Tap(0x1B); Check 'musica-shell-escape' (Closed) ''
 Stop-Process -Id $song.Id, $window.Id -Force -ErrorAction SilentlyContinue
-Check 'musica-shell-se-va' (WaitFor { (Hue @cover) -eq 'ninguna' } 10) "$(Hue @cover)"
+Check 'musica-shell-se-va' (WaitFor { (Hue @cover) -eq 'ninguna' } 40) "$(Hue @cover)"
 Check 'musica-ningun-clic-perdido' ($script:dropped -eq 0) "$($script:dropped) de $($script:presses)"
 Finish
