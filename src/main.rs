@@ -91,6 +91,7 @@ fn main() {
     }
 
     if has("--toolkit") {
+        platform::only_system_dlls();
         // Suele llegar elevado y sin terminal: si algo falla, se dice en un cuadro.
         platform::init();
         if let Err(err) = toolkit::open() {
@@ -102,6 +103,7 @@ fn main() {
 
     if let Some(at) = args.iter().position(|a| a == "--optimize") {
         // Llega elevado y sin ventana desde la pestaña «Optimizar».
+        platform::only_system_dlls();
         platform::init();
         if let Err(err) = optimize::run_elevated(args.get(at + 1).map_or("", |s| s)) {
             platform::show_error(&format!("No se pudo optimizar: {err}."));
@@ -146,6 +148,7 @@ fn main() {
         std::process::exit(result.is_err() as i32);
     }
 
+    let after = args.iter().position(|a| a == update::AFTER_UPDATE).and_then(|i| args.get(i + 1)).and_then(|pid| pid.parse::<u32>().ok());
     if has("--help") || has("-h") || has("--version") || has("--scan") || has("--selftest") || has("--bench") || has("--restore") || has("--install") || has("--uninstall") || has("--shell-install") || has("--shell-uninstall") || has("--startup-list") {
         platform::attach_console();
         platform::init();
@@ -165,7 +168,13 @@ fn main() {
         } else if has("--bench") {
             selftest::bench()
         } else if has("--restore") {
-            platform::restore_native_taskbar();
+            // Tras una caída: cuando la que se ha caído ya no esté, o la volvería a esconder.
+            if let Some(pid) = after {
+                platform::wait_for_exit(pid, std::time::Duration::from_secs(20));
+            }
+            if after.is_none() || !platform::instance_running() {
+                platform::restore_native_taskbar();
+            }
             println!("Barra de tareas de Windows restaurada.");
             0
         } else if has("--shell-install") {
@@ -228,7 +237,7 @@ fn main() {
 
     platform::init();
     // Recién actualizado: la versión anterior aún se está cerrando.
-    if let Some(pid) = args.iter().position(|a| a == update::AFTER_UPDATE).and_then(|i| args.get(i + 1)).and_then(|pid| pid.parse::<u32>().ok()) {
+    if let Some(pid) = after {
         platform::wait_for_exit(pid, std::time::Duration::from_secs(20));
     }
     if !platform::acquire_single_instance() {
@@ -278,11 +287,26 @@ fn main() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if touch_shell {
-            platform::release_bar();
-            platform::restore_native_taskbar();
+            // Desde otro hilo y con un límite: este puede tener cogido lo que hace falta para
+            // devolverla, y se quedaría esperándose a sí mismo.
+            let (done, wait) = std::sync::mpsc::channel();
+            for restore in [platform::restore_native_taskbar, platform::release_bar] {
+                let done = done.clone();
+                let _ = std::thread::Builder::new().spawn(move || {
+                    restore();
+                    let _ = done.send(());
+                });
+            }
+            drop(done);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while wait.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).is_ok() {}
         }
         default_hook(info);
     }));
+
+    if touch_shell && !shell_mode {
+        platform::restore_after_crash();
+    }
 
     // Un escritorio pasa el día encendido: preferimos la gráfica integrada.
     if std::env::var_os("WGPU_POWER_PREF").is_none() {

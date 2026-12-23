@@ -8,6 +8,8 @@
 
 pub mod client;
 mod http;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod peer;
 
 use crate::apps::{self, match_score, normalize};
 use crate::config::{data_dir, write_atomic, Accent, WallpaperStyle};
@@ -45,7 +47,7 @@ fn text_result(text: impl Into<String>, is_error: bool) -> Value {
 fn window_marks_json(window: &crate::state::WinInfo) -> Value {
     let badge = (window.badge != 0).then(|| crate::platform::window_badge(window.hwnd)).flatten().map(|image| {
         let at = ((image.height / 2 * image.width + image.width / 2) * 4) as usize;
-        json!({ "size": image.width, "center": image.rgba[at..at + 3].iter().map(|c| format!("{c:02x}")).collect::<String>() })
+        json!({ "size": image.width, "center": image.rgba.get(at..at + 3).unwrap_or_default().iter().map(|c| format!("{c:02x}")).collect::<String>() })
     });
     json!({
         "exe": window.exe.rsplit(['\\', '/']).next().unwrap_or_default(),
@@ -464,6 +466,9 @@ fn gate(shared: &Shared, request: &Request) -> Option<Reply> {
     if !request.header("Host").map_or(true, is_local) || !origin_allowed(request.header("Origin")) {
         return Some(Reply::error(403, "origen no permitido"));
     }
+    if request.ends.is_some_and(|(from, here)| !crate::platform::own_client(from, here)) {
+        return Some(Reply::error(403, "solo para quien ha abierto LightDesktop"));
+    }
     // De una página, solo JSON.
     let from_page = request.header("Origin").is_some() || request.header("Sec-Fetch-Site").is_some();
     let json = request.header("Content-Type").and_then(|kind| kind.split(';').next()).is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"));
@@ -556,7 +561,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
             let mut state = shared.widgets.read().to_json();
             state["system"] = system_status_json(shared);
             state["shell"] = crate::shell::status_json();
-            state["shell"]["switcher"] = json!({ "open": shared.switcher.lock().as_ref().map(|s| json!({ "windows": s.windows.len(), "index": s.index, "title": s.windows[s.index].title })), "previews": crate::platform::preview_count(), "closed": shared.switcher_closed.lock().map(|(why, ms)| json!({ "why": why, "after_ms": ms })), "focus": shared.switcher_focus.lock().as_ref().map(|(times, ms, front)| json!({ "retaken": times, "after_ms": ms, "from": front })) });
+            state["shell"]["switcher"] = json!({ "open": shared.switcher.lock().as_ref().map(|s| json!({ "windows": s.windows.len(), "index": s.index, "title": s.windows.get(s.index).map(|w| w.title.clone()) })), "previews": crate::platform::preview_count(), "closed": shared.switcher_closed.lock().map(|(why, ms)| json!({ "why": why, "after_ms": ms })), "focus": shared.switcher_focus.lock().as_ref().map(|(times, ms, front)| json!({ "retaken": times, "after_ms": ms, "from": front })) });
             state["shell"]["hotkeys"] = crate::platform::hotkey_report()
                 .iter()
                 .map(|(hotkey, keys, registered)| json!({ "keys": keys, "action": hotkey.what(), "registered": registered }))

@@ -36,6 +36,7 @@ mod index;
 mod jumplist;
 mod net;
 mod panel;
+mod peer;
 mod quick;
 mod shellmode;
 mod taskband;
@@ -48,6 +49,7 @@ pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use jumplist::{jump_list, jump_open};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use panel::*;
+pub use peer::own_client;
 pub use quick::*;
 pub use shellmode::*;
 pub use taskband::window_badge;
@@ -100,6 +102,38 @@ pub fn attach_console() {
 pub fn show_error(message: &str) {
     unsafe {
         MessageBoxW(None, &HSTRING::from(message), w!("LightDesktop"), MB_OK | MB_ICONERROR);
+    }
+}
+
+/// Si se cae por algo que no es nuestro (la gráfica, una extensión del explorador), la barra de
+/// Windows tampoco puede quedarse escondida: otro proceso la devuelve cuando este ha terminado.
+pub fn restore_after_crash() {
+    use windows::Win32::System::Diagnostics::Debug::{SetUnhandledExceptionFilter, EXCEPTION_POINTERS};
+    // La orden se prepara ahora: al caerse, la memoria puede estar ya estropeada.
+    static ORDER: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+    unsafe extern "system" fn crashed(_: *const EXCEPTION_POINTERS) -> i32 {
+        static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if let Some(order) = ORDER.get().filter(|order| order.len() <= 1024 && !ONCE.swap(true, std::sync::atomic::Ordering::AcqRel)) {
+            let mut line = [0u16; 1024]; // Windows pide poder escribir en ella
+            line[..order.len()].copy_from_slice(order);
+            let info = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+            let mut process = PROCESS_INFORMATION::default();
+            let _ = CreateProcessW(None, Some(PWSTR(line.as_mut_ptr())), None, None, false, CREATE_NO_WINDOW_FLAG, None, None, &info, &mut process);
+        }
+        0 // que Windows siga como siempre, con su informe del error
+    }
+    const CREATE_NO_WINDOW_FLAG: PROCESS_CREATION_FLAGS = PROCESS_CREATION_FLAGS(CREATE_NO_WINDOW);
+    let Ok(exe) = std::env::current_exe() else { return };
+    let order = format!("\"{}\" --restore {} {}\0", exe.display(), crate::update::AFTER_UPDATE, std::process::id());
+    let _ = ORDER.set(order.encode_utf16().collect());
+    unsafe { SetUnhandledExceptionFilter(Some(crashed)) };
+}
+
+/// Para lo que corre como administrador: las bibliotecas, solo de la carpeta de Windows.
+pub fn only_system_dlls() {
+    use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
+    unsafe {
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     }
 }
 
@@ -1097,9 +1131,6 @@ unsafe fn exe_of(pid: u32) -> String {
         if let Some(path) = map.get(&pid) {
             return path.clone();
         }
-        if map.len() > 512 {
-            map.clear();
-        }
     }
     let mut path = String::new();
     if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
@@ -1154,10 +1185,12 @@ pub fn snapshot() -> ShellSnapshot {
             snap.monitors.push(Monitor::fallback());
         }
 
+        let mut seen = std::collections::HashSet::new();
         let foreground = GetForegroundWindow();
         snap.foreground = id_of(foreground);
         if !foreground.0.is_null() {
             let pid = pid_of(foreground);
+            seen.insert(pid);
             let class = class_of(foreground);
             let is_shell = is_shell_desktop_class(&class) || class == "Shell_TrayWnd";
             if pid != own_pid {
@@ -1173,6 +1206,7 @@ pub fn snapshot() -> ShellSnapshot {
             if pid == own_pid {
                 continue;
             }
+            seen.insert(pid);
             let ex = ex_style(hwnd);
             if ex.contains(WS_EX_TOOLWINDOW) {
                 continue;
@@ -1200,6 +1234,10 @@ pub fn snapshot() -> ShellSnapshot {
             snap.windows.push(WinInfo { hwnd: id_of(hwnd), title, exe: exe_of(pid), minimized, attention, monitor, ..Default::default() });
         }
         taskband::complete(&mut snap.windows);
+        // Windows reutiliza los números de proceso: el de un programa cerrado puede ser luego otro.
+        if let Some(known) = EXE_CACHE.lock().as_mut() {
+            known.retain(|pid, _| seen.contains(pid));
+        }
 
         let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         if GetLastInputInfo(&mut last).as_bool() {
@@ -1796,7 +1834,8 @@ pub fn health_probe() -> Probe {
         $s=(Get-CimInstance -Namespace root/wmi -ClassName BatteryStaticData | Select-Object -First 1).DesignedCapacity;\
         [pscustomobject]@{disks=$d;full=$f;design=$s} | ConvertTo-Json -Depth 4 -Compress";
 
-    let output = std::process::Command::new("powershell.exe")
+    let output = std::process::Command::new(admin::powershell().unwrap_or_else(|_| "powershell.exe".into()))
+        .env_remove("PSModulePath") // la de PowerShell 7 no vale aquí
         .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", SCRIPT])
         .creation_flags(CREATE_NO_WINDOW)
         .output();

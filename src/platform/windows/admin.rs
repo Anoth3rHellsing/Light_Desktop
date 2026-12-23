@@ -59,7 +59,7 @@ pub fn run_admin(exe: &Path, params: &str, visible: bool) -> Result<(), String> 
     }
 }
 
-fn powershell() -> Result<PathBuf, String> {
+pub(super) fn powershell() -> Result<PathBuf, String> {
     let mut buffer = [0u16; 260];
     let len = unsafe { GetSystemDirectoryW(Some(&mut buffer)) } as usize;
     if len == 0 || len >= buffer.len() {
@@ -164,9 +164,14 @@ pub fn run_script_admin(script: &Path, args: &str) -> Result<AdminJob, String> {
 
 /// El identificador (SID) de quien usa LightDesktop.
 pub fn user_sid() -> Option<String> {
+    process_user(unsafe { GetCurrentProcess() })
+}
+
+/// El de quien usa un proceso, si se deja mirar.
+pub(super) fn process_user(process: HANDLE) -> Option<String> {
     unsafe {
         let mut token = HANDLE::default();
-        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).ok()?;
+        OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
         let mut size = 0u32;
         let _ = GetTokenInformation(token, TokenUser, None, 0, &mut size);
         // De 8 en 8 bytes: la estructura lleva un puntero y tiene que quedar alineada.

@@ -3,13 +3,20 @@
 param([string]$Exe, [string]$Out)
 . (Join-Path $PSScriptRoot 'comun.ps1')
 Add-Type @"
-using System; using System.IO; using System.Net.Sockets; using System.Text;
+using System; using System.IO; using System.Net.Sockets; using System.Runtime.InteropServices; using System.Text;
 public static class Raw {
     public static TcpClient Open(int port, string text) { var c = new TcpClient("127.0.0.1", port); var b = Encoding.UTF8.GetBytes(text); c.GetStream().Write(b, 0, b.Length); return c; }
     // El código de la respuesta; 0 si no contesta en ese tiempo.
     public static int Status(TcpClient c, int ms) {
         try { var s = c.GetStream(); s.ReadTimeout = ms; var line = new StreamReader(s).ReadLine(); return line == null ? 0 : int.Parse(line.Split(' ')[1]); } catch (Exception) { return 0; } finally { c.Close(); }
     }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern IntPtr CreateRemoteThread(IntPtr p, IntPtr a, IntPtr s, IntPtr start, IntPtr arg, uint flags, IntPtr id);
+    public static bool WindowsBar() { return IsWindowVisible(FindWindowW("Shell_TrayWnd", null)); }
+    // Un fallo de los que no avisan: un hilo que ejecuta donde no hay nada.
+    public static bool Crash(int pid) { return CreateRemoteThread(OpenProcess(0x1FFFFF, false, pid), IntPtr.Zero, IntPtr.Zero, new IntPtr(16), IntPtr.Zero, 0, IntPtr.Zero) != IntPtr.Zero; }
     public static int Ask(int port, string text) { return Status(Open(port, text.Replace("|", "\r\n")), 8000); }
 }
 "@
@@ -90,6 +97,23 @@ Check 'Edge: la página no lee ni escribe' ($seen -match 'fin leer=error' -and $
 Check 'y LightDesktop sigue en marcha' (Alive)
 Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*$(Join-Path $Out 'edge')*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# Otra cuenta del mismo equipo no es quien ha abierto LightDesktop.
+$ask = "-NoProfile -Command `"try { exit [int](Invoke-WebRequest -UseBasicParsing $base/api/state).StatusCode } catch { exit [int]`$_.Exception.Response.StatusCode }`""
+$ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+$mine = (Start-Process $ps $ask -WorkingDirectory $env:WINDIR -Wait -PassThru -WindowStyle Hidden).ExitCode
+$word = ConvertTo-SecureString "Ci-$([Guid]::NewGuid())" -AsPlainText -Force
+try {
+    New-LocalUser 'ld-otra' -Password $word | Out-Null
+    $p = Start-Process $ps $ask -WorkingDirectory $env:WINDIR -Credential (New-Object PSCredential 'ld-otra', $word) -PassThru; $null = $p.Handle; $null = $p.WaitForExit(60000)
+    Check 'solo para quien lo ha abierto' ($mine -eq 200 -and $p.ExitCode -eq 403) "esta cuenta: $mine · otra: $($p.ExitCode)"
+} catch { Check 'solo para quien lo ha abierto' $false "$_" } finally { Remove-LocalUser 'ld-otra' -ErrorAction SilentlyContinue }
+
+# Una caída de las que no pasan por el programa: la barra de Windows vuelve sola.
+$hidden = WaitFor { -not [Raw]::WindowsBar() } 10
+$sent = [Raw]::Crash($app.Id)
+Check 'tras una caída vuelve la barra de Windows' ($hidden -and $sent -and (WaitFor { [Raw]::WindowsBar() -and -not (Get-Process -Id $app.Id -ErrorAction SilentlyContinue) } 60)) "escondida antes: $hidden"
+Shot 'seguridad-tras-caida'
+
 # --- Lo que se ejecuta para el mantenimiento: solo lo de Windows ---
 $mods = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules\Appx'
 $note = Join-Path $Out 'modulo.txt'; $had = Test-Path $mods
