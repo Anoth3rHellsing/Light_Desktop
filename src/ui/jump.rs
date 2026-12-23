@@ -1,4 +1,4 @@
-//! La lista de salto dentro del menú de cada aplicación del Director.
+//! La lista de salto dentro del menú de cada aplicación, en el Director y en la barra.
 //!
 //! Se lee en un hilo aparte al pedir el menú y se guarda un momento. El menú espera un instante a que
 //! llegue: si se abriera antes, crecería y las opciones se moverían bajo el ratón.
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 /// Lo que se guarda una lista: abrir el menú dos veces seguidas no la lee dos veces.
 const KEEP: Duration = Duration::from_secs(10);
 /// Lo que espera el menú. Normalmente llega mucho antes; si no, se añade al llegar.
-const WAIT: Duration = Duration::from_millis(300);
+pub const WAIT: Duration = Duration::from_millis(300);
 const WIDTH: f32 = 300.0;
 
 #[derive(Default)]
@@ -37,7 +37,7 @@ pub fn stats() -> serde_json::Value {
 }
 
 /// Pide la lista de una aplicación, si no se acaba de leer.
-fn request(shared: &Arc<Shared>, id: &str) {
+pub fn request(shared: &Arc<Shared>, id: &str) {
     let Some((launch, target)) = shared.catalog.read().get(id).map(|app| (app.launch.clone(), app.target.clone())) else { return };
     {
         let mut lists = LISTS.lock();
@@ -74,7 +74,7 @@ fn finish(id: &str, list: Option<Arc<JumpList>>) {
 }
 
 /// La lista, si se ha leído, y si se está leyendo ahora.
-fn current(id: &str) -> (Option<Arc<JumpList>>, bool) {
+pub fn current(id: &str) -> (Option<Arc<JumpList>>, bool) {
     LISTS.lock().as_ref().and_then(|lists| lists.get(id)).map_or((None, false), |slot| (slot.list.clone(), slot.loading))
 }
 
@@ -139,7 +139,7 @@ pub fn items(ui: &mut egui::Ui, shared: &Arc<Shared>, id: &str, list: &Arc<JumpL
 }
 
 /// En un hilo aparte: Windows no vuelve hasta que la aplicación está en marcha.
-fn open(shared: &Arc<Shared>, id: &str, list: Arc<JumpList>, item: JumpItem) {
+pub fn open(shared: &Arc<Shared>, id: &str, list: Arc<JumpList>, item: JumpItem) {
     let (owner, key) = (shared.clone(), id.to_string());
     let _ = std::thread::Builder::new().name("ld-jump".into()).spawn(move || {
         if !crate::platform::jump_open(&list.app, &item) {

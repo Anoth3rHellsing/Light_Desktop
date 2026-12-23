@@ -1,6 +1,7 @@
 //! Interfaz: barra, capa de escritorio y Director (lanzador a pantalla completa).
 
 pub mod bar;
+pub mod bar_menu;
 pub mod cards;
 pub mod components;
 pub mod desktop;

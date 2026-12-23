@@ -8,6 +8,7 @@ pub const SWITCHER_TITLE: &str = "LightDesktop Ventanas";
 pub const PEEK_TITLE: &str = "LightDesktop Miniatura";
 pub const TOASTS_TITLE: &str = "LightDesktop Avisos";
 pub const PANEL_TITLE: &str = "LightDesktop Panel";
+pub const MENU_TITLE: &str = "LightDesktop Menú";
 
 /// En Windows la capa de escritorio ocupa toda la pantalla y la barra va encima;
 /// en la vista previa (sin gestor de ventanas) se coloca al lado para que no la tape.
@@ -170,7 +171,7 @@ pub struct Bluetooth {
     pub devices: Vec<String>,
 }
 
-/// Quién tiene el teclado mientras el panel rápido está abierto.
+/// Quién tiene el teclado mientras el panel rápido o el menú de la barra están abiertos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelFocus {
     Own,

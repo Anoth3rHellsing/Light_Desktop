@@ -3,9 +3,9 @@
 
 use crate::config::FullscreenBar;
 use crate::platform::{self, BarLayer, Monitor};
-use crate::state::{bar_viewport, desktop_viewport, launcher_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
+use crate::state::{bar_viewport, desktop_viewport, launcher_viewport, menu_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
 use crate::theme;
-use crate::ui::{bar, desktop, launcher, quick_panel, switcher, toasts};
+use crate::ui::{bar, bar_menu, desktop, launcher, quick_panel, switcher, toasts};
 use crate::widgets::{ToastLevel, ToastLink};
 use eframe::egui;
 use parking_lot::Mutex;
@@ -22,6 +22,7 @@ pub struct LightDesktopApp {
     peek_ui: Arc<Mutex<switcher::PeekUi>>,
     toasts: Arc<Mutex<toasts::ToastsUi>>,
     panel: Arc<Mutex<quick_panel::PanelUi>>,
+    menu: Arc<Mutex<bar_menu::MenuUi>>,
     last_maintenance: Instant,
     styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
     bar_hidden: bool,
@@ -55,6 +56,7 @@ impl LightDesktopApp {
             peek_ui: Default::default(),
             toasts: Default::default(),
             panel: Default::default(),
+            menu: Default::default(),
             last_maintenance: crate::state::ago(Duration::from_secs(10)),
             styled: None,
             bar_hidden: false,
@@ -380,6 +382,29 @@ impl eframe::App for LightDesktopApp {
                     .with_position(rect.min)
                     .with_inner_size(rect.size()),
                 move |ui, _class| quick_panel::draw(ui, &shared, &mut state.lock(), rect, scale, wide),
+            );
+        }
+
+        // El menú de clic derecho de la barra. Mientras espera a su lista de salto aún no hay ventana.
+        if let Some((index, rect)) = bar_menu::prepare(&self.shared, &ctx, &monitors, cfg.bar.enabled.then_some((bar_height, bar_top))) {
+            let scale = monitors[index].scale;
+            let shared = self.shared.clone();
+            let state = self.menu.clone();
+            viewports.push(menu_viewport());
+            if index == 0 && toasts::under(&monitors[0], rect) {
+                beside = Some(rect.left());
+            }
+            ctx.show_viewport_deferred(
+                menu_viewport(),
+                egui::ViewportBuilder::default()
+                    .with_title(platform::MENU_TITLE)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_resizable(false)
+                    .with_always_on_top()
+                    .with_position(rect.min)
+                    .with_inner_size(rect.size()),
+                move |ui, _class| bar_menu::draw(ui, &shared, &mut state.lock(), rect, scale),
             );
         }
 

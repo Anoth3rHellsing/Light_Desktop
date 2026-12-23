@@ -8,6 +8,7 @@ use crate::platform::jump_files::{categories, list_name, pinned_streams, Categor
 use windows::core::{IUnknown, GUID, PCSTR};
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::StructuredStorage::{IStorage, PropVariantToStringAlloc, StgOpenStorage};
 use windows::Win32::UI::Shell::Common::IObjectArray;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
@@ -52,12 +53,37 @@ unsafe fn id_from_exe(exe: &str) -> String {
     exe.to_string()
 }
 
+unsafe fn id_of_window(hwnd: HWND) -> String {
+    SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd).map(|store| property(&store, &KEY_APP_ID)).unwrap_or_default()
+}
+
+/// El identificador con el que se instaló un programa de la Tienda o empaquetado.
+unsafe fn id_of_package(pid: u32) -> Option<String> {
+    let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let mut text = [0u16; 256];
+    let mut len = text.len() as u32;
+    let found = GetApplicationUserModelId(process, &mut len, Some(PWSTR(text.as_mut_ptr())));
+    let _ = CloseHandle(process);
+    // La longitud cuenta el cero del final.
+    (found == ERROR_SUCCESS && len > 1).then(|| String::from_utf16_lossy(&text[..len as usize - 1]))
+}
+
+/// Con qué identificadores puede estar en el catálogo la aplicación de una ventana, del que más
+/// dice al que menos: el que declara la ventana, el de su paquete y el que sale de su programa.
+pub fn window_ids(hwnd: isize, exe: &str) -> Vec<String> {
+    unsafe {
+        let hwnd = hwnd_of(hwnd);
+        let from_exe = (!exe.is_empty()).then(|| id_from_exe(exe));
+        [Some(id_of_window(hwnd)), id_of_package(pid_of(hwnd)), from_exe].into_iter().flatten().filter(|id| !id.is_empty()).collect()
+    }
+}
+
 /// Los identificadores que declaran las ventanas abiertas de un programa.
 unsafe fn ids_of_windows(exe: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for hwnd in visible_zorder() {
         if exe_of(pid_of(hwnd)).eq_ignore_ascii_case(exe) {
-            let id = SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd).map(|store| property(&store, &KEY_APP_ID)).unwrap_or_default();
+            let id = id_of_window(hwnd);
             if !id.is_empty() && !found.contains(&id) {
                 found.push(id);
             }

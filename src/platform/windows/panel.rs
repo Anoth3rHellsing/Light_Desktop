@@ -3,7 +3,7 @@
 
 use super::index::call;
 use super::*;
-use crate::platform::{Bluetooth, PanelFocus, DESKTOP_TITLE, PANEL_TITLE};
+use crate::platform::{Bluetooth, PanelFocus, DESKTOP_TITLE};
 use windows::core::{s, PCSTR};
 use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothDevice, BluetoothLEDevice};
 use windows::Devices::Enumeration::DeviceInformation;
@@ -265,18 +265,18 @@ pub fn open_bluetooth_settings() -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Su ventana
+// Su ventana, y la del menú de la barra: `title` dice cuál de las dos
 // ---------------------------------------------------------------------------
 
-/// La ventana que está delante, para devolverle el foco al cerrar el panel.
+/// La ventana que está delante, para devolverle el foco al cerrar.
 pub fn front_id() -> isize {
     unsafe { id_of(GetForegroundWindow()) }
 }
 
-/// Pone el panel encima de todo y le da el teclado.
-pub fn place_panel(at: [i32; 4], focus: bool) -> bool {
+/// Pone la ventana encima de todo y le da el teclado.
+pub fn place_panel(title: &str, at: [i32; 4], focus: bool) -> bool {
     unsafe {
-        let Some(hwnd) = own_window(PANEL_TITLE) else { return false };
+        let Some(hwnd) = own_window(title) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         let flags = if focus { SWP_SHOWWINDOW } else { SWP_SHOWWINDOW | SWP_NOACTIVATE };
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], flags);
@@ -288,8 +288,8 @@ pub fn place_panel(at: [i32; 4], focus: bool) -> bool {
 }
 
 /// ¿La ha enseñado ya la biblioteca de ventanas? (Ver `switcher_shown`.)
-pub fn panel_shown() -> bool {
-    unsafe { own_window(PANEL_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool()) }
+pub fn panel_shown(title: &str) -> bool {
+    unsafe { own_window(title).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool()) }
 }
 
 /// ¿Es de las nuestras que nunca se quedan el teclado (la barra, el escritorio)? Aun así Windows se
@@ -298,11 +298,11 @@ unsafe fn is_backstage(hwnd: HWND) -> bool {
     pid_of(hwnd) == GetCurrentProcessId() && ex_style(hwnd).contains(WS_EX_NOACTIVATE)
 }
 
-/// Quién tiene el teclado, visto desde el panel.
-pub fn panel_focus() -> PanelFocus {
+/// Quién tiene el teclado, visto desde esa ventana.
+pub fn panel_focus(title: &str) -> PanelFocus {
     unsafe {
         let front = GetForegroundWindow();
-        match own_window(PANEL_TITLE) {
+        match own_window(title) {
             Some(own) if own == front => PanelFocus::Own,
             Some(_) if front.is_invalid() => PanelFocus::Moving,
             Some(_) if is_backstage(front) => {
@@ -316,11 +316,11 @@ pub fn panel_focus() -> PanelFocus {
     }
 }
 
-/// Esconde el panel ya, sin esperar a que se destruya. Si nadie más ha tomado el teclado, vuelve a
+/// Esconde la ventana ya, sin esperar a que se destruya. Si nadie más ha tomado el teclado, vuelve a
 /// `before`.
-pub fn hide_panel(before: isize) {
+pub fn hide_panel(title: &str, before: isize) {
     unsafe {
-        let Some(hwnd) = own_window(PANEL_TITLE) else { return };
+        let Some(hwnd) = own_window(title) else { return };
         let before = hwnd_of(before);
         let front = GetForegroundWindow();
         if (front == hwnd || is_backstage(front)) && IsWindowVisible(before).as_bool() && !IsIconic(before).as_bool() {

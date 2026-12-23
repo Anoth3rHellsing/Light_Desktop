@@ -394,9 +394,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
     let p = ui.painter().clone();
-    // El escritorio tampoco toma el foco: un clic en él cierra el panel rápido desde aquí.
-    if shared.panel_monitor().is_some() && ui.input(|i| i.pointer.any_pressed()) {
-        shared.close_panel("clic en el escritorio");
+    // El escritorio tampoco toma el foco: un clic en él cierra el panel rápido y el menú de la barra desde aquí.
+    if ui.input(|i| i.pointer.any_pressed()) {
+        if shared.panel_monitor().is_some() {
+            shared.close_panel("clic en el escritorio");
+        }
+        shared.close_menu("clic en el escritorio");
     }
 
     // --- Fondo ---------------------------------------------------------------------------

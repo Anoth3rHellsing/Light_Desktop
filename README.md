@@ -12,7 +12,7 @@ Lleva dentro un servidor **MCP** local: Claude Code y cualquier otra aplicación
 
 | | |
 |---|---|
-| **Barra** | Sustituye a la barra de tareas: botón del Director, apps fijadas, ventanas abiertas (clic para traer al frente o minimizar, clic central para cerrar), estado de los agentes, CPU, GPU, RAM, batería y reloj. Con un juego o un vídeo a pantalla completa se esconde y vuelve al llevar el ratón al borde (o, si lo prefieres, se queda siempre encima). La barra de Windows se oculta mientras LightDesktop está abierto y vuelve al salir. Opcionalmente (experimental), también los iconos de la bandeja del sistema. |
+| **Barra** | Sustituye a la barra de tareas: botón del Director, apps fijadas, ventanas abiertas (clic para traer al frente o minimizar, clic central para cerrar, clic derecho para sus tareas y recientes), estado de los agentes, CPU, GPU, RAM, batería y reloj. Con un juego o un vídeo a pantalla completa se esconde y vuelve al llevar el ratón al borde (o, si lo prefieres, se queda siempre encima). La barra de Windows se oculta mientras LightDesktop está abierto y vuelve al salir. Opcionalmente (experimental), también los iconos de la bandeja del sistema. |
 | **Fondo dinámico** | Aurora, Constelación, Mareas, Retícula, Relieve (un paisaje de facetas en 3D), Estático o una imagen tuya. Puede reaccionar a la carga del equipo y a la actividad de los agentes. Se pausa solo cuando una ventana maximizada lo tapa o cuando tiras de batería. |
 | **Iconos ordenados** | Lo que hay en tu carpeta Escritorio aparece agrupado en Accesos, Carpetas, Documentos, Imágenes, Código, Comprimidos… No mueve ni renombra ningún archivo: solo cambia cómo se ven. |
 | **Widgets** | Reloj, agentes, sistema, salud, espacio en disco y uso de hoy. Más los que publique cualquier programa por MCP o por HTTP. |
@@ -239,6 +239,10 @@ Detalles de «Aparece con el ratón»:
 - Coste: solo mientras hay una barra escondida se consulta la posición del ratón 20 veces por segundo (una llamada al sistema cada vez; `--bench` la mide como `bar_reveal_check` y ya va sumada en las cifras del modo juego).
 
 Lo que no puede hacer nadie desde fuera: dibujar sobre un juego en **pantalla completa exclusiva** (el modo en que el juego toma el control directo de la pantalla). Ahí no se ve ninguna otra ventana; si quieres poder sacar la barra mientras juegas, pon el juego en «ventana sin bordes». Tampoco se impone a las superposiciones transparentes (las de Steam, Discord o los controladores gráficos), que no tapan nada, ni al menú Inicio y demás superficies del propio Windows.
+
+### Clic derecho en la barra
+
+En una ventana, un grupo o una aplicación fijada salen sus tareas y archivos recientes, y debajo abrir otra ventana, fijarla o quitarla, minimizar y cerrar. En un hueco: mostrar el escritorio, Administrador de tareas y ajustes de la barra. Se maneja también con flechas, Intro y Escape. Mayús+clic en un botón abre otra ventana de esa aplicación.
 
 ## Rendimiento y modo juego
 
