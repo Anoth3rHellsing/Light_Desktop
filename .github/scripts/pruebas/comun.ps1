@@ -21,6 +21,7 @@ public static class T {
     public static IntPtr ByTitle(string t) { return FindWindowW(null, t); }
     public static IntPtr ByClass(string c) { return FindWindowW(c, null); }
     public static bool Seen(string t) { IntPtr h = FindWindowW(null, t); return h != IntPtr.Zero && IsWindowVisible(h); }
+    public static bool IsShown(string c) { IntPtr h = FindWindowW(c, null); return h != IntPtr.Zero && IsWindowVisible(h); }
     public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(120); }
     public static void Click(int x, int y) { Move(x, y); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); }
     public static void RightClick(int x, int y) { Move(x, y); mouse_event(8, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(16, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); }

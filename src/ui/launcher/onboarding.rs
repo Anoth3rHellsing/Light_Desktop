@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, full: Rect, accent: Color32, tiles: &[Tile]) {
     let p = ui.painter().clone();
     let modest = shared.modest();
-    let height = if modest.is_some() { 506.0f32 } else { 470.0 };
+    let height = if modest.is_some() { 560.0f32 } else { 508.0 };
     let card = Rect::from_center_size(full.center(), vec2(620.0f32.min(full.width() - 40.0), height.min(full.height() - 40.0)));
     p.rect(card, theme::radius(14.0), theme::alpha(theme::panel(), 0.94), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
     let x = card.left() + 40.0;
@@ -73,12 +73,18 @@ pub(super) fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut La
     ui.scope_builder(UiBuilder::new().max_rect(Rect::from_min_max(pos2(x, y), pos2(x + w, card.bottom() - 84.0))), |ui| {
         ui.spacing_mut().item_spacing.y = 10.0;
         ui.checkbox(&mut state.onboarding_hide_taskbar, "Sustituir la barra de tareas de Windows por la de LightDesktop");
+        ui.horizontal(|ui| {
+            ui.label("La barra nueva va");
+            ui.selectable_value(&mut state.onboarding_position, BarPosition::Top, "Arriba");
+            ui.selectable_value(&mut state.onboarding_position, BarPosition::Bottom, "Abajo");
+        });
         ui.checkbox(&mut state.onboarding_autostart, "Instalar en mi perfil e iniciar con Windows");
         // Se ofrece, pero no se marca solo.
         if let Some(why) = &modest {
-            ui.checkbox(&mut state.onboarding_low_end, "LowEnd, recomendado aquí: fondo quieto y sin efectos").on_hover_text(why);
+            ui.checkbox(&mut state.onboarding_low_end, "LowEnd, recomendado aquí: fondo quieto y sin efectos");
+            note(ui, &format!("Motivo: {why}."));
         }
-        note(ui, "Todo se puede cambiar luego en Ajustes. Al salir, Windows recupera su barra.");
+        note(ui, "Todo se cambia luego en Ajustes, y ahí mismo se sale o se desinstala. Al salir, Windows recupera su barra.");
     });
 
     let button = Rect::from_min_size(pos2(card.right() - 40.0 - 170.0, card.bottom() - 70.0), vec2(170.0, 42.0));
@@ -87,10 +93,10 @@ pub(super) fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut La
     let fill = if !ready { theme::white(0.06) } else if resp.hovered() || resp.has_focus() { theme::mix(accent, Color32::WHITE, 0.15) } else { accent };
     p.rect_filled(button, theme::radius(8.0), fill);
     p.text(button.center(), Align2::CENTER_CENTER, if ready { "Empezar" } else { "Un momento…" }, theme::bold(14.5), if ready { theme::bg0() } else { theme::text_faint() });
-    p.text(pos2(x, button.center().y), Align2::LEFT_CENTER, "Ctrl+Alt+Espacio abre este panel cuando quieras", theme::body(12.0), theme::text_faint());
+    p.text(pos2(x, button.center().y), Align2::LEFT_CENTER, "Ctrl+Alt+Espacio: tus aplicaciones y el buscador", theme::body(12.0), theme::text_faint());
 
     if ready && resp.clicked() {
-        let (hide, low_end) = (state.onboarding_hide_taskbar, state.onboarding_low_end);
+        let (hide, low_end, position) = (state.onboarding_hide_taskbar, state.onboarding_low_end, state.onboarding_position);
         let mut autostart = false;
         if state.onboarding_autostart {
             match crate::platform::install_self().and_then(|_| crate::platform::set_autostart(true)) {
@@ -104,6 +110,7 @@ pub(super) fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut La
             c.first_run_done = true;
             c.news_seen = crate::news::latest().id().to_string();
             c.bar.hide_native_taskbar = hide;
+            c.bar.position = position;
             c.autostart = autostart;
             c.performance.low_end |= low_end;
         });

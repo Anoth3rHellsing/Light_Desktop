@@ -1159,3 +1159,24 @@ pub fn drag_out(monitor: usize, paths: Vec<String>) {
         });
     }
 }
+
+/// La ventana de Windows de abrir archivos, para elegir una imagen. Va en un hilo aparte: no vuelve
+/// hasta que se elige o se cancela. Con el Director de dueño sale por encima de él.
+pub fn pick_image() -> Option<String> {
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    com_init();
+    unsafe {
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dialog.SetTitle(w!("Elegir la imagen del fondo")).ok()?;
+        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Imágenes (PNG, JPG)"), pszSpec: w!("*.png;*.jpg;*.jpeg") }]).ok()?;
+        dialog.SetOptions(dialog.GetOptions().ok()? | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_DONTADDTORECENT).ok()?;
+        let front = GetForegroundWindow();
+        let mut pid = 0;
+        GetWindowThreadProcessId(front, Some(&mut pid));
+        dialog.Show((pid == GetCurrentProcessId()).then_some(front)).ok()?;
+        let name = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = name.to_string().ok();
+        CoTaskMemFree(Some(name.0 as *const c_void));
+        path
+    }
+}

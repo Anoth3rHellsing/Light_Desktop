@@ -290,6 +290,10 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
         components::text_block(&p, pos2(rect.left(), top), rect.width(), 2, &format!("No se pudo mirar todo el equipo: {err}."), theme::body(13.0), theme::WARN, Align::Min);
         top += 28.0;
     }
+    if let Some(err) = &shared.toolkit.lock().error {
+        components::text_block(&p, pos2(rect.left(), top), rect.width(), 2, &format!("No se abrieron las herramientas: {err}."), theme::body(13.0), theme::WARN, Align::Min);
+        top += 28.0;
+    }
     let body = Rect::from_min_max(pos2(rect.left(), top), rect.max);
     let section = match state.page {
         Page::History => {

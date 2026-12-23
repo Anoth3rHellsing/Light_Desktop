@@ -485,7 +485,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         };
         // Interrumpir a un agente no avisa: si hace rato que no dice nada, se deja de latir por él.
         working = summary.working > 0 && theme::motion() && shared.widgets.read().sessions.iter().any(|s| s.status == AgentStatus::Working && s.updated.elapsed() < Duration::from_secs(120));
-        let tasks = if summary.tasks_total > 0 { format!("  {}/{}", summary.tasks_done, summary.tasks_total) } else { String::new() };
+        let tasks = if summary.tasks_total > 0 { format!(" · {} de {} tareas", summary.tasks_done, summary.tasks_total) } else { String::new() };
         let max_w = ((right - x) * 0.42).clamp(120.0, 340.0);
         let galley = painter.layout_no_wrap(format!("{text}{tasks}"), theme::body(12.5), theme::text());
         let w = (galley.size().x + 34.0).min(max_w);

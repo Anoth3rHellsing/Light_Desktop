@@ -69,7 +69,7 @@ pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_wa
 pub use drag::{drag_over, watch_drags};
 pub use drives::{discs, drive_left, drive_look, eject, open_drive, take_drive_changes};
 pub use facts::*;
-pub use files::{clipboard_has_files, clipboard_mark, clipboard_text, desktop_can_undo, desktop_do, desktop_dropped, desktop_items, desktop_keys, desktop_last, desktop_over, desktop_refresh, desktop_spots, drag_out, watch_desktop};
+pub use files::{clipboard_has_files, clipboard_mark, clipboard_text, desktop_can_undo, desktop_do, desktop_dropped, desktop_items, desktop_keys, desktop_last, desktop_over, desktop_refresh, desktop_spots, drag_out, pick_image, watch_desktop};
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use install::*;
@@ -84,7 +84,7 @@ pub use panel::*;
 pub use peer::own_client;
 pub use quick::*;
 pub use reader::{reader_active, reader_requests, reader_update, reader_wake};
-pub use session::{close_explorer, watch_session_end};
+pub use session::{close_explorer, close_running, watch_session_end};
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use taskbar::*;

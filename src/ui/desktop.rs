@@ -83,6 +83,18 @@ pub fn wallpaper_image(ctx: &egui::Context, shared: &Arc<Shared>, cfg: &Config) 
     before
 }
 
+/// ¿Está elegida una imagen que no se ha podido abrir?
+pub fn wallpaper_missing(desktop: &crate::config::DesktopConfig) -> bool {
+    let path = desktop.image_path.trim().trim_matches('"');
+    PICTURE.lock().as_ref().is_some_and(|picture| picture.path == path && !picture.loading && picture.texture.is_none())
+}
+
+/// ¿Hay algo que enseñar de los agentes? Quien no usa ninguno no tiene por qué verlos.
+pub fn has_agents(shared: &Shared) -> bool {
+    let store = shared.widgets.read();
+    !store.widgets.is_empty() || store.sessions.iter().any(|s| s.status != AgentStatus::Ended)
+}
+
 /// 0..1 según la carga del equipo y lo reciente del último evento de un agente.
 pub fn reactive_energy(shared: &Shared) -> f32 {
     let cpu = shared.metrics.read().cpu / 100.0;
@@ -104,7 +116,7 @@ type WidgetFn = fn(&Painter, &Shared, Pos2, Color32, f64) -> f32;
 pub fn w_clock(p: &Painter, _shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
     let h = 128.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let now = chrono::Local::now();
     let time = p.text(pos2(o.x + PAD, o.y + 54.0), Align2::LEFT_CENTER, now.format("%H:%M").to_string(), theme::display(58.0), theme::text());
     // El segundero obliga a redibujar la pantalla entera cada segundo.
@@ -119,7 +131,7 @@ pub fn w_clock(p: &Painter, _shared: &Shared, o: Pos2, accent: Color32, _t: f64)
 pub fn w_system(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
     let h = 156.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Sistema", accent);
     let m = shared.metrics.read().clone();
 
@@ -177,7 +189,7 @@ pub fn w_storage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64
     let shown = disks.iter().take(5).count().max(1);
     let h = 52.0 + shown as f32 * 40.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let mut y = components::section_header(p, rect, "Espacio", accent);
     if disks.is_empty() {
         p.text(pos2(o.x + PAD, y + 10.0), Align2::LEFT_CENTER, "Leyendo unidades…", theme::body(12.5), theme::text_faint());
@@ -218,7 +230,7 @@ pub fn w_health(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64)
     let issues: Vec<&health::Check> = report.checks.iter().filter(|c| matches!(c.level, health::Level::Warn | health::Level::Bad)).take(3).collect();
     let h = 112.0 + issues.len() as f32 * 22.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Salud del equipo", accent);
 
     let color = level_color(report.level());
@@ -254,20 +266,11 @@ pub fn w_agents(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, t: f64) 
     for w in store.widgets.iter().take(4) {
         body += cards::widget(&ghost, w, pos2(0.0, 0.0), inner, 3, accent) + 14.0;
     }
-    let empty = sessions.is_empty() && store.widgets.is_empty();
-    if empty {
-        body = 52.0;
-    }
     let h = 40.0 + body + 6.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     components::section_header(p, rect, "Agentes", accent);
 
-    if empty {
-        p.text(pos2(o.x + PAD, y + 8.0), Align2::LEFT_CENTER, "Ningún agente conectado", theme::body(13.0), theme::text_dim());
-        p.text(pos2(o.x + PAD, y + 30.0), Align2::LEFT_CENTER, "Conecta Claude Code en Director › Agentes", theme::body(11.5), theme::text_faint());
-        return h;
-    }
     let mut first = true;
     for s in &sessions {
         if !first {
@@ -292,12 +295,14 @@ pub fn w_usage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) 
         let usage = shared.usage.lock();
         (usage.day(&today).active_secs, usage.top_apps(&today, 4))
     };
+    // Recién instalado: «0 min» y una barra llena no dicen nada.
+    let top: Vec<_> = top.into_iter().filter(|(_, secs)| *secs >= 60.0).collect();
     let h = 84.0 + top.len() as f32 * 24.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Uso de hoy", accent);
     let value = p.text(pos2(o.x + PAD, y + 14.0), Align2::LEFT_CENTER, system::fmt_duration(active as u64), theme::display(24.0), theme::text());
-    p.text(pos2(value.right() + 8.0, y + 18.0), Align2::LEFT_CENTER, "de pantalla activa", theme::body(11.5), theme::text_faint());
+    p.text(pos2(value.right() + 8.0, y + 18.0), Align2::LEFT_CENTER, if active < 60.0 { "empieza a contar ahora" } else { "de pantalla activa" }, theme::body(11.5), theme::text_faint());
 
     let max = top.first().map(|(_, s)| *s).unwrap_or(1.0).max(1.0);
     let mut iy = y + 46.0;
@@ -379,6 +384,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let target = if cfg.desktop.reactive { reactive_energy(shared) } else { 0.0 };
     state.energy += (target - state.energy) * (dt as f32 * 2.0).min(1.0);
 
+    theme::set_wallpaper(cfg.desktop.wallpaper);
     let image = wallpaper_image(&ctx, shared, &cfg);
     wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
     wallpaper::set_shown(state.time, state.energy);
@@ -464,7 +470,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         let widgets: Vec<(&str, WidgetFn, Option<Tab>)> = [
             (toggles.clock, "clock", w_clock as WidgetFn, None),
             (toggles.media && shared.media.fresh().is_some(), "media", super::media::w_media as WidgetFn, None),
-            (toggles.agents, "agents", w_agents as WidgetFn, Some(Tab::Agents)),
+            (toggles.agents && has_agents(shared), "agents", w_agents as WidgetFn, Some(Tab::Agents)),
             (toggles.system, "system", w_system as WidgetFn, Some(Tab::Device)),
             (toggles.health, "health", w_health as WidgetFn, Some(Tab::Device)),
             (toggles.storage, "storage", w_storage as WidgetFn, Some(Tab::Device)),

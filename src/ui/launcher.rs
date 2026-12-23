@@ -9,7 +9,7 @@ use super::settings::note;
 use super::{cards, desktop, jump, solid, wallpaper};
 use crate::apps::{self, normalize, Source, CATEGORIES};
 use crate::calc;
-use crate::config::Config;
+use crate::config::{BarPosition, Config};
 use crate::search;
 use crate::state::{Shared, Tab};
 use crate::system::{self, health, Sampling};
@@ -116,16 +116,18 @@ pub struct LauncherUi {
     hooks_checked: Option<(Instant, bool)>,
     /// ¿Está abierto el menú de sesión y energía?
     power_open: bool,
+    /// La fila que se pidió desde el buscador: recibe el teclado al abrirse el menú.
+    power_focus: Option<&'static str>,
     pub system_message: Option<(String, bool)>,
     /// Estado del modo shell; se relee del registro cada pocos segundos, no en cada fotograma.
     pub shell_status: Option<(Instant, crate::shell::Status)>,
     pub shell_ui: super::shell_settings::ShellUi,
     pub token_input: String,
-    pub token_open: bool,
     pub settings: super::settings::Section,
     optimize: super::optimize::OptimizeUi,
     onboarding_autostart: bool,
     onboarding_hide_taskbar: bool,
+    onboarding_position: BarPosition,
     onboarding_low_end: bool,
 }
 
@@ -160,15 +162,16 @@ impl Default for LauncherUi {
             copied: None,
             hooks_checked: None,
             power_open: false,
+            power_focus: None,
             system_message: None,
             shell_status: None,
             shell_ui: Default::default(),
             token_input: String::new(),
-            token_open: false,
             settings: Default::default(),
             optimize: Default::default(),
             onboarding_autostart: true,
             onboarding_hide_taskbar: true,
+            onboarding_position: BarPosition::Top,
             onboarding_low_end: false,
         }
     }
@@ -497,6 +500,10 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     if focused == Some(true) {
         state.had_focus = true;
     }
+    // La ventana de elegir imagen se lleva el foco: al volver se empieza de cero.
+    if super::settings::picking() {
+        state.had_focus = false;
+    }
     if !onboarding_mode {
         let lost_focus = cfg!(windows) && state.had_focus && focused == Some(false);
         if close_requested || lost_focus {
@@ -613,7 +620,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         Tab::Director => tab_director(ui, shared, state, &cfg, content, accent, &tiles),
         Tab::Library => tab_library(ui, shared, state, content, accent, &tiles),
         Tab::Agents => tab_agents(ui, shared, state, &cfg, content, accent),
-        Tab::Device => tab_device(ui, shared, content, accent),
+        Tab::Device => tab_device(ui, shared, state, content, accent),
         Tab::Optimize => super::optimize::tab(ui, shared, &mut state.optimize, content, accent, state.time),
         Tab::Settings => {
             // Ajustes trabaja con lo guardado, no con lo que LowEnd simplifica.
@@ -644,16 +651,14 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     let mut fx = foot.left() + side;
     // Como shell, la tecla Windows es la del Director.
     let director_key = if crate::platform::shortcuts::Keys::of(&cfg, crate::platform::is_shell()).wants(crate::platform::shortcuts::WIN) { "Win" } else { "Ctrl+Alt+Espacio" };
-    let port = shared.mcp_port.load(Ordering::Relaxed);
-    let status = format!(
-        "{} · MCP {} · v{}",
-        app_count(tiles.iter().filter(|t| !t.hidden).count()),
-        if port == 0 { "apagado".to_string() } else { format!("127.0.0.1:{port}") },
-        env!("CARGO_PKG_VERSION")
-    );
+    let status = format!("{} · v{}", app_count(tiles.iter().filter(|t| !t.hidden).count()), env!("CARGO_PKG_VERSION"));
+    let menus = matches!(tab, Tab::Director | Tab::Library);
     let status = p.text(pos2(foot.right() - side, foot.center().y), Align2::RIGHT_CENTER, status, theme::body(11.5), theme::text_faint());
     let escape = if state.power_open || !state.search.is_empty() || !state.trail.is_empty() { "Volver" } else { "Cerrar" };
     for (key, label) in [("Esc", escape), ("Flechas", "Moverse"), ("Intro", "Abrir"), ("Ctrl+Tab", "Pestaña"), ("Clic derecho", "Opciones"), (director_key, "Director")] {
+        if key == "Clic derecho" && !menus {
+            continue;
+        }
         let key_galley = p.layout_no_wrap(key.to_string(), theme::body(11.0), theme::text_dim());
         // Lo que no cabe no se pinta encima del estado.
         let label_galley = p.layout_no_wrap(label.to_string(), theme::body(11.5), theme::text_faint());

@@ -240,6 +240,14 @@ pub fn request_exit_to_explorer() {
     write_early(0);
 }
 
+/// Salir del todo. Como shell es pasarle el relevo a Explorer: lo arranca el guardián.
+pub fn leave(shared: &crate::state::Shared) {
+    if platform::is_shell() {
+        request_exit_to_explorer();
+    }
+    shared.request_quit();
+}
+
 /// Salida de emergencia desde cualquier hilo, aunque la interfaz esté colgada.
 pub fn exit_now() -> ! {
     request_exit_to_explorer();

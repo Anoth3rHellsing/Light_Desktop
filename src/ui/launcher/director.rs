@@ -16,7 +16,7 @@ fn category_stage(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherU
 
     let n = CATEGORIES.len();
     let slot = rect.width() / n as f32;
-    let radius = (slot * 0.41).min(rect.height() * 0.25);
+    let radius = (slot * 0.41).min(rect.height() * 0.21);
     let floor = rect.bottom() - 62.0;
     // Dónde cae cada uno: el centro, cerca; los extremos, más al fondo.
     let place = |i: f32| {
@@ -146,7 +146,7 @@ pub(super) fn tab_director(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut 
     ];
     let ghost = p.with_clip_rect(Rect::NOTHING);
     let mut columns = vec![wy; across];
-    for (i, (draw_widget, tab, name)) in widgets.into_iter().enumerate() {
+    for (i, (draw_widget, tab, name)) in widgets.into_iter().enumerate().skip(!desktop::has_agents(shared) as usize) {
         let h = draw_widget(&ghost, shared, pos2(0.0, 0.0), accent, state.time);
         let col = (0..across).min_by(|a, b| columns[*a].total_cmp(&columns[*b])).unwrap_or(0);
         let at = pos2(left + col as f32 * (desktop::WIDGET_W + 14.0), columns[col]);

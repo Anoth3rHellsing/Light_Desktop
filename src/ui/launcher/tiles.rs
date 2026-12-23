@@ -73,6 +73,7 @@ pub(super) fn search_row(ui: &mut egui::Ui, hit: &search::Hit, id: egui::Id, fir
     components::surface(&p, rect, 6.0, components::State::of(&resp).selected(first), accent);
     let icon = match hit.kind {
         search::Kind::Run => Icon::ChevronRight,
+        search::Kind::Power => Icon::Power,
         search::Kind::Own | search::Kind::Setting => Icon::Sliders,
         search::Kind::Folder => Icon::Folder,
         search::Kind::Recent | search::Kind::File => Icon::File,
@@ -124,7 +125,12 @@ pub(super) fn open_first(ctx: &egui::Context, shared: &Arc<Shared>, state: &mut 
 }
 
 pub(super) fn open_hit(shared: &Arc<Shared>, state: &mut LauncherUi, hit: &search::Hit) {
-    if hit.kind == search::Kind::Own {
+    if hit.kind == search::Kind::Power {
+        // No se hace desde aquí: se abre el menú con esa fila lista, que pide mantener pulsado.
+        state.power_focus = crate::platform::PowerAction::ALL.into_iter().map(|action| action.id()).find(|id| *id == hit.target);
+        state.power_open = true;
+        shared.repaint_all();
+    } else if hit.kind == search::Kind::Own {
         if let Some(section) = crate::ui::settings::Section::ALL.into_iter().find(|s| s.label() == hit.target) {
             state.settings = section;
             state.system_message = None;

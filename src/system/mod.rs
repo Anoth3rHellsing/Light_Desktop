@@ -151,7 +151,7 @@ pub fn fmt_bytes(bytes: u64) -> String {
     } else if value >= 100.0 {
         format!("{value:.0} {}", UNITS[unit])
     } else {
-        format!("{value:.1} {}", UNITS[unit])
+        format!("{value:.1} {}", UNITS[unit]).replace('.', ",")
     }
 }
 
@@ -479,9 +479,9 @@ mod tests {
     #[test]
     fn byte_formatting() {
         assert_eq!(fmt_bytes(512), "512 B");
-        assert_eq!(fmt_bytes(1536), "1.5 KB");
+        assert_eq!(fmt_bytes(1536), "1,5 KB");
         assert_eq!(fmt_bytes(250 * 1024 * 1024 * 1024), "250 GB");
-        assert_eq!(fmt_rate(2.0 * 1024.0 * 1024.0), "2.0 MB/s");
+        assert_eq!(fmt_rate(2.0 * 1024.0 * 1024.0), "2,0 MB/s");
     }
 
     #[test]

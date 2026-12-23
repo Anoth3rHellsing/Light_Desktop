@@ -3,14 +3,14 @@
 use super::*;
 
 /// Los paneles a su tamaño; si no caben en la pantalla, se desplazan.
-pub(super) fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Color32) {
+pub(super) fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, content: Rect, accent: Color32) {
     ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
         egui::ScrollArea::vertical().id_salt("dispositivo").auto_shrink([false, false]).show(ui, |ui| {
             let memory = ui.scope_id().with("alto-total");
             let needed = ui.data(|d| d.get_temp::<f32>(memory)).unwrap_or(0.0);
             let bar = if needed > content.height() + 1.0 { 14.0 } else { 0.0 };
             let (rect, _) = ui.allocate_exact_size(vec2(content.width() - bar, needed), Sense::hover());
-            let height = device_panels(ui, shared, Rect::from_min_size(rect.min, vec2(rect.width(), content.height())), accent);
+            let height = device_panels(ui, shared, state, Rect::from_min_size(rect.min, vec2(rect.width(), content.height())), accent);
             if (height - needed).abs() > 0.5 {
                 ui.data_mut(|d| d.insert_temp(memory, height));
                 ui.ctx().request_repaint();
@@ -21,7 +21,7 @@ pub(super) fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect,
 }
 
 /// Devuelve el alto que ocupan.
-fn device_panels(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Color32) -> f32 {
+fn device_panels(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, content: Rect, accent: Color32) -> f32 {
     shared.want_detail();
     let p = ui.painter().clone();
     let m = shared.metrics.read().clone();
@@ -164,7 +164,7 @@ fn device_panels(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent:
     // --- Mantenimiento ---
     let rect = column(2);
     let care = Rect::from_min_size(pos2(rect.left(), rect.bottom() + gap), vec2(col_w, CARE_H));
-    toolkit_panel(ui, shared, care, accent);
+    care_panel(ui, shared, state, care, accent);
 
     // --- Espacio y uso ---
     components::panel(&p, rect, 0.60);
@@ -202,8 +202,9 @@ fn device_panels(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent:
         let usage = shared.usage.lock();
         (usage.day(&today).active_secs, usage.top_apps(&today, 5), usage.last_days(7))
     };
+    let top: Vec<_> = top.into_iter().filter(|(_, secs)| *secs >= 60.0).collect();
     let value = p.text(pos2(x, y), Align2::LEFT_CENTER, system::fmt_duration(active as u64), theme::display(26.0), theme::text());
-    p.text(pos2(value.right() + 10.0, y + 4.0), Align2::LEFT_CENTER, "activo hoy", theme::body(12.0), theme::text_faint());
+    p.text(pos2(value.right() + 10.0, y + 4.0), Align2::LEFT_CENTER, if active < 60.0 { "empieza a contar ahora" } else { "activo hoy" }, theme::body(12.0), theme::text_faint());
     y += 30.0;
     let max = top.first().map(|(_, s)| *s).unwrap_or(1.0).max(1.0);
     for (name, secs) in &top {
@@ -251,31 +252,16 @@ fn level_mark(p: &Painter, center: Pos2, level: health::Level) {
     }
 }
 
-/// Another's Toolbox: LightDesktop mira y explica; lo que cambia Windows se hace en su ventana,
-/// que es la que tiene permisos de administrador.
-fn toolkit_panel(ui: &mut egui::Ui, shared: &Arc<Shared>, rect: Rect, accent: Color32) {
+/// Aquí se mira; lo que cambia Windows está en Optimizar.
+fn care_panel(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, rect: Rect, accent: Color32) {
     let p = ui.painter().clone();
     components::panel(&p, rect, 0.60);
     let y = components::section_header(&p, rect, "Mantenimiento", accent);
     let (x, w) = (rect.left() + 22.0, rect.width() - 44.0);
-    let (opening, error) = {
-        let view = shared.toolkit.lock();
-        (view.opening, view.error.clone())
-    };
-    let (text, color) = match &error {
-        _ if opening => ("Esperando el permiso de administrador…".to_string(), theme::text_dim()),
-        Some(err) => (format!("No se abrió: {err}."), theme::WARN),
-        None => ("Limpiar el disco, optimizar Windows, telemetría, arranque e informe de salud. Enseña qué va a cambiar y casi todo se puede deshacer.".to_string(), theme::text_dim()),
-    };
-    components::text_block(&p, pos2(x, y - 4.0), w, 3, &text, theme::body(12.5), color, Align::Min);
+    let text = "Limpiar el disco, quitar telemetría y aplicaciones que sobran, y ver qué frena el equipo. Enseña qué va a cambiar y casi todo se puede deshacer.";
+    components::text_block(&p, pos2(x, y - 4.0), w, 3, text, theme::body(12.5), theme::text_dim(), Align::Min);
     let button = Rect::from_min_size(pos2(x, rect.bottom() - 48.0), vec2(w.min(230.0), 32.0));
-    let label = egui::RichText::new(format!("Abrir {}", crate::toolkit::NAME)).font(theme::bold(13.0));
-    if ui.add_enabled_ui(!opening, |ui| ui.put(button, egui::Button::new(label))).inner.clicked() {
-        shared.open_toolkit();
-    }
-    let room = rect.right() - 22.0 - button.right() - 12.0;
-    let hint = if room > 122.0 { "Pide administrador" } else { "Pide permiso" };
-    if room > 70.0 {
-        components::text_fit(&p, pos2(button.right() + 12.0, button.center().y), Align2::LEFT_CENTER, room, hint, theme::body(12.0), theme::text_faint());
+    if ui.put(button, egui::Button::new(egui::RichText::new("Ir a Optimizar").font(theme::bold(13.0)))).clicked() {
+        state.jump(shared, Tab::Device, Tab::Optimize);
     }
 }

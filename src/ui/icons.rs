@@ -535,7 +535,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
         }
         let rect = Rect::from_min_size(pos2(x, y), vec2(STACK_W, height));
         y += height + GAP;
-        components::panel(&p, rect, 0.50);
+        components::panel(&p, rect, theme::over_wallpaper(0.50));
         components::section_header(&p, rect, group, accent);
         p.text(pos2(rect.right() - 16.0, rect.top() + 20.0), Align2::RIGHT_CENTER, members.len().to_string(), theme::body(11.5), theme::text_faint());
 

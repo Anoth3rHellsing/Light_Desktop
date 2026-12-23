@@ -963,7 +963,21 @@ pub fn claim_shell_window() -> bool {
     true
 }
 pub fn signal_shell_ready() {}
-pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static) {}
+pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static, _on_quit: impl Fn() + Send + Sync + 'static) {}
+
+pub fn close_running(_timeout: std::time::Duration) -> bool {
+    true
+}
+
+pub fn list_as_installed() {}
+
+pub fn is_installed_copy(_exe: &std::path::Path) -> bool {
+    cfg!(debug_assertions)
+}
+
+pub fn pick_image() -> Option<String> {
+    None
+}
 /// `LD_PREVIEW_EXPLORER_STAYS`: como si Explorer no quisiera cerrarse.
 pub fn close_explorer(_timeout: std::time::Duration) -> bool {
     std::env::var("LD_PREVIEW_EXPLORER_STAYS").is_err()

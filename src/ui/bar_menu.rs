@@ -66,6 +66,7 @@ enum Action {
     Desktop,
     Tasks,
     Settings,
+    Quit,
 }
 
 #[derive(Clone)]
@@ -99,6 +100,7 @@ impl Row {
                 Action::Desktop => "desktop",
                 Action::Tasks => "tasks",
                 Action::Settings => "settings",
+                Action::Quit => "quit",
             },
         }
     }
@@ -174,6 +176,7 @@ fn gap_rows() -> Vec<Row> {
         Row::Item(Action::Tasks, "Administrador de tareas".into()),
         Row::Line,
         Row::Item(Action::Settings, "Ajustes de la barra".into()),
+        Row::Item(Action::Quit, "Salir de LightDesktop…".into()),
     ]
 }
 
@@ -398,6 +401,12 @@ impl Shared {
             Action::Settings => {
                 self.end_menu(CHOSEN, 0);
                 self.ui.lock().settings_section = Some(settings::Section::Bar);
+                self.open_launcher(Some(Tab::Settings));
+            }
+            // Allí se sale manteniendo pulsado: desde un menú sería demasiado fácil sin querer.
+            Action::Quit => {
+                self.end_menu(CHOSEN, 0);
+                self.ui.lock().settings_section = Some(settings::Section::Quit);
                 self.open_launcher(Some(Tab::Settings));
             }
         }

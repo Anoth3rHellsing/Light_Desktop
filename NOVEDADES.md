@@ -9,6 +9,10 @@ Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como
 - **La pantalla completa va por monitor:** un vídeo en uno no esconde la barra del otro, y sigue escondida la suya aunque uses otra ventana.
 - **Sin fogonazos en blanco** al abrir el Director, el panel o el selector, y Escape los cierra siempre, también en equipos lentos.
 - **«Mantener pulsado» va también con el teclado,** con Intro o Espacio.
+- **Pantallas pequeñas o con mucho aumento:** salen todos los grupos de iconos del escritorio; antes faltaban algunos. Con muchas aplicaciones fijadas, las ventanas abiertas siguen teniendo sitio en la barra.
+- **Se quita como cualquier programa,** desde Aplicaciones instaladas de Windows o en Ajustes › Salir. Y se sale con clic derecho en la barra.
+- **Más fácil al empezar:** la bienvenida pregunta si quieres la barra arriba o abajo, la imagen de fondo se elige con un botón, y «apagar» o «reiniciar» se encuentran en el buscador. Lo de los agentes no aparece hasta que uses alguno.
+- **Más cuidado con lo tuyo:** limpiar respeta los temporales recientes, por si algún programa los está usando, y deshacer es más exacto.
 
 ## Escritorio de verdad y Director para cualquiera · diciembre de 2026
 

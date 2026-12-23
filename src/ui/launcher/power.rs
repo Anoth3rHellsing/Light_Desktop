@@ -38,6 +38,10 @@ pub(super) fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut La
             let row = Rect::from_min_size(pos2(menu.left() + 8.0, y), vec2(width - 16.0, ROW_H - 4.0));
             let resp = ui.interact(row, ui.scope_id().with(("power", action.id())), Sense::click_and_drag());
             let hold = action.needs_hold();
+            if state.power_focus == Some(action.id()) {
+                state.power_focus = None;
+                resp.request_focus();
+            }
             let color = if hold { theme::BAD } else { accent };
             named(&resp, Role::MenuItem, if hold { format!("{}: mantén pulsado", action.label()) } else { action.label().to_string() });
             if resp.hovered() || resp.has_focus() {
