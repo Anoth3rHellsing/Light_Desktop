@@ -3,7 +3,7 @@
 use super::bar_menu::Target;
 use super::components::{self, Icon};
 use super::wallpaper;
-use crate::config::{UiStyle, WallpaperStyle};
+use crate::config::UiStyle;
 use crate::platform::{self, TrayButton};
 use crate::state::{Shared, Tab};
 use crate::system::Sampling;
@@ -23,13 +23,15 @@ pub struct BarUi {
     tray_hovered: Option<u64>,
     /// Lo último que se le dijo a la plataforma sobre dónde están la barra y cada icono.
     tray_layout: ([i32; 4], Vec<(u64, [i32; 4])>),
-    /// Imagen de fondo (estilo Cristal con fondo de imagen): la barra la deja ver.
-    image: Option<(String, Option<egui::TextureHandle>)>,
 }
 
 /// Iconos de la bandeja a la vista mientras no se despliega.
 const TRAY_COLLAPSED: usize = 6;
 const TRAY_CELL: f32 = 26.0;
+/// Lo que ocupa una aplicación fijada, con su hueco.
+const PIN: f32 = 38.0;
+/// Lo mínimo para las ventanas: el botón que dice cuántas hay y las enseña.
+const WINDOWS_ROOM: f32 = 48.0;
 
 /// Dibuja la bandeja propia de derecha a izquierda desde `right` y devuelve el nuevo borde.
 fn draw_tray(ui: &mut egui::Ui, state: &mut BarUi, bar: Rect, right: f32, room: f32) -> f32 {
@@ -179,19 +181,14 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     // En Cristal la barra es un vidrio sobre el fondo dinámico: se pinta el trozo que le toca,
     // como si la ventana fuese transparente (lo que hay debajo es siempre el escritorio).
     let playing = shared.playing();
-    let image = if theme::style() == UiStyle::Glass && cfg.desktop.wallpaper == WallpaperStyle::Image {
-        super::desktop::wallpaper_image(ui.ctx(), &mut state.image, &cfg.desktop.image_path)
-    } else {
-        state.image = None;
-        None
-    };
+    let image = if theme::style() == UiStyle::Glass { super::desktop::wallpaper_image(ui.ctx(), shared, &cfg) } else { None };
     components::bar_surface(&painter, rect, top_bar, |clipped| {
         let screen_h = shared.shell.read().monitors.get(monitor).map_or(rect.height(), |m| m.logical_size()[1]).max(rect.height());
         let top = if top_bar { rect.top() } else { rect.bottom() - screen_h };
         let screen = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), screen_h));
         // El mismo instante que se ve debajo, que también se para mientras se juega.
         let (time, energy) = wallpaper::shown();
-        wallpaper::paint(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy, dim: 0.0, image, facts: wallpaper::facts(shared, &cfg) });
+        wallpaper::paint(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
     });
 
     if ui.input(|i| i.pointer.any_pressed()) {
@@ -227,29 +224,10 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
             .map(|a| (a.id.clone(), a.name.clone(), a.icon_key.clone(), crate::apps::category(a.category(&cfg.apps)).color))
             .collect()
     };
-    for (id, name, icon_key, color) in &pinned {
-        let r = cell(x, 36.0);
-        let resp = ui.interact(r, ui.scope_id().with(("pin", id)), Sense::click());
-        hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
-        components::app_icon(&painter, shared, icon_key, name, Rect::from_center_size(r.center(), vec2(22.0, 22.0)), theme::rgb(*color));
-        let target = Target::Pinned(id.clone());
-        if resp.contains_pointer() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
-            shared.expect_menu(&target, &Default::default(), "");
-        }
-        if (resp.clicked() || resp.secondary_clicked()) && shared.just_closed_menu(&target) {
-            // El segundo clic solo cierra el menú que abrió el primero.
-        } else if resp.clicked() {
-            shared.launch_app(id);
-        } else if resp.secondary_clicked() {
-            shared.open_menu(monitor, r.center().x, target, &Default::default(), "");
-        }
-        x = r.right() + 2.0;
-    }
-    if !pinned.is_empty() {
-        x += 6.0;
-    }
-    separator(ui, x, rect);
-    x += 8.0;
+    // Lo que ocupan; se dibujan al final, cuando se sabe dónde empieza la derecha.
+    let pins = x;
+    let width_of = |count: usize| if count == 0 { 0.0 } else { count as f32 * PIN + 6.0 };
+    x += width_of(pinned.len()) + 8.0;
 
     // --- Derecha: se calcula de fuera hacia dentro ------------------------------------
     let mut right = rect.right() - 8.0;
@@ -368,8 +346,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         if resp.clicked() {
             shared.next_language();
         }
-        let layout = if language.layout.is_empty() { String::new() } else { format!("\nTeclado: {}", language.layout) };
-        resp.on_hover_text(format!("{}{layout}\nClic: pasar al siguiente", language.name));
+        // En una línea: en el alto de la barra no caben más.
+        let layout = if language.layout.is_empty() { String::new() } else { format!(" · {}", language.layout) };
+        resp.on_hover_text(format!("{}{layout} · clic: el siguiente", language.name));
         right = r.left() - 2.0;
     }
 
@@ -504,7 +483,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
             }
             None => (format!("{widgets_count} widget{}", if widgets_count == 1 { "" } else { "s" }), theme::text_faint()),
         };
-        working = summary.working > 0;
+        // Interrumpir a un agente no avisa: si hace rato que no dice nada, se deja de latir por él.
+        working = summary.working > 0 && theme::motion() && shared.widgets.read().sessions.iter().any(|s| s.status == AgentStatus::Working && s.updated.elapsed() < Duration::from_secs(120));
         let tasks = if summary.tasks_total > 0 { format!("  {}/{}", summary.tasks_done, summary.tasks_total) } else { String::new() };
         let max_w = ((right - x) * 0.42).clamp(120.0, 340.0);
         let galley = painter.layout_no_wrap(format!("{text}{tasks}"), theme::body(12.5), theme::text());
@@ -528,6 +508,32 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         let windows = shared.shell.read().windows.iter().filter(|win| !own || win.monitor == monitor).count();
         right = super::media::bar_cell(ui, shared, rect, x, right, windows, accent);
     }
+
+    // --- Fijadas: las que quepan sin dejar a las ventanas sin sitio. Todas siguen en el Director. ---
+    let space = right - pins - 8.0 - WINDOWS_ROOM;
+    let fit = (0..=pinned.len()).rev().find(|count| width_of(*count) <= space).unwrap_or(0);
+    x = pins;
+    for (id, name, icon_key, color) in pinned.iter().take(fit) {
+        let r = cell(x, PIN - 2.0);
+        let resp = ui.interact(r, ui.scope_id().with(("pin", id)), Sense::click());
+        hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
+        components::app_icon(&painter, shared, icon_key, name, Rect::from_center_size(r.center(), vec2(22.0, 22.0)), theme::rgb(*color));
+        let target = Target::Pinned(id.clone());
+        if resp.contains_pointer() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
+            shared.expect_menu(&target, &Default::default(), "");
+        }
+        if (resp.clicked() || resp.secondary_clicked()) && shared.just_closed_menu(&target) {
+            // El segundo clic solo cierra el menú que abrió el primero.
+        } else if resp.clicked() {
+            shared.launch_app(id);
+        } else if resp.secondary_clicked() {
+            shared.open_menu(monitor, r.center().x, target, &Default::default(), "");
+        }
+        x += PIN;
+    }
+    x = pins + width_of(fit);
+    separator(ui, x, rect);
+    x += 8.0;
 
     // --- Centro: ventanas abiertas ------------------------------------------------------
     super::windows_bar::draw(ui, shared, &mut state.windows, monitor, rect, x, right, &cfg, playing);

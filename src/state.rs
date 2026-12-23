@@ -801,15 +801,45 @@ impl Shared {
 
     /// Modifica la configuración, la guarda y repinta todo.
     pub fn update_config(&self, change: impl FnOnce(&mut Config)) {
+        self.change_config(change);
+        self.save_config();
+    }
+
+    fn change_config(&self, change: impl FnOnce(&mut Config)) {
         {
             let mut cfg = self.config.write();
             change(&mut cfg);
             cfg.sanitize();
         }
         self.config_rev.fetch_add(1, Ordering::Relaxed);
-        self.save_config();
         self.wake_workers();
         self.repaint_all();
+    }
+
+    /// Lo mismo, pero al disco va cuando se deja de cambiar: un deslizador o un campo de texto cambian
+    /// en cada paso, y esperar cada vez al disco daría tirones. Al salir se guarda siempre.
+    pub fn update_config_soon(self: &Arc<Self>, change: impl FnOnce(&mut Config)) {
+        static WAITING: AtomicBool = AtomicBool::new(false);
+        self.change_config(change);
+        if WAITING.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let shared = self.clone();
+        let spawned = std::thread::Builder::new().name("ld-save".into()).spawn(move || {
+            loop {
+                let seen = shared.config_rev.load(Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(400));
+                if shared.config_rev.load(Ordering::Relaxed) == seen {
+                    break;
+                }
+            }
+            WAITING.store(false, Ordering::Release);
+            shared.save_config();
+        });
+        if spawned.is_err() {
+            WAITING.store(false, Ordering::Release);
+            self.save_config();
+        }
     }
 
     /// Win+Mayús+S sin Explorer: se elige una zona, y va al portapapeles y a la carpeta de capturas.

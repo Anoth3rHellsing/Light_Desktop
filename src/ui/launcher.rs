@@ -9,7 +9,7 @@ use super::settings::note;
 use super::{cards, desktop, jump, solid, wallpaper};
 use crate::apps::{self, normalize, Source, CATEGORIES};
 use crate::calc;
-use crate::config::{Config, WallpaperStyle};
+use crate::config::Config;
 use crate::search;
 use crate::state::{Shared, Tab};
 use crate::system::{self, health, Sampling};
@@ -111,7 +111,6 @@ pub struct LauncherUi {
     searched_from: Option<Tab>,
     time: f64,
     last_frame: Instant,
-    image: Option<(String, Option<egui::TextureHandle>)>,
     copied: Option<(&'static str, Instant)>,
     /// Cuándo se miraron los hooks instalados en Claude Code y si pasan por un shell.
     hooks_checked: Option<(Instant, bool)>,
@@ -158,7 +157,6 @@ impl Default for LauncherUi {
             searched_from: None,
             time: 0.0,
             last_frame: Instant::now(),
-            image: None,
             copied: None,
             hooks_checked: None,
             power_open: false,
@@ -526,13 +524,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
 
     // --- Fondo: el mismo del escritorio, atenuado -------------------------------------------
     let bg = ui.painter().clone();
-    let image = if cfg.desktop.wallpaper == WallpaperStyle::Image {
-        desktop::wallpaper_image(&ctx, &mut state.image, &cfg.desktop.image_path)
-    } else {
-        state.image = None;
-        None
-    };
-    wallpaper::paint(&bg, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: 0.0, dim: theme::backdrop_dim(cfg.desktop.wallpaper), image, facts: wallpaper::facts(shared, &cfg) });
+    let image = desktop::wallpaper_image(&ctx, shared, &cfg);
+    wallpaper::paint(&bg, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: 0.0, dim: theme::backdrop_dim(cfg.desktop.wallpaper), image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
 
     // Entrada: fundido y un pequeño ascenso.
     let appear = ctx.animate_value_with_time(ui.scope_id().with(("appear", opened)), 1.0, theme::secs(0.16));
@@ -815,7 +808,7 @@ mod tests {
             }
         });
         let core = cost(&|p, t| solid::core(p, pos2(400.0, 400.0), 120.0, t as f32, 0.5, None, Color32::WHITE, Color32::GRAY));
-        let relief = cost(&|p, t| wallpaper::paint(p, screen, &wallpaper::Scene { style: WallpaperStyle::Terrain, accent: Color32::WHITE, time: t, energy: 0.5, dim: 0.0, image: None, facts: wallpaper::Facts::SAMPLE }));
+        let relief = cost(&|p, t| wallpaper::paint(p, screen, &wallpaper::Scene { style: crate::config::WallpaperStyle::Terrain, accent: Color32::WHITE, time: t, energy: 0.5, dim: 0.0, image: None, facts: wallpaper::Facts::SAMPLE }));
         println!("ms por fotograma: vacío {empty:.3} · nueve sólidos {nine:.3} · núcleo {core:.3} · relieve {relief:.3}");
         assert!(nine < 6.0 && core < 6.0 && relief < 12.0, "{nine:.2} {core:.2} {relief:.2} ms");
     }

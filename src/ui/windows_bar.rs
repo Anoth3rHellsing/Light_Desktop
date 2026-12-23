@@ -617,9 +617,10 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
             painter.rect_filled(r, radius, theme::white(0.09));
         } else if attention {
             // Pide atención: un latido ámbar, como el botón que parpadea en la barra de Windows.
-            let pulse = if playing { 1.0 } else { 0.5 + 0.5 * (ui.input(|i| i.time) * 3.2).sin() as f32 };
+            let still = playing || !theme::motion();
+            let pulse = if still { 1.0 } else { 0.5 + 0.5 * (ui.input(|i| i.time) * 3.2).sin() as f32 };
             painter.rect(r, radius, theme::alpha(theme::WARN, 0.14 + 0.16 * pulse), Stroke::new(1.0, theme::alpha(theme::WARN, 0.55 + 0.35 * pulse)), StrokeKind::Inside);
-            if !playing {
+            if !still {
                 ui.ctx().request_repaint_after(super::rest(Duration::from_millis(50), Duration::MAX));
             }
         } else {

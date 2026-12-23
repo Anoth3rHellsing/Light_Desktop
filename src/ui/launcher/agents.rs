@@ -133,28 +133,33 @@ pub(super) fn tab_agents(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut La
         let gap = 14.0;
         let card_w = (main.width() - gap * (cols as f32 - 1.0)) / cols as f32;
         let inner = card_w - 36.0;
-        let mut heights = vec![main.top() + 28.0; cols];
         let ghost = p.with_clip_rect(Rect::NOTHING);
         enum Card<'a> {
             Session(&'a crate::widgets::AgentSession),
             Widget(&'a crate::widgets::Widget),
         }
-        let cards_list = sessions.iter().map(|s| Card::Session(s)).chain(store.widgets.iter().map(Card::Widget));
-        for card in cards_list {
-            let measure = |painter: &Painter, origin: Pos2| match &card {
-                Card::Session(s) => cards::session(painter, s, origin, inner, 12, accent, state.time),
-                Card::Widget(w) => cards::widget(painter, w, origin, inner, 12, accent),
-            };
-            let h = measure(&ghost, pos2(0.0, 0.0)) + 32.0;
-            let col = (0..cols).min_by(|a, b| heights[*a].total_cmp(&heights[*b])).unwrap_or(0);
-            if heights[col] + h > main.bottom() {
-                continue;
-            }
-            let rect = Rect::from_min_size(pos2(main.left() + col as f32 * (card_w + gap), heights[col]), vec2(card_w, h));
-            components::panel(&p, rect, 0.60);
-            measure(&p, rect.min + vec2(18.0, 16.0));
-            heights[col] += h + gap;
-        }
+        let area = main.with_min_y(main.top() + 28.0);
+        ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+            egui::ScrollArea::vertical().id_salt("actividad").auto_shrink(false).show(ui, |ui| {
+                let (p, from) = (ui.painter().clone(), ui.cursor().min);
+                let mut heights = vec![from.y; cols];
+                let cards_list = sessions.iter().map(|s| Card::Session(s)).chain(store.widgets.iter().map(Card::Widget));
+                for card in cards_list {
+                    let measure = |painter: &Painter, origin: Pos2| match &card {
+                        Card::Session(s) => cards::session(painter, s, origin, inner, 12, accent, state.time),
+                        Card::Widget(w) => cards::widget(painter, w, origin, inner, 12, accent),
+                    };
+                    let h = measure(&ghost, pos2(0.0, 0.0)) + 32.0;
+                    let col = (0..cols).min_by(|a, b| heights[*a].total_cmp(&heights[*b])).unwrap_or(0);
+                    let rect = Rect::from_min_size(pos2(from.x + col as f32 * (card_w + gap), heights[col]), vec2(card_w, h));
+                    components::panel(&p, rect, 0.60);
+                    measure(&p, rect.min + vec2(18.0, 16.0));
+                    heights[col] += h + gap;
+                }
+                let bottom = heights.iter().fold(from.y, |a, b| a.max(*b)) - gap;
+                ui.allocate_rect(Rect::from_min_max(from, pos2(from.x + main.width(), bottom)), Sense::hover());
+            });
+        });
     }
     drop(store);
 

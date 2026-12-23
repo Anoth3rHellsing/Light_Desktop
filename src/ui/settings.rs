@@ -228,7 +228,6 @@ pub fn hold_button(ui: &mut egui::Ui, label: &str, secs: f32, color: Color32) ->
 pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg: &Config, content: Rect, accent: Color32) {
     let mut edit = cfg.clone();
     let monitor_count = shared.monitor_count();
-    edit.desktop.content_monitor = edit.desktop.content_monitor.min(monitor_count - 1);
 
     if state.shell_status.as_ref().map_or(true, |(at, _)| at.elapsed() > Duration::from_secs(3)) {
         state.shell_status = Some((Instant::now(), crate::shell::status()));
@@ -281,7 +280,7 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
 
     if !cfg.with_settings(&edit).same_as(cfg) {
         let update_mode = edit.update.mode;
-        shared.update_config(|c| *c = c.with_settings(&edit));
+        shared.update_config_soon(|c| *c = c.with_settings(&edit));
         crate::platform::set_file_manager(&edit.shell.file_manager);
         // Al encenderlas no se espera a la siguiente ronda.
         if update_mode != cfg.update.mode && update_mode != crate::config::UpdateMode::Off {
@@ -468,7 +467,10 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     ui.label("Iconos y widgets en la pantalla");
                     for index in 0..monitor_count {
                         let label = if index == 0 { "1 · principal".to_string() } else { (index + 1).to_string() };
-                        ui.selectable_value(&mut edit.desktop.content_monitor, index, label);
+                        // Sin tocar lo elegido si esa pantalla no está ahora: puede volver.
+                        if ui.selectable_label(edit.desktop.content_monitor.min(monitor_count - 1) == index, label).clicked() {
+                            edit.desktop.content_monitor = index;
+                        }
                     }
                 });
             }
