@@ -51,7 +51,6 @@ impl Sampling {
 
 #[derive(Clone, Debug, Default)]
 pub struct DiskInfo {
-    pub name: String,
     pub mount: String,
     pub total: u64,
     pub free: u64,
@@ -176,7 +175,6 @@ fn read_disks(disks: &Disks) -> Vec<DiskInfo> {
         .iter()
         .filter(|d| d.total_space() > 0)
         .map(|d| DiskInfo {
-            name: d.name().to_string_lossy().to_string(),
             mount: d.mount_point().to_string_lossy().to_string(),
             total: d.total_space(),
             free: d.available_space(),

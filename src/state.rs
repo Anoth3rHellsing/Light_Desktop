@@ -285,10 +285,6 @@ impl IconCache {
             }
         }
     }
-
-    pub fn len(&self) -> usize {
-        self.map.lock().len()
-    }
 }
 
 /// Con LowEnd, segundos entre medidas de CPU y memoria si nadie las está mirando.

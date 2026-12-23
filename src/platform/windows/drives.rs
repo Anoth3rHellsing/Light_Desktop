@@ -72,7 +72,7 @@ pub fn drive_look(letter: char) -> (String, DriveState) {
             Ok(()) if kind == DRIVE_CDROM => {
                 let mut discs = DISCS.lock();
                 discs.retain(|disc| !disc.mount.starts_with(letter));
-                discs.push(DiskInfo { name: label.clone(), mount: format!("{letter}:\\"), total, free, kind: "Disco".into(), removable: true, file_system: jumplist::text_of(&system) });
+                discs.push(DiskInfo { mount: format!("{letter}:\\"), total, free, kind: "Disco".into(), removable: true, file_system: jumplist::text_of(&system) });
                 DriveState::Removable
             }
             Ok(()) => DriveState::Fixed,
@@ -98,4 +98,45 @@ pub fn discs() -> Vec<DiskInfo> {
 pub fn open_drive(letter: char) -> bool {
     let root = format!("{letter}:\\");
     shellmode::open_with_manager(Some(&root)) || unsafe { shell_open("explorer.exe", Some(&root)) }
+}
+
+/// Expulsa una unidad extraíble: la cierra para todos, la desmonta (lo pendiente queda escrito) y
+/// la suelta. Si algún programa tiene un archivo abierto no la fuerza: lo dice y la deja como está.
+pub fn eject(mount: &str) -> Result<(), String> {
+    use windows::Win32::Storage::FileSystem::{CreateFileW, GetDriveTypeW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows::Win32::System::Ioctl::{FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, IOCTL_STORAGE_EJECT_MEDIA};
+    use windows::Win32::System::IO::DeviceIoControl;
+    const DRIVE_REMOVABLE: u32 = 2;
+    const DRIVE_CDROM: u32 = 5;
+    const READ: u32 = 0x8000_0000;
+    const WRITE: u32 = 0x4000_0000;
+    let letter = match mount.as_bytes() {
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => *letter as char,
+        _ => return Err("no es una unidad con letra".into()),
+    };
+    unsafe {
+        let access = match GetDriveTypeW(&HSTRING::from(format!("{letter}:\\"))) {
+            DRIVE_REMOVABLE => READ | WRITE,
+            // Un disco o una imagen montada: expulsarla es desmontarla.
+            DRIVE_CDROM => READ,
+            _ => return Err("no es una unidad extraíble".into()),
+        };
+        let volume = CreateFileW(&HSTRING::from(format!("\\\\.\\{letter}:")), access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)
+            .map_err(|err| format!("Windows no deja abrirla ({})", err.message()))?;
+        let order = |code: u32| DeviceIoControl(volume, code, None, 0, None, 0, None, None);
+        // El antivirus o el indizador pueden tenerla cogida un momento.
+        let locked = (0..10).any(|attempt| {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            order(FSCTL_LOCK_VOLUME).is_ok()
+        });
+        let done = if !locked {
+            Err("algún programa tiene archivos abiertos en ella".to_string())
+        } else {
+            order(FSCTL_DISMOUNT_VOLUME).and_then(|_| order(IOCTL_STORAGE_EJECT_MEDIA)).map_err(|err| err.message())
+        };
+        let _ = CloseHandle(volume);
+        done
+    }
 }
