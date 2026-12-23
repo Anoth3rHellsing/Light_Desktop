@@ -1346,9 +1346,10 @@ pub fn snapshot() -> ShellSnapshot {
             let minimized = IsIconic(hwnd).as_bool();
             let monitor = monitor_of(hwnd);
             let whole = !minimized && covers_monitor(hwnd);
-            if !minimized && !decided[monitor] && !ex.contains(WS_EX_TOPMOST) {
-                decided[monitor] = true;
-                snap.fullscreen[monitor] = whole;
+            if let (false, false, Some(decided), Some(full)) = (minimized, ex.contains(WS_EX_TOPMOST), decided.get_mut(monitor), snap.fullscreen.get_mut(monitor)) {
+                if !std::mem::replace(decided, true) {
+                    *full = whole;
+                }
             }
             if whole || (!minimized && IsZoomed(hwnd).as_bool()) {
                 if let Some(covered) = snap.covered.get_mut(monitor) {
@@ -2227,7 +2228,19 @@ pub fn load_ui_fonts() -> Vec<(String, &'static [u8])> {
 
 #[cfg(test)]
 mod tests {
-    use super::split_bar_span;
+    use super::{overlap, split_bar_span, RECT};
+
+    #[test]
+    fn a_bar_from_another_monitor_counts_only_if_it_crosses() {
+        let rect = |left, top, right, bottom| RECT { left, top, right, bottom };
+        // El principal pasa de 1920x1080 a 2560x1440: la barra del de la derecha seguía en 1920,0.
+        let monitor = rect(0, 0, 2560, 1440);
+        assert!(overlap(&rect(1920, 0, 3120, 55), &monitor));
+        // Las de los monitores de al lado solo se tocan por el canto, también con coordenadas negativas.
+        assert!(!overlap(&rect(2560, 0, 3926, 55), &monitor));
+        assert!(!overlap(&rect(-1920, 100, 0, 155), &monitor));
+        assert!(!overlap(&rect(0, -55, 1600, 0), &monitor));
+    }
 
     #[test]
     fn bar_takes_the_place_of_the_hidden_taskbar() {

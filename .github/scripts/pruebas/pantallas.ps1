@@ -142,12 +142,15 @@ function CheckPixels([string]$name) {
     $ok = WaitFor $see 5; Check "$name-pintado" $ok "$($script:bad -join ' · ')"
 }
 
-# Lo que gasta sin que pase nada: una pelea por el sitio de una ventana se nota aquí.
-function Idle([string]$name) {
-    $p = Get-Process LightDesktop | Sort-Object CPU | Select-Object -Last 1; $cpu = $p.TotalProcessorTime.TotalMilliseconds; $was = (State).ui
-    Start-Sleep -Seconds 3; $p.Refresh(); $now = (State).ui
-    $spent = [math]::Round($p.TotalProcessorTime.TotalMilliseconds - $cpu)
-    Check "$name-en-reposo" ($spent -lt 2500) "en 3 s, $spent ms de CPU · dibujos: barra $($now.frames - $was.frames), fondos $($now.desktop_frames - $was.desktop_frames)"
+# Recién arrancado tiene trabajo (el catálogo, los iconos), y sin gráfica más; pero tiene que acabar:
+# una pelea por el sitio de una ventana no acabaría nunca.
+function CheckQuiet([string]$name) {
+    $p = Get-Process LightDesktop | Sort-Object CPU | Select-Object -Last 1; $spent = @()
+    foreach ($try in 1..12) {
+        $cpu = $p.TotalProcessorTime.TotalMilliseconds; Start-Sleep -Seconds 2; $p.Refresh()
+        $spent += [math]::Round($p.TotalProcessorTime.TotalMilliseconds - $cpu); if ($spent[-1] -lt 600) { break }
+    }
+    Check "$name-en-reposo" ($spent[-1] -lt 600) "ms de CPU cada 2 s: $($spent -join ', ')"
 }
 
 $order = Join-Path $Out 'orden.txt'; Set-Content $order 'normal'
@@ -160,7 +163,7 @@ $second = Start-Process $app -ArgumentList "`"$order.no`"", '"otra ventana"' -Pa
 Mark 'arranca LightDesktop'
 StartLightDesktop @{ bar = @{ all_monitors = $true; own_panel = $true } }
 foreach ($w in @{ id = 'ci'; title = 'Compilación'; source = 'CI'; kind = 'progress'; progress = 0.6 }, @{ id = 'n'; title = 'Pedidos'; kind = 'metric'; value = 128 }) { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/widget" -Method Post -ContentType 'application/json' -Body ($w | ConvertTo-Json) | Out-Null }
-CheckPlaces 'tres-monitores'; CheckPixels 'tres-monitores'; Start-Sleep -Seconds 4; Idle 'tres-monitores'
+CheckPlaces 'tres-monitores'; CheckPixels 'tres-monitores'; CheckQuiet 'tres-monitores'
 ShotAll 'tres-monitores' -Each
 
 # --- Una ventana maximizada llega justo hasta la barra ---
@@ -271,7 +274,7 @@ CheckZoomed 'maximizada-shell'
 Arrange @((Mon $left 0 0 2560 1440 150), (Mon $real -1920 0 1920 1080 100), (Mon $right 2560 0 1200 1920 125 1))
 CheckPlaces 'shell-otro-principal'; CheckPixels 'shell-otro-principal'; ShotAll 'shell-otro-principal'
 Arrange @((Mon $left 0 0 2560 1440 150))
-CheckPlaces 'shell-uno-solo'; CheckPixels 'shell-uno-solo'; ShotAll 'shell-uno-solo'; Mark 'shell'
+CheckPlaces 'shell-uno-solo'; CheckPixels 'shell-uno-solo'; CheckQuiet 'shell-uno-solo'; ShotAll 'shell-uno-solo'; Mark 'shell'
 
 Stop-Process -Id $window.Id, $second.Id -Force -ErrorAction SilentlyContinue
 CloseLightDesktop
