@@ -281,8 +281,8 @@ pub fn place_panel(title: &str, at: [i32; 4], focus: bool) -> bool {
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         let flags = if focus { SWP_SHOWWINDOW } else { SWP_SHOWWINDOW | SWP_NOACTIVATE };
         put(hwnd, HWND_TOPMOST, at, flags);
-        if focus && GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
+        if focus {
+            take_front(hwnd);
         }
         true
     }

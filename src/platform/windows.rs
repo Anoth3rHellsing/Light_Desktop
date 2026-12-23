@@ -1332,10 +1332,22 @@ pub fn place_launcher(monitor: &Monitor) -> bool {
         bare(hwnd);
         let monitor = rect_of(monitor);
         put(hwnd, HWND_TOPMOST, [monitor.left, monitor.top, monitor.right, monitor.bottom], SWP_SHOWWINDOW);
-        if GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
-        }
+        take_front(hwnd);
         true
+    }
+}
+
+/// Le da el teclado a una ventana nuestra que se acaba de pedir. Windows solo se lo concede a quien
+/// recibió la última pulsación: si la ventana tarda en salir y entretanto otra ha pasado delante, lo
+/// niega cuantas veces se pida, y Esc o las flechas irían a la otra. Un movimiento de ratón de cero
+/// píxeles cuenta como pulsación nuestra.
+unsafe fn take_front(hwnd: HWND) {
+    if GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd).as_bool() {
+        return;
+    }
+    SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], std::mem::size_of::<INPUT>() as i32);
+    if !SetForegroundWindow(hwnd).as_bool() {
+        SwitchToThisWindow(hwnd, true);
     }
 }
 
@@ -1550,8 +1562,8 @@ pub fn place_switcher(at: [i32; 4], focus: bool) -> bool {
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         let flags = SWP_SHOWWINDOW;
         put(hwnd, HWND_TOPMOST, at, if focus { flags } else { flags | SWP_NOACTIVATE });
-        if focus && GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
+        if focus {
+            take_front(hwnd);
         }
         true
     }

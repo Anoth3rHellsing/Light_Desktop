@@ -234,18 +234,16 @@ function CheckWindows([string]$name) {
     $sizes = @{}; $script:blank = @()
     for ($i = 0; $i -lt $mons.Count; $i++) {
         $m = $mons[$i]; $k = $m.scale / 100; $mid = @(($m.x + [int]($m.w / 2)), ($m.y + [int]($m.h * 0.7))); $bar = BarRect $i
-        # Un clic en lo vacío de esa barra: Windows solo deja ponerse delante a quien recibe el último,
-        # y aquí el Director y el selector se abren sin tecla ni ratón. Uno para cada uno: al cerrarse,
-        # el Director devuelve el sitio a la ventana de antes, y con él ese derecho.
-        $claim = { [T]::Click($mid[0], [int](($bar[1] + $bar[3]) / 2)); [T]::Move($mid[0], $mid[1]); Start-Sleep -Milliseconds 300 }
-        & $claim
+        # El Director y el selector se abren aquí sin tecla ni ratón, y con otra ventana delante: aun así
+        # tienen que quedarse el teclado (se cierran con Esc).
+        [T]::Move($mid[0], $mid[1])
         # Director
         Post '/api/open' @{ tab = 'director' }
         $ok = WaitFor { Same (RectOf 'LightDesktop Director') (Whole $m) } 10; Blank 'LightDesktop Director'; Start-Sleep -Milliseconds 900
         Check "$name-director-$i" ($ok -and (Same (RectOf 'LightDesktop Director') (Whole $m))) "$((RectOf 'LightDesktop Director') -join ',') · monitor $((Whole $m) -join ',')"
         ShotAll "$name-director-$i"; Post '/api/close'; [void](Gone 'LightDesktop Director')
         # Selector
-        & $claim; Post '/api/open' @{ tab = 'windows' }; [void](WaitFor { [T]::Seen('LightDesktop Ventanas') } 8); Blank 'LightDesktop Ventanas'; Start-Sleep -Milliseconds 700
+        Post '/api/open' @{ tab = 'windows' }; [void](WaitFor { [T]::Seen('LightDesktop Ventanas') } 8); Blank 'LightDesktop Ventanas'; Start-Sleep -Milliseconds 700
         $r = RectOf 'LightDesktop Ventanas'; $sizes["selector$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         $centred = $r -and [Math]::Abs(($r[0] + $r[2]) / 2 - $m.x - $m.w / 2) -le 2 -and [Math]::Abs(($r[1] + $r[3]) / 2 - $m.y - $m.h / 2) -le 2
         Check "$name-selector-$i" ((Inside $r $m) -and $centred) "$($r -join ',') · $((State).shell.switcher | ConvertTo-Json -Compress -Depth 4)"
