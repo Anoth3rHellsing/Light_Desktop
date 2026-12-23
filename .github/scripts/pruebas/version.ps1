@@ -56,6 +56,17 @@ try {
     Check 'si aguanta, se queda' ($fifth -ne 0 -and (WaitFor { -not (Test-Path "$prog.*") } 90) -and (Running) -eq $fifth -and (Sha $prog) -eq $newSha) ((Get-ChildItem $dir).Name -join ' ')
     Shot 'version-final'
     Check 'sin procesos de más' (WaitFor { @(Get-Process LightDesktop).Count -eq 1 } 10)
+
+    # Como shell de Windows, lo mismo: vuelve la anterior y sigue siendo el shell, sin abrir Explorer.
+    CloseLightDesktop; Start-Sleep -Seconds 1
+    Copy-Item $Exe "$prog.old" -Force; "99.0.0`n0`nLightDesktop.exe.old`n" | Set-Content "$prog.trial" -NoNewline -Encoding ascii
+    & taskkill.exe /f /im explorer.exe 2>&1 | Out-Null; Start-Sleep -Seconds 3
+    $seen = @($fifth); Start-Process $prog '--shell'
+    foreach ($i in 1..2) { $id = Next $seen; $seen += $id; if ($id) { Stop-Process -Id $id -Force } }
+    $last = Next $seen
+    $shell = try { (State).shell.active } catch { $false }
+    Check 'como shell también vuelve la anterior' ($last -ne 0 -and (Sha $prog) -eq $oldSha -and $shell -and -not (Get-Process explorer -ErrorAction SilentlyContinue)) "$($seen -join ' -> ') -> $last · es el shell: $shell"
+    Shot 'version-shell'
     Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell.log') -ErrorAction SilentlyContinue | Out-Host
 } finally {
     if ($web) { Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue }
