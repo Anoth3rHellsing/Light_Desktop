@@ -19,6 +19,10 @@ use windows::Win32::Media::Audio::{eMultimedia, eRender, AudioSessionStateActive
 /// un vídeo y el siguiente.
 const VANISH: Duration = Duration::from_millis(1200);
 
+/// Windows puede avisar de que un reproductor se va antes de quitarlo de su lista, y no repetirlo:
+/// pasado esto, se mira otra vez.
+const SECOND_LOOK: Duration = Duration::from_millis(2500);
+
 /// Un reproductor, y los avisos que se le han pedido.
 struct Wired {
     session: Session,
@@ -117,8 +121,10 @@ fn follow(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<MediaNews
 fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<MediaNews>, quiet: &dyn Fn() -> bool, publish: &dyn Fn(Option<Playing>)) -> Result<(), ()> {
     let mut wired: Vec<Wired> = Vec::new();
     let mut shown: Option<Shown> = None;
-    let (mut sessions, mut track, mut vanishing) = (true, true, false);
-    let mut settled: Option<Instant> = None;
+    let (mut sessions, mut track) = (true, true);
+    // Hasta cuándo se espera cada cosa.
+    let (mut vanishing, mut settled, mut second_look): (Option<Instant>, Option<Instant>, Option<Instant>) = (None, None, None);
+    let due = |at: Option<Instant>| at.is_some_and(|at| at <= Instant::now());
     loop {
         if sessions {
             wired.clear();
@@ -132,23 +138,27 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
         let chosen = choose(&live.iter().map(|(i, on)| (*on, main.as_ref() == Some(&wired[*i].id))).collect::<Vec<_>>()).map(|at| live[at].0);
         let now = chosen.and_then(|i| read(&wired[i], shown.as_ref(), track));
         // Se ha ido: por si vuelve enseguida, se espera un poco antes de decirlo.
-        let grace = now.is_none() && shown.is_some() && !vanishing;
-        if !grace {
+        if now.is_none() && shown.is_some() && !due(vanishing) {
+            vanishing.get_or_insert_with(|| Instant::now() + VANISH);
+        } else {
             publish(now.as_ref().map(|s| s.playing.clone()));
             shown = now;
+            vanishing = None;
         }
-        vanishing = grace;
 
         // Las órdenes, a quien se está enseñando, aunque justo ahora no diga qué hace.
         let target = chosen.or_else(|| wired.iter().position(|w| shown.as_ref().is_some_and(|s| s.playing.player.id == w.id)));
         (sessions, track) = (false, false);
         loop {
-            let settling = settled.map(|at| at.saturating_duration_since(Instant::now()));
-            let first = if let Some(wait) = settling.or(vanishing.then_some(VANISH)) {
-                match news.recv_timeout(wait) {
+            let first = if let Some(at) = [vanishing, settled, second_look].into_iter().flatten().min() {
+                match news.recv_timeout(at.saturating_duration_since(Instant::now())) {
                     Ok(first) => first,
                     Err(RecvTimeoutError::Timeout) => {
-                        settled = None;
+                        if due(second_look) {
+                            second_look = None;
+                            (sessions, track) = (true, true);
+                        }
+                        settled = settled.filter(|at| !due(Some(*at)));
                         break;
                     }
                     Err(RecvTimeoutError::Disconnected) => return Err(()),
@@ -187,6 +197,9 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
                     obey(&wired[i].session, order);
                 }
                 settled = Some(Instant::now() + SETTLE);
+            }
+            if sessions {
+                second_look = Some(Instant::now() + SECOND_LOOK);
             }
             break;
         }
