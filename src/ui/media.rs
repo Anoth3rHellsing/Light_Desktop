@@ -276,6 +276,21 @@ fn cover(p: &Painter, shared: &Shared, now: &Now, rect: Rect, badge: bool) {
     p.rect_stroke(rect, radius, Stroke::new(1.0, theme::white(0.10)), StrokeKind::Inside);
 }
 
+/// La línea de por dónde va, con el ratón: si está agarrada y el punto elegido, de 0 a 1.
+fn grab(ui: &Ui, id: egui::Id, track: Rect) -> (Response, bool, Option<f32>) {
+    let resp = ui.interact(track.expand2(vec2(4.0, 7.0)), id, Sense::click_and_drag());
+    let down = resp.is_pointer_button_down_on() || resp.dragged();
+    let at = resp.interact_pointer_pos().filter(|_| down || resp.clicked() || resp.drag_stopped()).map(|pointer| ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0));
+    // Si dibujar tarda, egui ve soltar demasiado tarde y no lo cuenta ni como clic ni como arrastre:
+    // vale el último punto en que estuvo agarrada.
+    let held: Option<f32> = ui.data_mut(|data| data.remove_temp(id));
+    if let Some(at) = at.filter(|_| down) {
+        ui.data_mut(|data| data.insert_temp(id, at));
+    }
+    let to = at.or(held.filter(|_| !down));
+    (resp, down, to)
+}
+
 /// Alto de `card`: la carátula y, debajo, la línea de por dónde va.
 fn card_height(side: f32) -> f32 {
     side + 17.0
@@ -312,12 +327,11 @@ fn card(ui: &Ui, shared: &Shared, now: &Now, at: Pos2, width: f32, side: f32, de
     let mut held = false;
     if can.seek {
         let id = ui.scope_id().with(("sonando", "posición"));
-        let resp: Response = ui.interact(track.expand2(vec2(4.0, 7.0)), id, Sense::click_and_drag());
+        let (resp, down, chosen) = grab(ui, id, track);
         resp.widget_info(|| WidgetInfo::slider(true, position.as_secs_f64(), "Por dónde va"));
-        let down = resp.is_pointer_button_down_on() || resp.dragged();
         let mut wanted = None;
-        if let Some(pointer) = resp.interact_pointer_pos().filter(|_| down || resp.clicked() || resp.drag_stopped()) {
-            fraction = ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0);
+        if let Some(to) = chosen {
+            fraction = to;
             position = line.length.mul_f32(fraction);
             // Hasta que se suelta solo se enseña: cada salto le cuesta al reproductor.
             wanted = (!down).then_some(position);
@@ -425,6 +439,35 @@ pub fn bar_cell(ui: &Ui, shared: &Shared, bar: Rect, left: f32, right: f32, wind
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Lo que se elige al pulsar en `x` y soltar. `together`: todo cae en el mismo dibujo.
+    fn seek(x: f32, gap: f64, together: bool) -> Vec<f32> {
+        let ctx = egui::Context::default();
+        let at = pos2(x, 50.0);
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut frames = vec![vec![], vec![egui::Event::PointerMoved(at)]];
+        frames.extend(if together { vec![vec![button(true), button(false)]] } else { vec![vec![button(true)], vec![button(false)]] });
+        frames.push(vec![]);
+        let mut chosen = Vec::new();
+        for (n, events) in frames.into_iter().enumerate() {
+            let input = egui::RawInput { time: Some(n as f64 * gap), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 100.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                let (_, down, to) = grab(ui, egui::Id::new("línea"), Rect::from_min_size(pos2(100.0, 48.0), vec2(100.0, 4.0)));
+                chosen.extend(to.filter(|_| !down));
+            });
+            out.textures_delta.clear();
+        }
+        chosen
+    }
+
+    #[test]
+    fn a_seek_is_sent_once_however_slow_the_screen_is() {
+        // Sin gráfica, entre pulsar y soltar pasa más de un segundo, o cabe todo en un dibujo.
+        let cases = [(0.016, false), (0.016, true), (1.5, false), (1.5, true)];
+        let sent: Vec<_> = cases.iter().map(|(gap, together)| seek(175.0, *gap, *together)).collect();
+        assert_eq!(sent, vec![vec![0.75]; 4], "{cases:?}");
+        assert!(seek(250.0, 0.016, false).is_empty(), "fuera de la línea");
+    }
 
     #[test]
     fn times_read_like_a_player() {
