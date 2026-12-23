@@ -178,6 +178,19 @@ pub struct DesktopItem {
     pub path: String,
     pub is_dir: bool,
     pub group: &'static str,
+    /// Con qué se pide su icono: la ruta, salvo la Papelera, que tiene dos.
+    pub icon: String,
+}
+
+/// El nombre que se enseña: a los accesos directos se les quita la extensión.
+pub fn shown_name(file_name: &str, is_dir: bool) -> &str {
+    if is_dir { file_name } else { shortcut_name(file_name).unwrap_or(file_name) }
+}
+
+/// El nombre de un acceso directo sin su extensión; `None` si es otra cosa.
+pub fn shortcut_name(file_name: &str) -> Option<&str> {
+    let (name, ext) = file_name.rsplit_once('.')?;
+    (!name.is_empty() && (ext.eq_ignore_ascii_case("lnk") || ext.eq_ignore_ascii_case("url"))).then_some(name)
 }
 
 /// Grupo en el que se apila un elemento del escritorio, por extensión.
@@ -253,6 +266,17 @@ impl IconCache {
     /// Suelta los iconos de ventanas que ya no están.
     pub fn forget_windows(&self, windows: &[WinInfo]) {
         self.map.lock().retain(|key, _| !key.starts_with(WINDOW_ICON) || windows.iter().any(|w| w.app.icon == *key));
+    }
+
+    /// Los vuelve a pedir la próxima vez que se dibujen.
+    pub fn forget<'a>(&self, keys: impl Iterator<Item = &'a str>) {
+        let mut map = self.map.lock();
+        for key in keys {
+            // Uno pendiente ya viene de camino.
+            if !matches!(map.get(key), Some(IconState::Pending)) {
+                map.remove(key);
+            }
+        }
     }
 
     pub fn len(&self) -> usize {

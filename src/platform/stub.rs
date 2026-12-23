@@ -2,7 +2,7 @@
 //! Los datos de ejemplo solo existen aquí: en Windows todo sale del sistema real.
 
 use super::jump_files::{JumpApp, JumpItem, JumpList, JumpOpen, JumpSection};
-use super::{IconImage, Monitor, TrayButton, TrayIcon};
+use super::{DeskDone, DeskHost, DeskKey, DeskOp, DeskWant, IconImage, Monitor, TrayButton, TrayIcon};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use crate::apps::identity::{runs_scripts, script_of, Identity};
@@ -406,27 +406,95 @@ pub fn scan_apps() -> Vec<RawApp> {
     crate::apps::demo_apps()
 }
 
-pub fn desktop_items() -> Vec<DesktopItem> {
-    let item = |name: &str, file: &str, is_dir: bool| DesktopItem {
-        name: name.to_string(),
+pub fn desktop_items(want: DeskWant) -> Vec<DesktopItem> {
+    let item = |file: &str, is_dir: bool| DesktopItem {
+        name: crate::state::shown_name(file, is_dir).to_string(),
         path: format!("/demo/Desktop/{file}"),
         is_dir,
         group: desktop_group(file, is_dir),
+        icon: format!("/demo/Desktop/{file}"),
     };
-    vec![
-        item("Visual Studio Code", "Visual Studio Code.lnk", false),
-        item("Steam", "Steam.lnk", false),
-        item("Claude", "Claude.lnk", false),
-        item("Proyectos", "Proyectos", true),
-        item("Facturas 2026", "Facturas 2026", true),
-        item("Presupuesto Q1.xlsx", "Presupuesto Q1.xlsx", false),
-        item("Contrato.pdf", "Contrato.pdf", false),
-        item("Notas reunión.md", "Notas reunión.md", false),
-        item("captura-panel.png", "captura-panel.png", false),
-        item("logo-final.svg", "logo-final.svg", false),
-        item("backup-web.zip", "backup-web.zip", false),
-        item("deploy.ps1", "deploy.ps1", false),
-    ]
+    let system = |name: &str, path: &str| DesktopItem { name: name.into(), path: path.into(), is_dir: true, group: "Accesos", icon: path.into() };
+    let mut out = Vec::new();
+    if want.this_pc {
+        out.push(system("Este equipo", super::THIS_PC));
+    }
+    if want.bin {
+        out.push(system("Papelera de reciclaje", super::BIN));
+    }
+    let mut files = vec![
+        item("Visual Studio Code.lnk", false),
+        item("Steam.lnk", false),
+        item("Claude.lnk", false),
+        item("Proyectos", true),
+        item("Facturas 2026", true),
+        item("Presupuesto Q1.xlsx", false),
+        item("Contrato.pdf", false),
+        item("Notas reunión.md", false),
+        item("captura-panel.png", false),
+        item("logo-final.svg", false),
+        item("backup-web.zip", false),
+        item("deploy.ps1", false),
+    ];
+    // LD_PREVIEW_DESKTOP=n: un escritorio con n documentos más.
+    let extra = std::env::var("LD_PREVIEW_DESKTOP").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    files.extend((1..=extra).map(|n| item(&format!("Informe {n:02} del proyecto.docx"), false)));
+    out.extend(files);
+    out
+}
+
+static DESK_HOST: std::sync::OnceLock<DeskHost> = std::sync::OnceLock::new();
+
+pub fn watch_desktop(host: DeskHost) {
+    let _ = DESK_HOST.set(host);
+    desktop_refresh();
+}
+
+pub fn desktop_refresh() {
+    let _ = std::thread::spawn(|| {
+        if let Some(host) = DESK_HOST.get() {
+            (host.items)(desktop_items((host.want)()));
+        }
+    });
+}
+
+/// Aquí no hay archivos que tocar: solo se contesta lo que hace falta para ver la interfaz.
+pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
+    *LAST_OP.lock().unwrap() = format!("{op:?}");
+    match op {
+        DeskOp::Menu { paths, .. } => reply(DeskDone::Rename(paths[0].clone())),
+        DeskOp::Cut(paths) => reply(DeskDone::Cut(paths)),
+        _ => {}
+    }
+}
+static LAST_OP: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// LD_PREVIEW_UNDO=1: hay algo que deshacer.
+pub fn desktop_can_undo() -> bool {
+    std::env::var("LD_PREVIEW_UNDO").is_ok()
+}
+pub fn desktop_last() -> String {
+    LAST_OP.lock().unwrap().clone()
+}
+pub fn desktop_keys(_typing: bool) -> Vec<DeskKey> {
+    Vec::new()
+}
+pub fn desktop_spots(_monitor: usize, _spots: Vec<(String, [i32; 4])>) {}
+/// LD_PREVIEW_OVER=ruta: algo se arrastra por encima de ese elemento.
+pub fn desktop_over() -> Option<String> {
+    std::env::var("LD_PREVIEW_OVER").ok()
+}
+pub fn desktop_dropped() -> bool {
+    false
+}
+pub fn drag_out(_monitor: usize, _paths: Vec<String>) {}
+pub fn clipboard_has_files() -> bool {
+    true
+}
+pub fn clipboard_mark() -> u32 {
+    0
+}
+pub fn clipboard_text() -> Option<String> {
+    None
 }
 
 pub fn battery() -> Option<Battery> {
@@ -1105,3 +1173,5 @@ pub fn demo_programs() -> Option<Vec<crate::system::ProcInfo>> {
     optimize_demo()?;
     Some([("Discord.exe", 612), ("Spotify.exe", 388), ("LightDesktop.exe", 70)].map(|(name, mb)| crate::system::ProcInfo { name: name.into(), cpu: 0.0, mem: mb << 20 }).to_vec())
 }
+
+pub fn keep_input(_options: &mut eframe::NativeOptions) {}

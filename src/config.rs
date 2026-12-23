@@ -409,6 +409,9 @@ pub struct DesktopConfig {
     /// El fondo reacciona a la carga del equipo y a la actividad de los agentes.
     pub reactive: bool,
     pub show_icons: bool,
+    /// Con los iconos: la Papelera y Este equipo.
+    pub show_bin: bool,
+    pub show_this_pc: bool,
     pub widgets: WidgetToggles,
     /// Fondo dinámico en todos los monitores (si no, solo en el de los widgets).
     pub all_monitors: bool,
@@ -427,6 +430,8 @@ impl Default for DesktopConfig {
             pause_on_battery: true,
             reactive: true,
             show_icons: true,
+            show_bin: true,
+            show_this_pc: false,
             widgets: WidgetToggles::default(),
             all_monitors: true,
             content_monitor: 0,

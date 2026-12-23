@@ -611,7 +611,11 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
             }
             {
                 let items = shared.desktop_items.read();
-                state["shell"]["desktop"] = json!({ "items": items.len(), "names": items.iter().take(60).map(|item| item.name.clone()).collect::<Vec<_>>() });
+                state["shell"]["desktop"] = json!({
+                    "items": items.len(),
+                    "names": items.iter().take(60).map(|item| item.name.clone()).collect::<Vec<_>>(),
+                    "drawn": crate::ui::icons::stats(),
+                });
             }
             state["shell"]["menu"] = crate::ui::bar_menu::report(&shared);
             state["clipboard"] = shared.clipboard_json();
