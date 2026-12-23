@@ -19,6 +19,7 @@ use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::*;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Shell::Common::{ITEMIDLIST, STRRET};
 
 // ---------------------------------------------------------------------------
@@ -664,8 +665,12 @@ pub(super) fn note(what: String) {
     last.push(what);
 }
 
+/// Teclas y clics que han llegado al escritorio.
+static GOT: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+
 pub fn desktop_last() -> String {
-    LAST.lock().join(", ")
+    let [keys, clicks] = [0, 1].map(|i| GOT[i].load(Ordering::Relaxed));
+    format!("{} · {keys} teclas, {clicks} clics", LAST.lock().join(", "))
 }
 
 // ---------------------------------------------------------------------------
@@ -706,6 +711,11 @@ unsafe fn desk_key(vk: u16) -> Option<DeskKey> {
 
 unsafe extern "system" fn desk_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
     match msg {
+        WM_KEYDOWN | WM_SYSKEYDOWN => _ = GOT[0].fetch_add(1, Ordering::Relaxed),
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN => _ = GOT[1].fetch_add(1, Ordering::Relaxed),
+        _ => {}
+    }
+    match msg {
         // El teclado, en cuanto se pulsa y no al dibujar: en un equipo lento la tecla siguiente
         // llegaría antes, y sería para la ventana que estuviera delante.
         WM_MOUSEACTIVATE => {
@@ -714,6 +724,11 @@ unsafe extern "system" fn desk_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             if !takes {
                 return LRESULT(MA_NOACTIVATE as isize);
             }
+        }
+        // La biblioteca de ventanas no avisa si el ratón vuelve justo al punto del que salió (cerrar un
+        // menú con Esc y volver a pulsar sin moverlo), y ese clic se perdería: se la saca de ahí.
+        WM_MOUSELEAVE => {
+            DefSubclassProc(hwnd, WM_MOUSEMOVE, WPARAM(0), LPARAM(0xFFFF_FFFF));
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN if TAKES.swap(true, Ordering::Relaxed) => {
             FOCUSED.store(id_of(hwnd), Ordering::Relaxed);
