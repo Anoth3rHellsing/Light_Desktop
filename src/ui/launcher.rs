@@ -21,6 +21,33 @@ const NAV_H: f32 = 76.0;
 const FOOT_H: f32 = 40.0;
 /// Hueco del botón de sesión y energía, a la derecha del buscador.
 const POWER_W: f32 = 46.0;
+
+/// Cómo se reparte la cabecera: en un monitor estrecho o muy ampliado no cabe todo.
+struct NavFit {
+    /// ¿Cabe el nombre junto al logo?
+    brand: bool,
+    search: f32,
+    gap: f32,
+    /// Dónde empiezan las pestañas.
+    start: f32,
+}
+
+/// Las pestañas van centradas si pueden y, si no, entre el logo y el buscador. Cuando ni así caben se
+/// quita el nombre, luego se encoge el buscador y por último se juntan.
+fn nav_fit(width: f32, side: f32, brand: f32, tabs: &[f32]) -> NavFit {
+    let sum: f32 = tabs.iter().sum();
+    let gaps = (tabs.len() as f32 - 1.0).max(1.0);
+    let ideal = (width * 0.22).clamp(170.0, 300.0);
+    let left = |named: bool| if named { side + 32.0 + brand + 26.0 } else { side + 20.0 + 24.0 };
+    let room = |named: bool, search: f32| width - side - POWER_W - search - 26.0 - left(named);
+    let least = sum + 12.0 * gaps;
+    let named = room(true, ideal) >= least;
+    let search = if named { ideal } else { (ideal + room(false, ideal) - least).clamp(60.0, ideal) };
+    let gap = ((room(named, search) - sum) / gaps).clamp(0.0, 44.0);
+    let total = sum + gap * gaps;
+    let start = ((width - total) / 2.0).min(left(named) + room(named, search) - total).max(left(named));
+    NavFit { brand: named, search, gap, start }
+}
 const TILE: egui::Vec2 = vec2(128.0, 118.0);
 const TILE_GAP: f32 = 10.0;
 
@@ -1423,18 +1450,15 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     components::header_surface(&p, nav);
     components::icon(&p, Icon::Logo, Rect::from_center_size(pos2(nav.left() + side + 10.0, nav.center().y), vec2(20.0, 20.0)), accent);
     // Buscador a la derecha; las pestañas se centran si caben y, si no, se aprietan entre el logo y él.
-    let search_w = (full.width() * 0.22).clamp(170.0, 300.0);
-    let brand = components::caps(&p, pos2(nav.left() + side + 32.0, nav.center().y), Align2::LEFT_CENTER, "LightDesktop", 12.5, theme::text());
-    let left_bound = brand.right() + 26.0;
-    let right_bound = nav.right() - side - POWER_W - search_w - 26.0;
-
     let labels: Vec<_> = Tab::ALL.iter().map(|t| p.layout_no_wrap(t.label().to_string(), theme::display(13.5), theme::text())).collect();
     let widths: Vec<f32> = labels.iter().map(|g| g.size().x + 13.0 * 1.9).collect();
-    let sum: f32 = widths.iter().sum();
-    let gaps = labels.len() as f32 - 1.0;
-    let tab_gap = ((right_bound - left_bound - sum) / gaps).clamp(12.0, 44.0);
-    let total = sum + tab_gap * gaps;
-    let mut tx = (nav.center().x - total / 2.0).min(right_bound - total).max(left_bound);
+    let brand = p.layout_no_wrap("LIGHTDESKTOP".into(), theme::display(12.5), theme::text()).size().x + 12.5 * 1.9;
+    let fit = nav_fit(full.width(), side, brand, &widths);
+    let (search_w, tab_gap) = (fit.search, fit.gap);
+    if fit.brand {
+        components::caps(&p, pos2(nav.left() + side + 32.0, nav.center().y), Align2::LEFT_CENTER, "LightDesktop", 12.5, theme::text());
+    }
+    let mut tx = nav.left() + fit.start;
     for (candidate, w) in Tab::ALL.iter().zip(&widths) {
         let grow = (tab_gap / 2.0).min(12.0);
         let rect = Rect::from_min_size(pos2(tx - grow, nav.top() + 14.0), vec2(w + grow * 2.0, NAV_H - 28.0));
@@ -1567,6 +1591,22 @@ mod pause_tests {
 mod tests {
     use super::*;
     use crate::config::UiStyle;
+
+    #[test]
+    fn the_header_never_overlaps_itself() {
+        let tabs = [88.0, 104.0, 84.0, 112.0, 98.0, 82.0];
+        let sum: f32 = tabs.iter().sum();
+        for width in [820.0f32, 960.0, 1093.0, 1280.0, 1707.0, 1920.0, 2560.0, 3840.0] {
+            let side = (width * 0.04).clamp(28.0, 72.0);
+            let fit = nav_fit(width, side, 118.0, &tabs);
+            let logo = side + if fit.brand { 32.0 + 118.0 } else { 20.0 };
+            let end = fit.start + sum + fit.gap * 5.0;
+            assert!(fit.start >= logo + 20.0, "{width}: las pestañas pisan el logo");
+            assert!(end <= width - side - POWER_W - fit.search - 20.0, "{width}: las pestañas pisan el buscador");
+        }
+        let wide = nav_fit(1920.0, 72.0, 118.0, &tabs);
+        assert!(wide.brand && wide.search == 300.0 && wide.gap == 44.0);
+    }
 
     /// Dibuja una pantalla del Director sin ventana y devuelve dónde ha quedado un texto.
     fn frame(ctx: &egui::Context, events: Vec<egui::Event>, find: &str, draw: &mut dyn FnMut(&mut egui::Ui, Rect)) -> Option<Rect> {

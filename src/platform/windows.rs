@@ -283,15 +283,13 @@ unsafe fn ensure_ex_style(hwnd: HWND, wanted: WINDOW_EX_STYLE) {
     }
 }
 
-/// Windows 11 redondea las esquinas de las ventanas: para barra y fondo no lo queremos.
+/// Windows 11 redondea las esquinas de las ventanas y les dibuja un borde (de un píxel, o de dos con
+/// la pantalla al 150 %): en lo que llega hasta el canto del monitor se vería un marco alrededor.
 unsafe fn square_corners(hwnd: HWND) {
-    let preference: i32 = 1; // DWMWCP_DONOTROUND
-    let _ = DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_WINDOW_CORNER_PREFERENCE,
-        &preference as *const i32 as *const c_void,
-        std::mem::size_of::<i32>() as u32,
-    );
+    let (corners, border) = (1u32, DWMWA_COLOR_NONE); // DWMWCP_DONOTROUND
+    for (attribute, value) in [(DWMWA_WINDOW_CORNER_PREFERENCE, &corners), (DWMWA_BORDER_COLOR, &border)] {
+        let _ = DwmSetWindowAttribute(hwnd, attribute, value as *const u32 as *const c_void, std::mem::size_of::<u32>() as u32);
+    }
 }
 
 unsafe fn window_rect(hwnd: HWND) -> RECT {

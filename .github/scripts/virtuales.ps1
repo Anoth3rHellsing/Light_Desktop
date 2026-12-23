@@ -151,7 +151,7 @@ public static class Screens {
 # Una tarjeta de sonido que no suena en ningún sitio. $false si hoy no hay manera.
 # Scream no vale: su firma caducó sin sello de tiempo y Windows pregunta en pantalla.
 function AddSoundCard() {
-    $dir = Fetch 'vbcable' 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip' 'PENDIENTE'
+    $dir = Fetch 'vbcable' 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip' 'BC44E8974191A5A2427D6C979E2DAB08DBB09925F3F435DFA2F0BA3E45B6EB90'
     if (-not $dir) { return $false }
     foreach ($service in 'AudioEndpointBuilder', 'Audiosrv') { Set-Service $service -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service $service -ErrorAction SilentlyContinue }
     Get-ChildItem $dir -Recurse -Filter '*.cat' | ForEach-Object { TrustCatalog $_.FullName }

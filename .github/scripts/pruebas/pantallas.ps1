@@ -119,6 +119,29 @@ function ShotAll([string]$name, [switch]$Each) {
     } catch { Dato "captura $name" "$_" } finally { $g.Dispose(); $bmp.Dispose() }
 }
 
+# Lo que se ve de verdad: que no quede ningún monitor en negro y que en los cantos no haya una raya
+# (el borde de Windows, un hueco o un píxel de más). Se mira donde solo están la barra y el fondo.
+function CheckPixels([string]$name) {
+    foreach ($t in 'ventana de prueba', 'otra ventana') { $h = [T]::ByTitle($t); if ($h -ne [IntPtr]::Zero) { [S]::Send($h, $mons[0].x + 300, $mons[0].y + 300, 500, 300) } }
+    $see = {
+        $script:bad = for ($i = 0; $i -lt $mons.Count; $i++) {
+            $m = $mons[$i]; $bmp = [System.Drawing.Bitmap]::new($m.w, $m.h); $g = [System.Drawing.Graphics]::FromImage($bmp)
+            try {
+                $g.CopyFromScreen($m.x, $m.y, 0, 0, $bmp.Size)
+                $most = 0; for ($x = 20; $x -lt $m.w; $x += 97) { for ($y = 20; $y -lt $m.h; $y += 97) { $c = $bmp.GetPixel($x, $y); $most = [Math]::Max($most, $c.R + $c.G + $c.B) } }
+                if ($most -lt 30) { "monitor $i en negro"; continue }
+                $w = $m.w - 1; $h = $m.h - 1; $low = [int]($m.h * 0.8); $far = [int]($m.w * 0.55)
+                foreach ($e in @('arriba', $far, 0, 0, 1), @('izquierda', 0, $low, 1, 0), @('derecha', $w, $low, -1, 0), @('abajo', $far, $h, 0, -1)) {
+                    $a = $bmp.GetPixel($e[1], $e[2]); $b = $bmp.GetPixel($e[1] + 4 * $e[3], $e[2] + 4 * $e[4])
+                    if ([Math]::Abs($a.R - $b.R) + [Math]::Abs($a.G - $b.G) + [Math]::Abs($a.B - $b.B) -gt 30) { "monitor $i, $($e[0]): $($a.R),$($a.G),$($a.B) junto a $($b.R),$($b.G),$($b.B)" }
+                }
+            } catch { "monitor ${i}: $_" } finally { $g.Dispose(); $bmp.Dispose() }
+        }
+        -not $script:bad
+    }
+    $ok = WaitFor $see 5; Check "$name-pintado" $ok "$($script:bad -join ' · ')"
+}
+
 $order = Join-Path $Out 'orden.txt'; Set-Content $order 'normal'
 $app = BuildApp 'prueba' $source
 Arrange @((Mon $real 0 0 1920 1080 100), (Mon $left -2560 -200 2560 1440 150), (Mon $right 1920 0 1200 1920 125 1))
@@ -129,7 +152,7 @@ $second = Start-Process $app -ArgumentList "`"$order.no`"", '"otra ventana"' -Pa
 Mark 'arranca LightDesktop'
 StartLightDesktop @{ bar = @{ all_monitors = $true; own_panel = $true } }
 foreach ($w in @{ id = 'ci'; title = 'Compilación'; source = 'CI'; kind = 'progress'; progress = 0.6 }, @{ id = 'n'; title = 'Pedidos'; kind = 'metric'; value = 128 }) { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/widget" -Method Post -ContentType 'application/json' -Body ($w | ConvertTo-Json) | Out-Null }
-CheckPlaces 'tres-monitores'
+CheckPlaces 'tres-monitores'; CheckPixels 'tres-monitores'
 ShotAll 'tres-monitores' -Each
 
 # --- Una ventana maximizada llega justo hasta la barra ---
@@ -165,7 +188,7 @@ function CheckWindows([string]$name) {
         Post '/api/open' @{ tab = 'windows' }; [void](WaitFor { [T]::Seen('LightDesktop Ventanas') } 8); Start-Sleep -Milliseconds 700
         $r = RectOf 'LightDesktop Ventanas'; $sizes["selector$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         $centred = $r -and [Math]::Abs(($r[0] + $r[2]) / 2 - $m.x - $m.w / 2) -le 2 -and [Math]::Abs(($r[1] + $r[3]) / 2 - $m.y - $m.h / 2) -le 2
-        Check "$name-selector-$i" ((Inside $r $m) -and $centred) "$($r -join ',')"
+        Check "$name-selector-$i" ((Inside $r $m) -and $centred) "$($r -join ',') · $((State).shell.switcher | ConvertTo-Json -Compress -Depth 4)"
         ShotAll "$name-selector-$i"; [T]::Tap(0x1B); [void](Gone 'LightDesktop Ventanas')
         # Panel del reloj
         $clock = @(($m.x + $m.w - [int](47 * $k)), ($m.y + [int](22 * $k)))
@@ -209,25 +232,29 @@ Set-Content $order 'normal'; Start-Sleep -Milliseconds 800; [S]::Send($hwnd, 300
 
 # --- Cambiar de principal, de escala y quitar uno, en marcha ---
 Arrange @((Mon $left 0 0 2560 1440 200), (Mon $real -1920 100 1920 1080 125), (Mon $right 2560 0 1366 768 125))
-CheckPlaces 'otro-principal'; ShotAll 'otro-principal' -Each
+CheckPlaces 'otro-principal'; CheckPixels 'otro-principal'; ShotAll 'otro-principal' -Each
 CheckZoomed 'maximizada-otro'
 CheckWindows 'abre-otro'; Mark 'otro principal'
 # Con la barra abajo, que es donde está la de Windows (escondida).
 StartLightDesktop @{ bar = @{ all_monitors = $true; position = 'bottom' }; desktop = @{ content_monitor = 2 } }; $bottom = $true
 CheckPlaces 'abajo'; CheckZoomed 'maximizada-abajo'
 Arrange @((Mon $left 0 0 1600 900 150), (Mon $real -1920 0 1920 1080 100))
-CheckPlaces 'uno-menos'; ShotAll 'uno-menos' -Each
+CheckPlaces 'uno-menos'; CheckPixels 'uno-menos'; ShotAll 'uno-menos' -Each
 Arrange @((Mon $real 0 0 1920 1080 150), (Mon $left 0 -900 1600 900 125), (Mon $right 1920 200 1920 1200 100))
-CheckPlaces 'vuelve'; ShotAll 'vuelve' -Each; Mark 'quitar y poner'
+CheckPlaces 'vuelve'; CheckPixels 'vuelve'; ShotAll 'vuelve' -Each; Mark 'quitar y poner'
+
+# Con la barra solo en el principal, los demás quedan enteros para las ventanas.
+StartLightDesktop @{ bar = @{ all_monitors = $false } }; $bottom = $false; $all = $false
+CheckPlaces 'solo-principal'; CheckZoomed 'maximizada-solo-principal'; CheckPixels 'solo-principal'; ShotAll 'solo-principal'; $all = $true
 
 # --- Como shell, la zona de trabajo la reserva LightDesktop ---
 StartLightDesktop @{ bar = @{ all_monitors = $true } } -Shell; $bottom = $false
-CheckPlaces 'shell'
+CheckPlaces 'shell'; CheckPixels 'shell'
 CheckZoomed 'maximizada-shell'
 Arrange @((Mon $left 0 0 2560 1440 150), (Mon $real -1920 0 1920 1080 100), (Mon $right 2560 0 1200 1920 125 1))
-CheckPlaces 'shell-otro-principal'
+CheckPlaces 'shell-otro-principal'; CheckPixels 'shell-otro-principal'; ShotAll 'shell-otro-principal'
 Arrange @((Mon $left 0 0 2560 1440 150))
-CheckPlaces 'shell-uno-solo'; Mark 'shell'
+CheckPlaces 'shell-uno-solo'; CheckPixels 'shell-uno-solo'; ShotAll 'shell-uno-solo'; Mark 'shell'
 
 Stop-Process -Id $window.Id, $second.Id -Force -ErrorAction SilentlyContinue
 CloseLightDesktop
