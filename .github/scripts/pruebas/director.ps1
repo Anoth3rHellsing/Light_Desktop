@@ -89,11 +89,11 @@ function Cpu() { (Get-Process LightDesktop | Measure-Object -Property { $_.Total
 Dato 'exe-mb' ([math]::Round((Get-Item $Exe).Length / 1MB, 2))
 function Mine() { (Get-Process LightDesktop | Sort-Object WorkingSet64 -Descending | Select-Object -First 1).Id }
 function Idle([string]$name) {
-    $f = (State).ui.director_frames; $id = Mine; $a = [Threads]::Times($id); $c = Cpu; $each = @()
+    $ui = (State).ui; $f = $ui.director_frames; $id = Mine; $a = [Threads]::Times($id); $c = Cpu; $each = @()
     foreach ($i in 1..10) { $was = Cpu; Start-Sleep -Seconds 1; $each += [math]::Round((Cpu) - $was) }
-    $spent = [math]::Round((Cpu) - $c); $b = [Threads]::Times($id); $now = (State).ui.director_frames
+    $spent = [math]::Round((Cpu) - $c); $b = [Threads]::Times($id); $end = (State).ui; $now = $end.director_frames
     $who = ($b.Keys | ForEach-Object { [pscustomobject]@{ n = $_; ms = [math]::Round($b[$_] - $(if ($a.ContainsKey($_)) { $a[$_] } else { 0 })) } } | Where-Object ms -ge 10 | Sort-Object ms -Descending | Select-Object -First 6 | ForEach-Object { "$($_.n) $($_.ms)" }) -join ', '
-    Dato $name @{ dibujos = $now - $f; cpu_ms = $spent; mb = Mem; hilos = $who; por_segundo = ($each -join ' '); procesos = @(Get-Process LightDesktop).Count }
+    Dato $name @{ dibujos = $now - $f; barra = $end.frames - $ui.frames; fondo = $end.desktop_frames - $ui.desktop_frames; cpu_ms = $spent; mb = Mem; hilos = $who; por_segundo = ($each -join ' '); procesos = @(Get-Process LightDesktop).Count }
     $now - $f
 }
 $idle = Idle 'cerrado-antes'
