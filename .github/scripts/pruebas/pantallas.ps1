@@ -225,9 +225,11 @@ CheckZoomed 'maximizada'; Mark 'maximizada'
 function Inside($r, $m) { $r -and $r[0] -ge $m.x -and $r[1] -ge $m.y -and $r[2] -le $m.x + $m.w -and $r[3] -le $m.y + $m.h }
 function Post([string]$path, $body = $null) { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body $(if ($body) { $body | ConvertTo-Json -Compress } else { '' }) | Out-Null }
 function Gone([string]$title) { WaitFor { -not [T]::Seen($title) } 6 }
-# Con Esc tiene que irse: si no, es que se abrió sin el teclado (y taparía lo que se prueba después).
+# Tiene que quedarse el teclado (en esta máquina, sin gráfica, puede tardar) y con Esc irse; si no,
+# taparía además lo que se prueba después.
 function Closes([string]$name, [string]$title) {
-    $front = [S]::Front(); if (-not (Gone $title)) { Check "$name-esc" $false "sigue abierto · delante: $front, y ahora $([S]::Front()) · $((State).shell | Select-Object switcher, panel | ConvertTo-Json -Compress -Depth 5)" }
+    $has = WaitFor { [S]::Front() -eq $title } 5; $front = [S]::Front(); [T]::Tap(0x1B)
+    if (-not (Gone $title) -or -not $has) { Check "$name-esc" $false "con el teclado: $has · delante: $front, y ahora $([S]::Front()) · $((State).shell | Select-Object switcher, panel | ConvertTo-Json -Compress -Depth 5)" }
 }
 # ¿Se ve en blanco? Recién abierta, una ventana sin dibujar todavía lo estaría.
 function Blank([string]$title) {
@@ -260,14 +262,14 @@ function CheckWindows([string]$name) {
         $r = RectOf 'LightDesktop Ventanas'; $sizes["selector$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         $centred = $r -and [Math]::Abs(($r[0] + $r[2]) / 2 - $m.x - $m.w / 2) -le 2 -and [Math]::Abs(($r[1] + $r[3]) / 2 - $m.y - $m.h / 2) -le 2
         Check "$name-selector-$i" ((Inside $r $m) -and $centred) "$($r -join ',') · $((State).shell.switcher | ConvertTo-Json -Compress -Depth 4)"
-        ShotAll "$name-selector-$i"; [T]::Tap(0x1B); Closes "$name-selector-$i" 'LightDesktop Ventanas'
+        ShotAll "$name-selector-$i"; Closes "$name-selector-$i" 'LightDesktop Ventanas'
         # Panel del reloj
         $clock = @(($m.x + $m.w - [int](47 * $k)), ($m.y + [int](22 * $k)))
         [T]::Move($clock[0] - 5, $clock[1]); [T]::Click($clock[0], $clock[1]); [void](WaitFor { [T]::Seen('LightDesktop Panel') } 8); Blank 'LightDesktop Panel'; Start-Sleep -Milliseconds 700
         $r = RectOf 'LightDesktop Panel'; $sizes["panel$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         $near = $r -and [Math]::Abs($r[1] - $bar[3] - 6 * $k) -le 1 -and [Math]::Abs($m.x + $m.w - $r[2] - 6 * $k) -le 1
         Check "$name-panel-$i" ((Inside $r $m) -and $near) "$($r -join ',') · barra $($bar -join ',') · ancho en puntos $($sizes["panel$i"])"
-        ShotAll "$name-panel-$i"; [T]::Tap(0x1B); Closes "$name-panel-$i" 'LightDesktop Panel'
+        ShotAll "$name-panel-$i"; Closes "$name-panel-$i" 'LightDesktop Panel'
         # Miniaturas y menú del botón de una ventana, que está en ese monitor
         [S]::Send($hwnd, $m.x + 60, $m.y + 260, 700, 450)
         $here = $i; $button = $null; [void](WaitFor { $script:button = (State).shell.taskbar.buttons | Where-Object { $_.monitor -eq $here -and $_.windows -contains [long]$hwnd } | Select-Object -First 1; $script:button } 6); $button = $script:button
@@ -280,7 +282,7 @@ function CheckWindows([string]$name) {
         [T]::RightClick($at[0] + 3, $at[1]); [void](WaitFor { [T]::Seen('LightDesktop Menú') } 8); Blank 'LightDesktop Menú'; Start-Sleep -Milliseconds 600
         $r = RectOf 'LightDesktop Menú'; $want = (State).shell.menu.rect; $sizes["menu$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         Check "$name-menu-$i" ((Inside $r $m) -and (Same $r $want 1)) "$($r -join ',') · debía $($want -join ',')"
-        ShotAll "$name-menu-$i"; [T]::Tap(0x1B); Closes "$name-menu-$i" 'LightDesktop Menú'
+        ShotAll "$name-menu-$i"; Closes "$name-menu-$i" 'LightDesktop Menú'
         [T]::Move($mid[0] + 4, $mid[1]); [void](Gone 'LightDesktop Miniatura')
     }
     Check "$name-sin-fogonazos" (-not $script:blank) "en blanco al abrirse: $($script:blank -join ', ')"
