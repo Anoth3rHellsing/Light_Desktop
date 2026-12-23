@@ -156,11 +156,21 @@ if ($target) {
     Check 'un fichero roto no lo tumba' ($null -ne $a -and $null -ne $b) ("tareas: {0} y {1}" -f @($a.tasks).Count, @($b.tasks).Count)
 }
 
-# Cuántos píxeles claros hay en la primera fila del menú.
+# Cuántos píxeles claros hay en la segunda fila del menú: la primera cae sobre el borde de la ficha, que ya
+# es claro con el ratón encima, y daba por visto un menú que aún no estaba.
 function Ink() {
     $bmp = New-Object System.Drawing.Bitmap 60, 20; $g = [System.Drawing.Graphics]::FromImage($bmp); $n = 0
-    try { $g.CopyFromScreen(395, 253, 0, 0, $bmp.Size); for ($x = 0; $x -lt 60; $x++) { for ($y = 0; $y -lt 20; $y++) { if ($bmp.GetPixel($x, $y).G -gt 120) { $n++ } } } } finally { $g.Dispose(); $bmp.Dispose() }
+    try { $g.CopyFromScreen(395, 326, 0, 0, $bmp.Size); for ($x = 0; $x -lt 60; $x++) { for ($y = 0; $y -lt 20; $y++) { if ($bmp.GetPixel($x, $y).G -gt 120) { $n++ } } } } finally { $g.Dispose(); $bmp.Dispose() }
     $n
+}
+
+# ¿Ha terminado la búsqueda? Se pregunta como un lector de pantalla.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+function Found() {
+    try {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle([T]::ByTitle('LightDesktop Director'))
+        [bool]($root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like '1 resultado*' })
+    } catch { $false }
 }
 
 # En el Director, con el ratón. Las filas del menú son de 36 puntos y un título de sección suma 35.
@@ -172,7 +182,10 @@ function OpenMenu([string]$shot) {
     Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -ContentType 'application/json' -Body '{"tab":"library"}' | Out-Null
     [void](WaitFor { [T]::Seen('LightDesktop Director') -and (State).ui.director_frames -gt $f + 2 } 30); Start-Sleep -Seconds 3
     $f = (State).ui.director_frames; [T]::Click(1650, 38); [void](WaitFor { (State).ui.director_frames -gt $f + 2 } 8); Start-Sleep -Seconds 1
-    $f = (State).ui.director_frames; [System.Windows.Forms.SendKeys]::SendWait('Saltarina'); [void](WaitFor { (State).ui.director_frames -gt $f + 2 } 8); Start-Sleep -Seconds 2
+    $f = (State).ui.director_frames; [System.Windows.Forms.SendKeys]::SendWait('Saltarina')
+    # Contar fotogramas no basta: en una máquina lenta pueden ser de antes de lo escrito.
+    if (-not (WaitFor { Found } 30)) { Write-Host 'no sale el resultado de la búsqueda' }
+    [void](WaitFor { (Ink) -le 40 } 10); Start-Sleep -Seconds 1
     $frames = (State).ui.director_frames
     [T]::RightClick(386, 240); $clicked = [Diagnostics.Stopwatch]::StartNew()
     # Cuándo se ve, sin preguntar nada a LightDesktop: una consulta podría despertarlo y tapar un fallo.

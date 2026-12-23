@@ -129,6 +129,8 @@ pub struct ShellSnapshot {
     pub monitors: Vec<crate::platform::Monitor>,
     /// Monitor donde la ventana activa ocupa toda la pantalla (juego, vídeo): su barra se aparta.
     pub fullscreen_monitor: Option<usize>,
+    /// Por monitor: lo ocupa entero una aplicación, aunque ahora se esté usando otra en otro monitor.
+    pub fullscreen: Vec<bool>,
     /// Por monitor: hay una ventana maximizada tapando el escritorio y el fondo deja de animarse.
     pub covered: Vec<bool>,
     pub idle_secs: u32,
@@ -137,6 +139,10 @@ pub struct ShellSnapshot {
 impl ShellSnapshot {
     pub fn all_covered(&self) -> bool {
         !self.covered.is_empty() && self.covered.iter().all(|covered| *covered)
+    }
+
+    pub fn is_fullscreen(&self, monitor: usize) -> bool {
+        self.fullscreen_monitor == Some(monitor) || self.fullscreen.get(monitor).copied().unwrap_or(false)
     }
 
     pub fn is_covered(&self, monitor: usize) -> bool {
@@ -151,6 +157,7 @@ impl ShellSnapshot {
             && self.foreground == other.foreground
             && self.monitors == other.monitors
             && self.fullscreen_monitor == other.fullscreen_monitor
+            && self.fullscreen == other.fullscreen
             && self.covered == other.covered
     }
 
@@ -277,10 +284,6 @@ impl IconCache {
                 map.remove(key);
             }
         }
-    }
-
-    pub fn len(&self) -> usize {
-        self.map.lock().len()
     }
 }
 
@@ -798,15 +801,45 @@ impl Shared {
 
     /// Modifica la configuración, la guarda y repinta todo.
     pub fn update_config(&self, change: impl FnOnce(&mut Config)) {
+        self.change_config(change);
+        self.save_config();
+    }
+
+    fn change_config(&self, change: impl FnOnce(&mut Config)) {
         {
             let mut cfg = self.config.write();
             change(&mut cfg);
             cfg.sanitize();
         }
         self.config_rev.fetch_add(1, Ordering::Relaxed);
-        self.save_config();
         self.wake_workers();
         self.repaint_all();
+    }
+
+    /// Lo mismo, pero al disco va cuando se deja de cambiar: un deslizador o un campo de texto cambian
+    /// en cada paso, y esperar cada vez al disco daría tirones. Al salir se guarda siempre.
+    pub fn update_config_soon(self: &Arc<Self>, change: impl FnOnce(&mut Config)) {
+        static WAITING: AtomicBool = AtomicBool::new(false);
+        self.change_config(change);
+        if WAITING.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let shared = self.clone();
+        let spawned = std::thread::Builder::new().name("ld-save".into()).spawn(move || {
+            loop {
+                let seen = shared.config_rev.load(Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(400));
+                if shared.config_rev.load(Ordering::Relaxed) == seen {
+                    break;
+                }
+            }
+            WAITING.store(false, Ordering::Release);
+            shared.save_config();
+        });
+        if spawned.is_err() {
+            WAITING.store(false, Ordering::Release);
+            self.save_config();
+        }
     }
 
     /// Win+Mayús+S sin Explorer: se elige una zona, y va al portapapeles y a la carpeta de capturas.
@@ -1103,41 +1136,35 @@ impl Shared {
             self.save_config();
             return Some(name);
         }
-        let failed = |shared: &Self, name: &str| {
-            shared.widgets.write().toast("No se pudo abrir", name, crate::widgets::ToastLevel::Error, 5);
-            shared.repaint_all();
-        };
-        if crate::platform::is_shell() && matches!(launch, Launch::AppsFolder(_)) {
-            // Sin Explorer, abrir por aquí puede tardar o no volver: que no congele la barra.
-            let (shared, title) = (self.clone(), name.clone());
-            let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(move || {
-                let seen = |shared: &Self| shared.shell.read().windows.iter().map(|w| w.hwnd).collect::<Vec<_>>();
-                let before = seen(&shared);
-                if !crate::platform::launch(&launch) {
-                    failed(&shared, &title);
+        // Windows puede tardar en volver, o esperar a que se conteste un aviso: que no congele la barra.
+        let (shared, title, id) = (self.clone(), name.clone(), id.to_string());
+        let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(move || {
+            // Las de otras aplicaciones no cuentan: que se abra algo a la vez no quiere decir que sea esta.
+            let seen = |shared: &Self| shared.shell.read().windows.iter().filter(|w| w.app.id.as_deref().is_none_or(|app| app == id)).map(|w| w.hwnd).collect::<Vec<_>>();
+            let before = seen(&shared);
+            let hidden = hidden.filter(|_| crate::platform::is_shell());
+            if hidden.is_some() {
+                // Sin Explorer Windows puede tardar mucho en contestar, o decir que no: en los dos casos
+                // lo que hay que contar es el motivo, y a su hora.
+                let _ = std::thread::Builder::new().name("ld-activate".into()).spawn(move || crate::platform::launch(&launch));
+            } else if !crate::platform::launch(&launch) {
+                shared.toast("No se pudo abrir", &title, crate::widgets::ToastLevel::Error, 5, None);
+                return;
+            }
+            shared.config.write().note_launch(&id);
+            shared.save_config();
+            // Windows dice que la ha abierto aunque su ventana no vaya a verse nunca: se mira, y si
+            // no sale nada se cuenta el motivo.
+            let Some(why) = hidden else { return };
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(8) {
+                std::thread::sleep(Duration::from_millis(500));
+                if seen(&shared).iter().any(|hwnd| !before.contains(hwnd)) {
                     return;
                 }
-                // Windows dice que la ha abierto aunque su ventana no vaya a verse nunca: se mira,
-                // y si no sale nada se cuenta el motivo.
-                let Some(why) = hidden else { return };
-                let started = Instant::now();
-                while started.elapsed() < Duration::from_secs(8) {
-                    std::thread::sleep(Duration::from_millis(500));
-                    if seen(&shared).iter().any(|hwnd| !before.contains(hwnd)) {
-                        return;
-                    }
-                }
-                shared.toast(&format!("{title} no se puede abrir así"), why, crate::widgets::ToastLevel::Warning, 10, None);
-            });
-        } else if !crate::platform::launch(&launch) {
-            failed(self, &name);
-            return Some(name);
-        }
-        {
-            let mut cfg = self.config.write();
-            cfg.note_launch(id);
-        }
-        self.save_config();
+            }
+            shared.toast(&format!("{title} no se puede abrir así"), why, crate::widgets::ToastLevel::Warning, 10, None);
+        });
         self.close_launcher();
         Some(name)
     }

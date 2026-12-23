@@ -38,6 +38,8 @@ pub const TRIAL: &str = "--trial";
 /// Lo que se espera a que Explorer se cierre solo al ir a probar. No se le mata: si no quiere,
 /// no hay prueba.
 const EXPLORER_LEAVES: Duration = Duration::from_secs(12);
+/// Y cuánto se vigila después, por si la orden le llega tarde.
+const EXPLORER_LATE: Duration = Duration::from_secs(180);
 /// Lo que se le da a LightDesktop para ocupar el sitio antes de devolvérselo a Explorer.
 const TRIAL_STARTS: Duration = Duration::from_secs(45);
 
@@ -191,7 +193,10 @@ pub fn run_try(pid: Option<u32>) -> i32 {
     if platform::shell_window_exists() && !platform::close_explorer(EXPLORER_LEAVES) {
         log("prueba: Explorer no se ha cerrado; no se cambia nada");
         spawn_self(&[]);
+        // La orden ya está dada: puede acabar cerrándose más tarde, y entonces nadie lo levantaría.
+        let watch = std::thread::spawn(|| bring_explorer_back(EXPLORER_LATE));
         platform::show_info("Explorer no se ha querido cerrar, así que no se ha cambiado nada. Suele pasar con una copia de archivos en marcha.");
+        let _ = watch.join();
         return 1;
     }
     log("prueba: Explorer cerrado; arranca LightDesktop en su lugar");
@@ -213,12 +218,34 @@ pub fn run_try(pid: Option<u32>) -> i32 {
     1
 }
 
+/// Durante un rato, si la sesión se queda sin escritorio, lo devuelve.
+fn bring_explorer_back(watch: Duration) {
+    let started = std::time::Instant::now();
+    let mut missing = 0;
+    while started.elapsed() < watch && !platform::session_ending() {
+        std::thread::sleep(Duration::from_secs(1));
+        missing = if platform::shell_window_exists() { 0 } else { missing + 1 };
+        if missing == 3 {
+            log(&format!("prueba: Explorer se ha cerrado tarde; arrancado otra vez: {}", platform::start_explorer()));
+            return;
+        }
+    }
+}
+
 /// Deja dicho que la salida es voluntaria y que Explorer debe tomar el relevo. Después hay que
 /// terminar el proceso (cerrando la interfaz o con `exit_now`).
 pub fn request_exit_to_explorer() {
     let _ = std::fs::create_dir_all(data_dir());
     let _ = std::fs::write(intent_path(), INTENT_EXPLORER);
     write_early(0);
+}
+
+/// Salir del todo. Como shell es pasarle el relevo a Explorer: lo arranca el guardián.
+pub fn leave(shared: &crate::state::Shared) {
+    if platform::is_shell() {
+        request_exit_to_explorer();
+    }
+    shared.request_quit();
 }
 
 /// Salida de emergencia desde cualquier hilo, aunque la interfaz esté colgada.

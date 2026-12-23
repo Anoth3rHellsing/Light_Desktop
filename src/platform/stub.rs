@@ -58,6 +58,8 @@ static NOTICE_BELL: std::sync::LazyLock<crate::bell::Bell> = std::sync::LazyLock
 
 pub fn watch_windows() {}
 pub fn watch_order(_on: bool) {}
+
+pub fn watch_taskbar() {}
 pub fn notice(bits: u32) {
     if NOTICES.fetch_or(bits, std::sync::atomic::Ordering::SeqCst) & bits != bits {
         NOTICE_BELL.ring();
@@ -139,6 +141,7 @@ pub fn snapshot() -> ShellSnapshot {
         covered: vec![false; monitors.len()],
         monitors,
         fullscreen_monitor: None,
+        fullscreen: Vec::new(),
         idle_secs: 0,
     }
 }
@@ -705,7 +708,11 @@ pub fn work_areas() -> Vec<[i32; 4]> {
 pub fn docked_bars() -> Vec<(u32, [i32; 4])> {
     Vec::new()
 }
-pub fn docked_fullscreen(_monitor: Option<&Monitor>) {}
+pub fn bars_settling() -> bool {
+    false
+}
+
+pub fn docked_fullscreen(_monitors: &[&Monitor]) {}
 pub fn run_dialog() {
     preview_note("preview-actions.log", "run");
 }
@@ -725,6 +732,10 @@ pub fn toggle_show_desktop() {
 
 // Volumen y red de mentira: el volumen se guarda en memoria para poder probar la rueda.
 static PREVIEW_VOLUME: std::sync::Mutex<(f32, bool)> = std::sync::Mutex::new((0.62, false));
+
+pub fn output_turn() -> u32 {
+    0
+}
 
 pub fn volume() -> Option<super::Volume> {
     if std::env::var("LD_PREVIEW_NO_AUDIO").is_ok() {
@@ -880,6 +891,10 @@ pub fn place_panel(_title: &str, _at: [i32; 4], _focus: bool) -> bool {
 pub fn panel_shown(_title: &str) -> bool {
     true
 }
+pub fn cursor_over_front() -> bool {
+    false
+}
+
 pub fn panel_focus(_title: &str) -> super::PanelFocus {
     super::PanelFocus::Own
 }
@@ -952,7 +967,21 @@ pub fn claim_shell_window() -> bool {
     true
 }
 pub fn signal_shell_ready() {}
-pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static) {}
+pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static, _on_quit: impl Fn() + Send + Sync + 'static) {}
+
+pub fn close_running(_timeout: std::time::Duration) -> bool {
+    true
+}
+
+pub fn list_as_installed() {}
+
+pub fn is_installed_copy(_exe: &std::path::Path) -> bool {
+    cfg!(debug_assertions)
+}
+
+pub fn pick_image() -> Option<String> {
+    None
+}
 /// `LD_PREVIEW_EXPLORER_STAYS`: como si Explorer no quisiera cerrarse.
 pub fn close_explorer(_timeout: std::time::Duration) -> bool {
     std::env::var("LD_PREVIEW_EXPLORER_STAYS").is_err()

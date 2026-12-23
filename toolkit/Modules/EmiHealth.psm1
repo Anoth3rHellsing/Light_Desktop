@@ -1010,6 +1010,7 @@ function Test-EmiHealthReversible {
         y las acciones «Manual» no se pueden deshacer automáticamente. #>
     param($E)
     $k = [string]$E.Kind
+    if ($E.PSObject.Properties['Reversible'] -and $E.Reversible -eq $false) { return $false }
     if ($k -eq 'File') { return [bool]$E.Backup }
     if ($k -eq 'Command') {
         if ($E.Action) { return ([string]$E.Action -ne 'Manual') }

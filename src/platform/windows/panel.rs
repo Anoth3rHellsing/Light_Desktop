@@ -280,9 +280,9 @@ pub fn place_panel(title: &str, at: [i32; 4], focus: bool) -> bool {
         let Some(hwnd) = own_window(title) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         let flags = if focus { SWP_SHOWWINDOW } else { SWP_SHOWWINDOW | SWP_NOACTIVATE };
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], flags);
-        if focus && GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
-            SwitchToThisWindow(hwnd, true);
+        put(hwnd, HWND_TOPMOST, at, flags);
+        if focus {
+            take_front(hwnd);
         }
         true
     }
@@ -297,6 +297,14 @@ pub fn panel_shown(title: &str) -> bool {
 /// lo da a veces, cuando LightDesktop ya está delante.
 unsafe fn is_backstage(hwnd: HWND) -> bool {
     pid_of(hwnd) == GetCurrentProcessId() && ex_style(hwnd).contains(WS_EX_NOACTIVATE)
+}
+
+/// ¿Está el ratón encima de la ventana que tiene el teclado?
+pub fn cursor_over_front() -> bool {
+    unsafe {
+        let (front, mut at) = (GetForegroundWindow(), POINT::default());
+        !front.is_invalid() && GetCursorPos(&mut at).is_ok() && GetAncestor(WindowFromPoint(at), GA_ROOT) == front
+    }
 }
 
 /// Quién tiene el teclado, visto desde esa ventana.

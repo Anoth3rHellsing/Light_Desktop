@@ -7,6 +7,7 @@ use crate::system::{self, health};
 use crate::theme;
 use crate::widgets::AgentStatus;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, StrokeKind};
+use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,28 +22,52 @@ pub struct DesktopUi {
     /// Tiempo de animación acumulado: se detiene cuando el fondo está en pausa.
     pub time: f64,
     energy: f32,
-    image: Option<(String, Option<egui::TextureHandle>)>,
     icons: icons::IconsUi,
 }
 
 impl Default for DesktopUi {
     fn default() -> Self {
         let now = Instant::now();
-        Self { last_place: crate::state::ago(Duration::from_secs(10)), last_frame: now, time: 0.0, energy: 0.0, image: None, icons: Default::default() }
+        Self { last_place: crate::state::ago(Duration::from_secs(10)), last_frame: now, time: 0.0, energy: 0.0, icons: Default::default() }
     }
 }
 
-/// Carga (una vez por ruta) la imagen elegida como fondo.
-pub fn wallpaper_image<'a>(
-    ctx: &egui::Context,
-    slot: &'a mut Option<(String, Option<egui::TextureHandle>)>,
-    path: &str,
-) -> Option<&'a egui::TextureHandle> {
-    if path.trim().is_empty() {
+/// La imagen elegida como fondo. Una para todas las ventanas: en 4K cada copia son 33 MB.
+struct Picture {
+    path: String,
+    texture: Option<egui::TextureHandle>,
+    tried: Instant,
+    loading: bool,
+}
+
+static PICTURE: Mutex<Option<Picture>> = Mutex::new(None);
+
+/// Se lee aparte, para no parar la ventana, y mientras no está se ve el degradado. Si falla se vuelve
+/// a probar: puede estar en una unidad que todavía no se ha conectado.
+pub fn wallpaper_image(ctx: &egui::Context, shared: &Arc<Shared>, cfg: &Config) -> Option<egui::TextureHandle> {
+    const AGAIN: Duration = Duration::from_secs(15);
+    let mut slot = PICTURE.lock();
+    let path = cfg.desktop.image_path.trim().trim_matches('"');
+    if cfg.desktop.wallpaper != WallpaperStyle::Image || path.is_empty() {
+        *slot = None;
         return None;
     }
-    if slot.as_ref().map(|(p, _)| p.as_str()) != Some(path) {
-        let texture = std::fs::read(path.trim().trim_matches('"')).ok().and_then(|bytes| image::load_from_memory(&bytes).ok()).map(|img| {
+    let same = slot.as_ref().filter(|picture| picture.path == path);
+    if let Some(picture) = same {
+        if picture.texture.is_some() || picture.loading {
+            return picture.texture.clone();
+        }
+        if let Some(left) = AGAIN.checked_sub(picture.tried.elapsed()) {
+            ctx.request_repaint_after(left);
+            return None;
+        }
+    }
+    // Mientras llega la nueva se sigue viendo la de antes.
+    let before = slot.take().and_then(|picture| picture.texture);
+    *slot = Some(Picture { path: path.to_string(), texture: before.clone(), tried: Instant::now(), loading: true });
+    let (ctx, shared, path) = (ctx.clone(), shared.clone(), path.to_string());
+    let _ = std::thread::Builder::new().name("ld-wallpaper".into()).spawn(move || {
+        let texture = std::fs::read(&path).ok().and_then(|bytes| image::load_from_memory(&bytes).ok()).map(|img| {
             // 4K como mucho: más no aporta nada y ocupa memoria de vídeo.
             let img = if img.width() > 3840 || img.height() > 2160 { img.thumbnail(3840, 2160) } else { img };
             let rgba = img.to_rgba8();
@@ -50,9 +75,24 @@ pub fn wallpaper_image<'a>(
             let pixels = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
             ctx.load_texture("wallpaper-image", pixels, egui::TextureOptions::LINEAR)
         });
-        *slot = Some((path.to_string(), texture));
-    }
-    slot.as_ref().and_then(|(_, t)| t.as_ref())
+        if let Some(picture) = PICTURE.lock().as_mut().filter(|picture| picture.path == path) {
+            *picture = Picture { path, texture, tried: Instant::now(), loading: false };
+        }
+        shared.repaint_all();
+    });
+    before
+}
+
+/// ¿Está elegida una imagen que no se ha podido abrir?
+pub fn wallpaper_missing(desktop: &crate::config::DesktopConfig) -> bool {
+    let path = desktop.image_path.trim().trim_matches('"');
+    PICTURE.lock().as_ref().is_some_and(|picture| picture.path == path && !picture.loading && picture.texture.is_none())
+}
+
+/// ¿Hay algo que enseñar de los agentes? Quien no usa ninguno no tiene por qué verlos.
+pub fn has_agents(shared: &Shared) -> bool {
+    let store = shared.widgets.read();
+    !store.widgets.is_empty() || store.sessions.iter().any(|s| s.status != AgentStatus::Ended)
 }
 
 /// 0..1 según la carga del equipo y lo reciente del último evento de un agente.
@@ -76,7 +116,7 @@ type WidgetFn = fn(&Painter, &Shared, Pos2, Color32, f64) -> f32;
 pub fn w_clock(p: &Painter, _shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
     let h = 128.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let now = chrono::Local::now();
     let time = p.text(pos2(o.x + PAD, o.y + 54.0), Align2::LEFT_CENTER, now.format("%H:%M").to_string(), theme::display(58.0), theme::text());
     // El segundero obliga a redibujar la pantalla entera cada segundo.
@@ -91,7 +131,7 @@ pub fn w_clock(p: &Painter, _shared: &Shared, o: Pos2, accent: Color32, _t: f64)
 pub fn w_system(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
     let h = 156.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Sistema", accent);
     let m = shared.metrics.read().clone();
 
@@ -149,7 +189,7 @@ pub fn w_storage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64
     let shown = disks.iter().take(5).count().max(1);
     let h = 52.0 + shown as f32 * 40.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let mut y = components::section_header(p, rect, "Espacio", accent);
     if disks.is_empty() {
         p.text(pos2(o.x + PAD, y + 10.0), Align2::LEFT_CENTER, "Leyendo unidades…", theme::body(12.5), theme::text_faint());
@@ -190,7 +230,7 @@ pub fn w_health(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64)
     let issues: Vec<&health::Check> = report.checks.iter().filter(|c| matches!(c.level, health::Level::Warn | health::Level::Bad)).take(3).collect();
     let h = 112.0 + issues.len() as f32 * 22.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Salud del equipo", accent);
 
     let color = level_color(report.level());
@@ -226,20 +266,11 @@ pub fn w_agents(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, t: f64) 
     for w in store.widgets.iter().take(4) {
         body += cards::widget(&ghost, w, pos2(0.0, 0.0), inner, 3, accent) + 14.0;
     }
-    let empty = sessions.is_empty() && store.widgets.is_empty();
-    if empty {
-        body = 52.0;
-    }
     let h = 40.0 + body + 6.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     components::section_header(p, rect, "Agentes", accent);
 
-    if empty {
-        p.text(pos2(o.x + PAD, y + 8.0), Align2::LEFT_CENTER, "Ningún agente conectado", theme::body(13.0), theme::text_dim());
-        p.text(pos2(o.x + PAD, y + 30.0), Align2::LEFT_CENTER, "Conecta Claude Code en Director › Agentes", theme::body(11.5), theme::text_faint());
-        return h;
-    }
     let mut first = true;
     for s in &sessions {
         if !first {
@@ -264,12 +295,14 @@ pub fn w_usage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) 
         let usage = shared.usage.lock();
         (usage.day(&today).active_secs, usage.top_apps(&today, 4))
     };
+    // Recién instalado: «0 min» y una barra llena no dicen nada.
+    let top: Vec<_> = top.into_iter().filter(|(_, secs)| *secs >= 60.0).collect();
     let h = 84.0 + top.len() as f32 * 24.0;
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
-    components::panel(p, rect, 0.62);
+    components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Uso de hoy", accent);
     let value = p.text(pos2(o.x + PAD, y + 14.0), Align2::LEFT_CENTER, system::fmt_duration(active as u64), theme::display(24.0), theme::text());
-    p.text(pos2(value.right() + 8.0, y + 18.0), Align2::LEFT_CENTER, "de pantalla activa", theme::body(11.5), theme::text_faint());
+    p.text(pos2(value.right() + 8.0, y + 18.0), Align2::LEFT_CENTER, if active < 60.0 { "empieza a contar ahora" } else { "de pantalla activa" }, theme::body(11.5), theme::text_faint());
 
     let max = top.first().map(|(_, s)| *s).unwrap_or(1.0).max(1.0);
     let mut iy = y + 46.0;
@@ -351,13 +384,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let target = if cfg.desktop.reactive { reactive_energy(shared) } else { 0.0 };
     state.energy += (target - state.energy) * (dt as f32 * 2.0).min(1.0);
 
-    let image = if cfg.desktop.wallpaper == WallpaperStyle::Image {
-        wallpaper_image(&ctx, &mut state.image, &cfg.desktop.image_path)
-    } else {
-        state.image = None;
-        None
-    };
-    wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image, facts: wallpaper::facts(shared, &cfg) });
+    theme::set_wallpaper(cfg.desktop.wallpaper);
+    let image = wallpaper_image(&ctx, shared, &cfg);
+    wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
     wallpaper::set_shown(state.time, state.energy);
 
     // --- Menú contextual del fondo (se declara antes que los elementos para quedar debajo) ---
@@ -441,7 +470,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         let widgets: Vec<(&str, WidgetFn, Option<Tab>)> = [
             (toggles.clock, "clock", w_clock as WidgetFn, None),
             (toggles.media && shared.media.fresh().is_some(), "media", super::media::w_media as WidgetFn, None),
-            (toggles.agents, "agents", w_agents as WidgetFn, Some(Tab::Agents)),
+            (toggles.agents && has_agents(shared), "agents", w_agents as WidgetFn, Some(Tab::Agents)),
             (toggles.system, "system", w_system as WidgetFn, Some(Tab::Device)),
             (toggles.health, "health", w_health as WidgetFn, Some(Tab::Device)),
             (toggles.storage, "storage", w_storage as WidgetFn, Some(Tab::Device)),
@@ -456,19 +485,19 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         let mut column_x = area.right() - WIDGET_W;
         let mut y = area.top();
         let mut leftmost = area.right();
-        // En pantallas estrechas los widgets ceden una columna a los iconos: siguen en el Director.
-        let icons_reserve = if cfg.desktop.show_icons && !shared.desktop_items.read().is_empty() { icons::STACK_W + GAP * 2.0 } else { 0.0 };
+        // En pantallas estrechas los widgets ceden el sitio a los iconos: siguen en el Director.
+        let icons_reserve = if cfg.desktop.show_icons { icons::width_wanted(&shared.desktop_items.read(), area.height()) + GAP * 2.0 } else { 0.0 };
         for (name, draw_widget, tab) in widgets {
             let height = draw_widget(&ghost, shared, pos2(0.0, 0.0), accent, state.time);
+            let mut origin = pos2(column_x, y);
             if y + height > area.bottom() && y > area.top() {
-                column_x -= WIDGET_W + GAP;
-                y = area.top();
+                origin = pos2(column_x - WIDGET_W - GAP, area.top());
             }
-            let first_column = column_x >= area.right() - WIDGET_W;
-            if column_x < area.left() || (!first_column && column_x < area.left() + icons_reserve) {
-                break; // pantalla pequeña: lo que no cabe no se dibuja a medias
+            let first_column = origin.x >= area.right() - WIDGET_W;
+            if origin.x < area.left() || (!first_column && origin.x < area.left() + icons_reserve) {
+                continue; // pantalla pequeña: lo que no cabe no se dibuja a medias; quizá sí el siguiente
             }
-            let origin = pos2(column_x, y);
+            (column_x, y) = (origin.x, origin.y);
             draw_widget(&p, shared, origin, accent, ui.input(|i| i.time));
             leftmost = leftmost.min(column_x);
             if name == "media" {

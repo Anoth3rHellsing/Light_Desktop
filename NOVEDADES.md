@@ -2,6 +2,18 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## Varios monitores, bien puestos · diciembre de 2026
+
+- **Cada cosa en su sitio con pantallas de distinta escala:** la barra, el Director, el panel y el selector de ventanas salían a veces con otro tamaño o en otro lugar.
+- **Enchufar, quitar o cambiar de pantalla principal:** la barra ya no se queda descolocada ni aparece la de Windows encima, y no sale el mensaje de Explorer sobre otra barra oculta.
+- **La pantalla completa va por monitor:** un vídeo en uno no esconde la barra del otro, y sigue escondida la suya aunque uses otra ventana.
+- **Sin fogonazos en blanco** al abrir el Director, el panel o el selector, y Escape los cierra siempre, también en equipos lentos.
+- **«Mantener pulsado» va también con el teclado,** con Intro o Espacio.
+- **Pantallas pequeñas o con mucho aumento:** salen todos los grupos de iconos del escritorio; antes faltaban algunos. Con muchas aplicaciones fijadas, las ventanas abiertas siguen teniendo sitio en la barra.
+- **Se quita como cualquier programa,** desde Aplicaciones instaladas de Windows o en Ajustes › Salir. Y se sale con clic derecho en la barra.
+- **Más fácil al empezar:** la bienvenida pregunta si quieres la barra arriba o abajo, la imagen de fondo se elige con un botón, y «apagar» o «reiniciar» se encuentran en el buscador. Lo de los agentes no aparece hasta que uses alguno.
+- **Más cuidado con lo tuyo:** limpiar respeta los temporales recientes, por si algún programa los está usando, y deshacer es más exacto.
+
 ## Escritorio de verdad y Director para cualquiera · diciembre de 2026
 
 - **El escritorio se maneja como el de Windows:** clic derecho con su menú de siempre, recuadro para elegir varios, F2, Supr, Ctrl+Z, copiar, pegar y arrastrar desde otros programas o hacia ellos. También salen la Papelera y, si quieres, Este equipo.

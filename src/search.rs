@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Run,
+    /// Apagar, reiniciar y demás: abre su menú, no lo hace.
+    Power,
     /// Una sección de los Ajustes de LightDesktop.
     Own,
     Setting,
@@ -24,6 +26,7 @@ impl Kind {
     pub fn label(self) -> &'static str {
         match self {
             Kind::Run => "Abrir",
+            Kind::Power => "Energía",
             Kind::Own => "LightDesktop",
             Kind::Setting => "Ajustes de Windows",
             Kind::Recent => "Reciente",
@@ -122,7 +125,7 @@ const OWN: &[(&str, &str, Section)] = &[
     ("Agentes y MCP", "claude servidor puerto token", Section::Agents),
     ("Iniciar con Windows", "arranque inicio instalar autoarranque", Section::Startup),
     ("Actualizaciones y novedades", "actualizar version nuevo", Section::Startup),
-    ("Salir de LightDesktop", "cerrar quitar", Section::Quit),
+    ("Salir de LightDesktop", "cerrar quitar desinstalar", Section::Quit),
 ];
 
 /// ¿Empieza alguna palabra del texto por cada palabra buscada? Las dos cosas, ya normalizadas.
@@ -161,7 +164,29 @@ pub fn settings(query: &str) -> Vec<Hit> {
     pick(pages, query).into_iter().map(hit).take(MAX_SETTINGS).collect()
 }
 
-/// Lo que se sabe al momento, sin tocar el disco: los Ajustes de LightDesktop y los de Windows.
+/// Apagar, reiniciar, bloquear… si se escribe al menos su principio.
+fn power(query: &str) -> impl Iterator<Item = Hit> {
+    use crate::platform::PowerAction;
+    let query = normalize(query);
+    let words = |action| match action {
+        PowerAction::Lock => "bloquear pantalla",
+        PowerAction::SignOut => "cerrar sesion",
+        PowerAction::Sleep => "suspender dormir",
+        PowerAction::Hibernate => "hibernar",
+        PowerAction::Restart => "reiniciar equipo ordenador pc",
+        PowerAction::ShutDown => "apagar equipo ordenador pc",
+    };
+    let wanted = move |action: &PowerAction| query.chars().count() >= 4 && matches(words(*action), &query);
+    crate::platform::power_available().into_iter().filter(wanted).map(|action| Hit {
+        kind: Kind::Power,
+        title: action.label().to_string(),
+        detail: if action.needs_hold() { "Abre el menú: ahí se mantiene pulsado" } else { "Abre el menú de sesión y energía" }.to_string(),
+        target: action.id().to_string(),
+        args: String::new(),
+    })
+}
+
+/// Lo que se sabe al momento, sin tocar el disco: energía, los Ajustes de LightDesktop y los de Windows.
 pub fn instant(query: &str) -> Vec<Hit> {
     let own = pick(OWN.iter().copied(), query).into_iter().take(3).map(|(name, section)| Hit {
         kind: Kind::Own,
@@ -170,7 +195,7 @@ pub fn instant(query: &str) -> Vec<Hit> {
         target: section.label().to_string(),
         args: String::new(),
     });
-    own.chain(settings(query)).collect()
+    power(query).chain(own).chain(settings(query)).collect()
 }
 
 /// Si lo escrito es una dirección, una ruta que existe o un programa del sistema, abrirlo tal cual.
@@ -334,6 +359,18 @@ pub fn report(text: &str) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn power_words_offer_the_menu_first() {
+        let first = |query: &str| instant(query).first().map(|hit| (hit.kind, hit.target.clone()));
+        assert_eq!(first("apagar"), Some((Kind::Power, "shut_down".into())));
+        assert_eq!(first("apagar el equipo").map(|(kind, _)| kind), None);
+        assert_eq!(first("reiniciar"), Some((Kind::Power, "restart".into())));
+        assert_eq!(first("cerrar sesión"), Some((Kind::Power, "sign_out".into())));
+        // Dos letras no bastan, y lo demás sigue como estaba.
+        assert!(instant("re").iter().all(|hit| hit.kind != Kind::Power));
+        assert!(instant("pantalla").iter().any(|hit| hit.kind == Kind::Setting));
+    }
 
     #[test]
     fn settings_are_found_by_name_and_by_other_words() {

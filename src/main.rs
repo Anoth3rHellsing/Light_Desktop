@@ -48,7 +48,7 @@ Uso: LightDesktop.exe [opción]
   --shell-uninstall  Deja de ser el shell de este usuario: vuelve Explorer
   --restore        Devuelve la barra de tareas de Windows a su estado original
   --install        Copia el programa a tu perfil, crea el acceso directo y lo inicia con Windows
-  --uninstall      Quita el inicio automático y el acceso directo
+  --uninstall      Cierra LightDesktop y lo quita de este equipo; los ajustes se quedan
   --startup-list   Lista los programas de inicio de Windows y cuáles lanzaría (JSON)
   --startup-on <nombre>, --startup-off <nombre>
                    Enciende o apaga uno, con la misma marca que el Administrador de tareas
@@ -240,9 +240,17 @@ fn main() {
                 }
             }
         } else {
-            match platform::uninstall_self() {
+            // El modo shell se quita antes de cerrar nada: si algo falla a medias, vuelve Explorer.
+            let done = platform::shell_uninstall().and_then(|_| {
+                platform::close_running(std::time::Duration::from_secs(15));
+                platform::uninstall_self()
+            });
+            match done {
                 Ok(()) => {
-                    println!("Inicio automático y acceso directo eliminados.");
+                    let mut cfg = config::Config::load();
+                    cfg.autostart = false;
+                    cfg.save();
+                    println!("LightDesktop ya no está en este equipo. Los ajustes siguen en {}.", config::data_dir().display());
                     0
                 }
                 Err(err) => {
@@ -346,12 +354,18 @@ fn main() {
     if trial {
         shared.toast("LightDesktop hace ahora de Windows Explorer", "Es solo una prueba. Para volver: Ctrl+Alt+Mayús+E.", widgets::ToastLevel::Info, 20, None);
     }
-    let (ending, ours) = (shared.clone(), exe.clone());
-    platform::watch_session_end(move || {
-        // Apagar el equipo no es una caída de la versión recién instalada.
-        trial::closed_well(&ours);
-        shell::on_session_end(&ending);
-    });
+    let (ending, ours, leaving) = (shared.clone(), exe.clone(), shared.clone());
+    platform::watch_session_end(
+        move || {
+            // Apagar el equipo no es una caída de la versión recién instalada.
+            trial::closed_well(&ours);
+            shell::on_session_end(&ending);
+        },
+        move || shell::leave(&leaving),
+    );
+    if platform::is_installed_copy(&exe) {
+        let _ = std::thread::Builder::new().name("ld-listed".into()).stack_size(128 * 1024).spawn(platform::list_as_installed);
+    }
     // `--open <pestaña>`: arranca con el Director abierto (capturas y accesos directos).
     if let Some(name) = args.iter().position(|a| a == "--open").and_then(|i| args.get(i + 1)) {
         let tab = state::Tab::parse(&name.to_lowercase()).unwrap_or(state::Tab::Director);

@@ -31,7 +31,8 @@ pub struct OptimizeUi {
     /// Enseñando lo que se va a hacer, a falta de confirmarlo.
     review: bool,
     restore: bool,
-    undo: BTreeSet<usize>,
+    /// Lo marcado en el historial, por la primera clave de cada cambio: la posición se mueve al aplicar algo.
+    undo: BTreeSet<String>,
     show_log: bool,
 }
 
@@ -160,7 +161,9 @@ fn side(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: R
     let picked = view.picked_items().count();
     let bytes = view.picked_bytes();
     let (phase, cancelling) = (view.phase, view.progress.cancelling);
-    let undo: Vec<String> = state.undo.iter().filter_map(|i| view.history.get(*i)).flat_map(|h| h.keys.clone()).collect();
+    let marked: Vec<_> = view.history.iter().filter(|h| h.keys.first().is_some_and(|key| state.undo.contains(key))).collect();
+    let marks = marked.len();
+    let undo: Vec<String> = marked.iter().flat_map(|h| h.keys.clone()).collect();
     drop(view);
 
     let main = Rect::from_min_size(pos2(x, y), vec2(w, 44.0));
@@ -174,7 +177,7 @@ fn side(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: R
             }
         }
         _ if state.page == Page::History => {
-            let label = if undo.is_empty() { "Marca qué quieres deshacer".to_string() } else { format!("Deshacer {}", plural(state.undo.len(), "cambio", "cambios")) };
+            let label = if undo.is_empty() { "Marca qué quieres deshacer".to_string() } else { format!("Deshacer {}", plural(marks, "cambio", "cambios")) };
             if button(ui, main, "undo", &label, true, !undo.is_empty() && phase == Phase::Ready, accent) {
                 state.undo.clear();
                 optimize::apply(shared, Plan { undo, ..Default::default() });
@@ -285,6 +288,10 @@ fn lists(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect: 
     }
     if let Some(err) = &view.failed {
         components::text_block(&p, pos2(rect.left(), top), rect.width(), 2, &format!("No se pudo mirar todo el equipo: {err}."), theme::body(13.0), theme::WARN, Align::Min);
+        top += 28.0;
+    }
+    if let Some(err) = &shared.toolkit.lock().error {
+        components::text_block(&p, pos2(rect.left(), top), rect.width(), 2, &format!("No se abrieron las herramientas: {err}."), theme::body(13.0), theme::WARN, Align::Min);
         top += 28.0;
     }
     let body = Rect::from_min_max(pos2(rect.left(), top), rect.max);
@@ -622,7 +629,8 @@ fn history(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect
                 let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - 12.0, ROW_H), Sense::hover());
                 let can = enabled && past.back > 0;
                 let resp = ui.interact(rect, ui.scope_id().with(("pasado", i)), if can { Sense::click() } else { Sense::hover() });
-                let on = state.undo.contains(&i);
+                let key = past.keys.first().cloned().unwrap_or_default();
+                let on = state.undo.contains(&key);
                 resp.widget_info(|| egui::WidgetInfo::selected(Role::CheckBox, can, on, format!("Deshacer {}, {}", past.name, past.when)));
                 let hot = can && (resp.hovered() || resp.has_focus());
                 let p = ui.painter();
@@ -640,8 +648,8 @@ fn history(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, rect
                 let w = right.left() - rect.left() - 58.0;
                 components::text_fit(p, pos2(rect.left() + 44.0, rect.top() + 18.0), Align2::LEFT_CENTER, w, &past.name, theme::bold(14.0), theme::text());
                 components::text_fit(p, pos2(rect.left() + 44.0, rect.top() + 36.0), Align2::LEFT_CENTER, w, &format!("{} · {}", past.section, past.when), theme::body(12.0), theme::text_dim());
-                if resp.clicked() && !state.undo.remove(&i) {
-                    state.undo.insert(i);
+                if resp.clicked() && !state.undo.remove(&key) {
+                    state.undo.insert(key);
                 }
             }
         });

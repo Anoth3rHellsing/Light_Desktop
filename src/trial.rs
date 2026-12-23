@@ -40,7 +40,7 @@ impl Trial {
     }
 
     fn write(&self, exe: &Path) -> std::io::Result<()> {
-        crate::config::write_atomic(&file(exe), format!("{}\n{}\n{}\n", self.version, self.starts, self.good).as_bytes())
+        crate::config::write_durable(&file(exe), format!("{}\n{}\n{}\n", self.version, self.starts, self.good).as_bytes())
     }
 }
 
@@ -82,7 +82,11 @@ pub enum Start {
 
 /// Al arrancar, antes de nada que pueda fallar.
 pub fn on_start(exe: &Path) -> Start {
-    let Some(mut trial) = Trial::read(exe) else { return Start::Normal };
+    let Some(mut trial) = Trial::read(exe) else {
+        // Una nota ilegible contaría como una prueba que no acaba nunca, y sin acabarla no se actualiza.
+        let _ = std::fs::remove_file(file(exe));
+        return Start::Normal;
+    };
     let good = exe.with_file_name(&trial.good);
     if !good.is_file() {
         let _ = std::fs::remove_file(file(exe));
@@ -242,6 +246,7 @@ mod tests {
         for text in ["", "0.2.0", "0.2.0\nx\nLightDesktop.exe.old", "0.2.0\n9\n../otro.exe", "0.2.0\n9\n", "0.2.0\n9\nno-existe.old"] {
             std::fs::write(file(&exe), text).unwrap();
             assert_eq!(on_start(&exe), Start::Normal, "{text:?}");
+            assert!(!pending(&exe), "{text:?}");
             assert_eq!(std::fs::read(&exe).unwrap(), b"uno");
         }
     }

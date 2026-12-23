@@ -4,67 +4,26 @@
 //! vuelve, y después un botón que hay que mantener pulsado.
 
 use super::launcher::LauncherUi;
-use super::settings::note;
+use super::settings::{hold_button, note};
 use crate::apps::{AppEntry, Launch};
 use crate::config::Config;
 use crate::platform;
 use crate::startup::{Entry, Outcome};
 use crate::state::Shared;
 use crate::theme;
-use eframe::egui::{self, vec2, Align, Align2, Color32, Layout, Rect, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, vec2, Align, Color32, Layout};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Lo que hay que mantener pulsado para algo así de serio.
+/// Los segundos que hay que mantener pulsado para algo así de serio.
 const HOLD: f32 = 1.5;
-
-struct Held {
-    label: &'static str,
-    /// Cuándo se pulsó, en el reloj de egui.
-    since: f64,
-    /// Ya ha actuado: aunque siga pulsado, no se repite.
-    fired: bool,
-}
 
 #[derive(Default)]
 pub struct ShellUi {
-    /// El botón que se está manteniendo pulsado.
-    held: Option<Held>,
     /// Los programas de inicio, leídos del registro cada pocos segundos mientras se miran.
     startup: Option<(Instant, Vec<Entry>)>,
     /// La ruta que se está escribiendo para otro gestor de archivos.
     manager: Option<String>,
-}
-
-/// Botón que solo actúa tras mantenerlo pulsado. Devuelve verdadero una vez.
-fn hold_button(ui: &mut egui::Ui, held: &mut Option<Held>, label: &'static str, color: Color32) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(460.0), 36.0), Sense::click_and_drag());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
-    let mut progress = 0.0;
-    if resp.is_pointer_button_down_on() {
-        // Del reloj y no sumando fotogramas: en un equipo lento hay pocos, y tardaría de más.
-        let now = ui.input(|i| i.time);
-        if held.as_ref().map_or(true, |h| h.label != label) {
-            *held = Some(Held { label, since: now, fired: false });
-        }
-        if let Some(h) = held.as_ref().filter(|h| !h.fired) {
-            progress = ((now - h.since) as f32 / HOLD).clamp(0.0, 1.0);
-            ui.ctx().request_repaint();
-        }
-    } else if held.as_ref().is_some_and(|h| h.label == label) {
-        *held = None;
-    }
-    let p = ui.painter();
-    p.rect(rect, theme::radius(7.0), theme::alpha(color, 0.10), Stroke::new(1.0, theme::alpha(color, if resp.hovered() { 0.8 } else { 0.45 })), StrokeKind::Inside);
-    if progress > 0.0 {
-        p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height())), theme::radius(7.0), theme::alpha(color, 0.35));
-    }
-    p.text(rect.center(), Align2::CENTER_CENTER, label, theme::bold(13.0), theme::text());
-    if progress >= 1.0 {
-        *held = Some(Held { label, since: 0.0, fired: true });
-        return true;
-    }
-    false
 }
 
 fn heading(ui: &mut egui::Ui, text: &str) {
@@ -102,7 +61,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, edi
     if !shell.active {
         heading(ui, "Probarlo");
         note(ui, "Cierra Explorer, con las carpetas que haya abiertas, y pone LightDesktop en su sitio hasta que se vuelva, se cierre la sesión o falle algo. No deja nada cambiado.");
-        if hold_button(ui, &mut state.shell_ui.held, "Mantener pulsado para probarlo ahora", accent) {
+        if hold_button(ui, "Mantener pulsado para probarlo ahora", HOLD, accent) {
             if let Err(err) = crate::shell::try_now(shared) {
                 state.system_message = Some((format!("No se pudo probar: {err}"), true));
             }
@@ -120,7 +79,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, edi
         if !shell.active {
             note(ui, "También se puede dejar puesto. Conviene haberlo probado antes.");
         }
-        if hold_button(ui, &mut state.shell_ui.held, "Mantener pulsado para usarlo en cada inicio de sesión", theme::WARN) {
+        if hold_button(ui, "Mantener pulsado para usarlo en cada inicio de sesión", HOLD, theme::WARN) {
             state.system_message = Some(match platform::shell_install() {
                 Ok(_) => ("Hecho: empieza en el próximo inicio de sesión de este usuario. Desde aquí mismo se deshace.".to_string(), false),
                 Err(err) => (format!("No se pudo dejar puesto: {err}"), true),
@@ -271,33 +230,6 @@ fn startup_list(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi,
 mod tests {
     use super::*;
     use crate::apps::{build_catalog, RawApp, Source};
-
-    #[test]
-    fn holding_works_with_few_frames_and_fires_once() {
-        let ctx = egui::Context::default();
-        let (mut held, mut fired) = (None, Vec::new());
-        let at = egui::pos2(40.0, 30.0);
-        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
-        let mut frame = |time: f64, events: Vec<egui::Event>| {
-            let input = egui::RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 200.0))), ..Default::default() };
-            let mut out = ctx.run_ui(input, |ui| {
-                if hold_button(ui, &mut held, "Probar", Color32::WHITE) {
-                    fired.push(time);
-                }
-            });
-            out.textures_delta.clear();
-        };
-        frame(0.0, vec![]);
-        frame(0.1, vec![egui::Event::PointerMoved(at)]);
-        // Un clic suelto no hace nada, aunque el siguiente fotograma tarde mucho.
-        frame(0.2, vec![press(true)]);
-        frame(3.0, vec![press(false)]);
-        // A dos fotogramas por segundo.
-        for (time, events) in [(4.0, vec![press(true)]), (4.5, vec![]), (5.0, vec![]), (5.5, vec![]), (6.0, vec![]), (9.0, vec![])] {
-            frame(time, events);
-        }
-        assert_eq!(fired, [5.5]);
-    }
 
     #[test]
     fn known_file_managers_are_offered_once() {

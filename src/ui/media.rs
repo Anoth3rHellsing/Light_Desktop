@@ -471,7 +471,7 @@ mod tests {
         for (n, events) in frames.into_iter().enumerate() {
             let input = egui::RawInput { time: Some(n as f64 * gap), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 100.0))), ..Default::default() };
             let mut out = ctx.run_ui(input, |ui| {
-                let (_, down, to) = grab(ui, egui::Id::new("línea"), Rect::from_min_size(pos2(100.0, 48.0), vec2(100.0, 4.0)));
+                let (_, down, to) = grab(ui, egui::Id::unique("línea"), Rect::from_min_size(pos2(100.0, 48.0), vec2(100.0, 4.0)));
                 chosen.extend(to.filter(|_| !down));
             });
             out.textures_delta.clear();

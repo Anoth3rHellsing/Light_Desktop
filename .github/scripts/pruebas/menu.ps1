@@ -182,6 +182,13 @@ Picture 'menu-desconocida'
 Check 'menu-clic-en-el-escritorio' $gone (Menu).closed
 Bring $two; [void](OpenMenu $at); $w = [M]::Rect([IntPtr]$one); [T]::Click($w[0] + 30, $w[3] - 30); $gone = Gone
 Check 'menu-clic-en-otra-ventana' ($gone -and (Front) -ne [long][T]::ByTitle($title)) "$((Menu).closed) · delante: $(FrontName)"
+# Recién abierto, que es cuando el menú insiste en quedarse el teclado: con un clic fuera no debe.
+$stuck = 0; $why = @()
+foreach ($i in 1..6) {
+    Bring $two; $p = Near $at; [T]::RightClick($p[0], $p[1]); $opened = WaitFor { Up } 8
+    [T]::Click($w[0] + 30 + 9 * $i, $w[3] - 30); if (-not $opened -or -not (Gone)) { $stuck++; [T]::Tap(0x1B); [void](Gone) }; $why += (Menu).closed
+}
+Check 'menu-clic-fuera-seis-veces' ($stuck -eq 0) "$stuck se quedan · $($why -join ', ')"
 
 # --- La lista de salto, con el ratón y con el teclado ---
 Remove-Item $task -ErrorAction SilentlyContinue
@@ -240,7 +247,7 @@ Check 'menu-fijar-y-quitar' ($pinned -and $unpinned -and $kinds -eq 'jump jump t
 # --- Un hueco de la barra ---
 function Gap() { $last = @((State).shell.taskbar.buttons | Sort-Object { $_.rect[2] })[-1].rect; , @(($last[2] + 40), [int](($last[1] + $last[3]) / 2)) }
 Bring $one; $m = OpenMenu (Gap); Picture 'menu-hueco'
-Check 'menu-de-un-hueco' ($up -and (Kinds $m) -eq 'desktop tasks line settings' -and (Fits $m 'bottom')) "$(Kinds $m) · $fits"
+Check 'menu-de-un-hueco' ($up -and (Kinds $m) -eq 'desktop tasks line settings quit' -and (Fits $m 'bottom')) "$(Kinds $m) · $fits"
 Pick $m 'desktop'; $hidden = WaitFor { [M]::IsIconic([IntPtr]$one) -and [M]::IsIconic([IntPtr]$two) } 6; Start-Sleep -Seconds 1
 $m = OpenMenu (Gap); Pick $m 'desktop'; $shown = WaitFor { -not [M]::IsIconic([IntPtr]$one) -and -not [M]::IsIconic([IntPtr]$two) } 6
 Check 'menu-mostrar-el-escritorio' ($hidden -and $shown) "esconde: $hidden · devuelve: $shown"

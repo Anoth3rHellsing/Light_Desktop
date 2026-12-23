@@ -14,20 +14,18 @@ pub struct Category {
     pub name: &'static str,
     pub tagline: &'static str,
     pub color: [u8; 3],
-    /// Dos letras para el sello de la categoría.
-    pub sigil: &'static str,
 }
 
 pub const CATEGORIES: &[Category] = &[
-    Category { id: "work", name: "Trabajo", tagline: "Ofimática, reuniones y empresa", color: [0x5B, 0x9D, 0xFF], sigil: "TR" },
-    Category { id: "productivity", name: "Productividad", tagline: "Notas, tareas y utilidades", color: [0x6E, 0xE7, 0xD0], sigil: "PR" },
-    Category { id: "ai", name: "IA", tagline: "Asistentes y modelos", color: [0xC4, 0x9B, 0xFF], sigil: "IA" },
-    Category { id: "dev", name: "Desarrollo", tagline: "Código, terminales y datos", color: [0xF5, 0xB8, 0x4B], sigil: "DV" },
-    Category { id: "games", name: "Juegos", tagline: "Biblioteca y lanzadores", color: [0xFF, 0x7A, 0x6B], sigil: "JG" },
-    Category { id: "creative", name: "Creatividad", tagline: "Diseño, vídeo y audio", color: [0xFF, 0x8F, 0xC7], sigil: "CR" },
-    Category { id: "internet", name: "Internet", tagline: "Navegadores y mensajería", color: [0x7F, 0xD4, 0xFF], sigil: "IN" },
-    Category { id: "system", name: "Sistema", tagline: "Ajustes, drivers y mantenimiento", color: [0x9A, 0xA7, 0xB8], sigil: "SI" },
-    Category { id: "other", name: "Otros", tagline: "Sin clasificar todavía", color: [0x78, 0x82, 0x92], sigil: "OT" },
+    Category { id: "work", name: "Trabajo", tagline: "Ofimática, reuniones y empresa", color: [0x5B, 0x9D, 0xFF] },
+    Category { id: "productivity", name: "Productividad", tagline: "Notas, tareas y utilidades", color: [0x6E, 0xE7, 0xD0] },
+    Category { id: "ai", name: "IA", tagline: "Asistentes y modelos", color: [0xC4, 0x9B, 0xFF] },
+    Category { id: "dev", name: "Desarrollo", tagline: "Código, terminales y datos", color: [0xF5, 0xB8, 0x4B] },
+    Category { id: "games", name: "Juegos", tagline: "Biblioteca y lanzadores", color: [0xFF, 0x7A, 0x6B] },
+    Category { id: "creative", name: "Creatividad", tagline: "Diseño, vídeo y audio", color: [0xFF, 0x8F, 0xC7] },
+    Category { id: "internet", name: "Internet", tagline: "Navegadores y mensajería", color: [0x7F, 0xD4, 0xFF] },
+    Category { id: "system", name: "Sistema", tagline: "Ajustes, drivers y mantenimiento", color: [0x9A, 0xA7, 0xB8] },
+    Category { id: "other", name: "Otros", tagline: "Sin clasificar todavía", color: [0x78, 0x82, 0x92] },
 ];
 
 pub fn category(id: &str) -> &'static Category {
@@ -105,7 +103,6 @@ pub struct AppEntry {
     pub name: String,
     pub launch: Launch,
     pub target: String,
-    pub folder: String,
     pub source: Source,
     pub icon_key: String,
     pub auto_category: &'static str,
@@ -208,10 +205,6 @@ impl Catalog {
         self.apps = apps;
     }
 
-    pub fn count_in(&self, cfg: &AppsConfig, category_id: &str) -> usize {
-        self.apps.iter().filter(|a| a.visible(cfg) && a.category(cfg) == category_id).count()
-    }
-
     pub fn visible_count(&self, cfg: &AppsConfig) -> usize {
         self.apps.iter().filter(|a| a.visible(cfg)).count()
     }
@@ -311,7 +304,6 @@ pub fn build_catalog(raw: Vec<RawApp>) -> Vec<AppEntry> {
                 name: raw.name,
                 launch: raw.launch,
                 target: raw.target,
-                folder: raw.folder,
                 source: raw.source,
                 icon_key: raw.icon_key,
                 auto_category,

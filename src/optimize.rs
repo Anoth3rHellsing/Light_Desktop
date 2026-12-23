@@ -574,10 +574,21 @@ fn read_history() -> Vec<Past> {
     let mut list = text.and_then(|t| serde_json::from_str::<File>(&t).ok()).map(|f| f.entries).unwrap_or_default();
     for past in &mut list {
         past.name = accents(&past.name);
-        past.section = accents(&past.section);
-        past.when = past.when.replace('T', " ").chars().take(16).collect();
+        past.section = accents(if past.section == "Debloat" { "Apps de fábrica" } else { &past.section });
+        past.when = day_and_time(&past.when);
     }
     list
+}
+
+/// «2026-12-21T19:04:33» → «21 dic 2026, 19:04». Lo que no tenga esa forma se deja como está.
+fn day_and_time(when: &str) -> String {
+    const MONTHS: [&str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    let parts = || {
+        let (year, month) = (when.get(..4)?, when.get(5..7)?.parse::<usize>().ok()?);
+        let day: u32 = when.get(8..10)?.parse().ok()?;
+        Some(format!("{day} {} {year}, {}", MONTHS.get(month.checked_sub(1)?)?, when.get(11..16)?))
+    };
+    parts().unwrap_or_else(|| when.to_string())
 }
 
 /// `--optimize-read`: la lectura entera en JSON, para mirarla sin interfaz.
@@ -945,6 +956,15 @@ mod tests {
         view.phase = Phase::Ready;
         view.after_reading();
         view
+    }
+
+    #[test]
+    fn dates_are_written_as_people_do() {
+        assert_eq!(day_and_time("2026-12-21T19:04:33.12+01:00"), "21 dic 2026, 19:04");
+        assert_eq!(day_and_time("2026-01-03 08:10:00"), "3 ene 2026, 08:10");
+        for odd in ["", "ayer", "2026-13-01T10:00", "2026-12-21", "año 2026, día 3 ñ"] {
+            assert_eq!(day_and_time(odd), odd);
+        }
     }
 
     #[test]

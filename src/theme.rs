@@ -204,6 +204,18 @@ pub fn rounded(radius: f32) -> f32 {
     if style() == UiStyle::Graphite { 0.0 } else { radius }
 }
 
+static BUSY_WALLPAPER: AtomicBool = AtomicBool::new(false);
+
+/// Relieve y Planetario llevan cuerpos con borde: a través de una tarjeta estorban al leer.
+pub fn set_wallpaper(style: WallpaperStyle) {
+    BUSY_WALLPAPER.store(matches!(style, WallpaperStyle::Terrain | WallpaperStyle::Planets), Ordering::Relaxed);
+}
+
+/// La opacidad de una tarjeta que va directamente sobre el fondo.
+pub fn over_wallpaper(base: f32) -> f32 {
+    if BUSY_WALLPAPER.load(Ordering::Relaxed) { base.max(0.84) } else { base }
+}
+
 /// Opacidad real de un panel que en el estilo original tendría `base`.
 pub fn panel_opacity(base: f32) -> f32 {
     panel_opacity_of(style(), base)

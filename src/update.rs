@@ -323,18 +323,20 @@ pub fn download(source: &Source, asset: &Asset, max: usize, fetch: Fetch) -> Res
     Ok(body)
 }
 
-/// Baja el ejecutable de una versión y lo da por bueno solo si su SHA-256 es el publicado.
-pub fn fetch_verified(source: &Source, release: &Release, fetch: Fetch) -> Result<Vec<u8>, String> {
-    let exe = release.exe.as_ref().ok_or_else(|| format!("la versión {} no trae {ASSET}", release.tag))?;
-    let sums = release.sums.as_ref().ok_or_else(|| format!("la versión {} no trae {SUMS}: no se instala sin poder comprobarla", release.tag))?;
-    let sums = download(source, sums, MAX_SUMS, fetch)?;
-    let expected = expected_hash(&String::from_utf8_lossy(&sums), ASSET).ok_or_else(|| format!("{SUMS} no dice nada de {ASSET}"))?;
-    let bytes = download(source, exe, MAX_EXE, fetch)?;
+/// Baja el ejecutable de una versión y lo da por bueno solo si su SHA-256 es el publicado. El fallo
+/// dice también si fue de la descarga, y entonces puede ir bien dentro de un rato.
+pub fn fetch_verified(source: &Source, release: &Release, fetch: Fetch) -> Result<Vec<u8>, (String, bool)> {
+    let (bad, network) = (|e: String| (e, false), |e: String| (e, true));
+    let exe = release.exe.as_ref().ok_or_else(|| bad(format!("la versión {} no trae {ASSET}", release.tag)))?;
+    let sums = release.sums.as_ref().ok_or_else(|| bad(format!("la versión {} no trae {SUMS}: no se instala sin poder comprobarla", release.tag)))?;
+    let sums = download(source, sums, MAX_SUMS, fetch).map_err(network)?;
+    let expected = expected_hash(&String::from_utf8_lossy(&sums), ASSET).ok_or_else(|| bad(format!("{SUMS} no dice nada de {ASSET}")))?;
+    let bytes = download(source, exe, MAX_EXE, fetch).map_err(network)?;
     if sha256_hex(&bytes) != expected {
-        return Err("el ejecutable descargado no coincide con su suma SHA-256: se descarta".into());
+        return Err(bad("el ejecutable descargado no coincide con su suma SHA-256: se descarta".into()));
     }
     if bytes.len() < 4096 || !bytes.starts_with(EXE_MAGIC) {
-        return Err("lo descargado no es un programa para este sistema".into());
+        return Err(bad("lo descargado no es un programa para este sistema".into()));
     }
     Ok(bytes)
 }
@@ -407,6 +409,14 @@ const MAX_OLD: usize = 32;
 
 fn old_names(exe: &Path) -> impl Iterator<Item = PathBuf> + '_ {
     (0..MAX_OLD).map(move |n| sibling(exe, &if n == 0 { ".old".to_string() } else { format!(".old{n}") }))
+}
+
+/// ¿Se puede escribir junto al programa?
+fn room(exe: &Path) -> Result<(), String> {
+    let new = sibling(exe, ".new");
+    let tried = std::fs::write(&new, b"");
+    let _ = std::fs::remove_file(&new);
+    tried.map_err(|e| format!("no se puede escribir junto al programa ({e})"))
 }
 
 /// Deja `bytes` en el sitio de `exe`. Windows permite renombrar un programa en marcha: el actual
@@ -545,12 +555,15 @@ pub struct Status {
     pub latest: Option<String>,
     pub error: Option<String>,
     pub needs_token: bool,
+    /// Falló por la red: tiene sentido volver a probar pronto. Lo demás seguiría fallando igual, y
+    /// cada intento baja el programa entero.
+    pub retry_soon: bool,
     pub checked: Option<chrono::DateTime<chrono::Local>>,
 }
 
 impl Default for Status {
     fn default() -> Self {
-        Self { phase: Phase::Idle, latest: None, error: None, needs_token: false, checked: None }
+        Self { phase: Phase::Idle, latest: None, error: None, needs_token: false, retry_soon: false, checked: None }
     }
 }
 
@@ -608,7 +621,7 @@ pub fn run(source: &Source, current: &Version, install_it: bool, exe: &Path, fet
         Ok(Some(release)) => release,
         Ok(None) => return Status { phase: Phase::UpToDate, checked: now(), ..Default::default() },
         Err(error) => {
-            return Status { phase: Phase::Failed, error: Some(error.message().to_string()), needs_token: matches!(error, CheckError::NeedsToken(_)), checked: now(), latest: None }
+            return Status { phase: Phase::Failed, error: Some(error.message().to_string()), needs_token: matches!(error, CheckError::NeedsToken(_)), retry_soon: true, checked: now(), latest: None }
         }
     };
     let latest = Some(release.version.to_string());
@@ -619,12 +632,21 @@ pub fn run(source: &Source, current: &Version, install_it: bool, exe: &Path, fet
         return Status { phase: Phase::Available, latest, checked: now(), ..Default::default() };
     }
     set(Status { phase: Phase::Downloading, latest: latest.clone(), ..Default::default() });
-    match fetch_verified(source, &release, fetch).and_then(|bytes| install(&bytes, exe)) {
+    // Lo que no depende de la red se mira antes de bajar nada, y no se repite cada media hora.
+    let failed = |error, retry_soon| Status { phase: Phase::Failed, latest: latest.clone(), error: Some(error), retry_soon, checked: now(), needs_token: false };
+    if let Err(error) = room(exe) {
+        return failed(error, false);
+    }
+    let bytes = match fetch_verified(source, &release, fetch) {
+        Ok(bytes) => bytes,
+        Err((error, network)) => return failed(error, network),
+    };
+    match install(&bytes, exe) {
         Ok(old) => {
             crate::trial::begin(exe, &release.version.to_string(), &old);
             Status { phase: Phase::Ready, latest, checked: now(), ..Default::default() }
         }
-        Err(error) => Status { phase: Phase::Failed, latest, error: Some(error), checked: now(), needs_token: false },
+        Err(error) => failed(error, false),
     }
 }
 
@@ -752,6 +774,7 @@ mod tests {
         let exe = temp_exe("suma");
         let status = run(&Source::new(None, None), &v("0.1.0"), true, &exe, &|url, headers, max| fake.fetch(url, headers, max), &|_| {});
         assert_eq!(status.phase, Phase::Failed);
+        assert!(!status.retry_soon, "volver a bajarlo daría lo mismo");
         assert!(status.error.unwrap().contains("SHA-256"));
         assert_eq!(std::fs::read(&exe).unwrap(), b"version vieja");
         assert!(!sibling(&exe, ".old").exists() && !sibling(&exe, ".new").exists());

@@ -166,19 +166,37 @@ fn stack_height(count: usize, max_rows: usize) -> f32 {
 /// Cuántas filas puede enseñar cada grupo para que quepan todos en esas columnas. Lo que no se ve
 /// de un grupo sigue ahí, con la rueda.
 fn rows_that_fit(counts: &[usize], height: f32, columns: usize) -> usize {
-    let fits = |rows: usize| {
-        let (mut used, mut y) = (1, 0.0);
-        for count in counts {
-            let h = stack_height(*count, rows);
-            if y + h > height && y > 0.0 {
-                used += 1;
-                y = 0.0;
-            }
-            y += h + GAP;
+    (1..=MAX_ROWS).rev().find(|rows| columns_for(counts, height, *rows) <= columns).unwrap_or(1)
+}
+
+/// Las columnas que hacen falta para enseñar todos los grupos con esas filas como mucho.
+fn columns_for(counts: &[usize], height: f32, rows: usize) -> usize {
+    let (mut used, mut y) = (1, 0.0);
+    for count in counts {
+        let h = stack_height(*count, rows);
+        if y + h > height && y > 0.0 {
+            used += 1;
+            y = 0.0;
         }
-        used <= columns
-    };
-    (1..=MAX_ROWS).rev().find(|rows| fits(*rows)).unwrap_or(1)
+        y += h + GAP;
+    }
+    used
+}
+
+/// El ancho que necesitan los iconos para que salgan todos los grupos.
+pub fn width_wanted(items: &[DesktopItem], height: f32) -> f32 {
+    let counts: Vec<usize> = DESKTOP_GROUPS.iter().map(|group| items.iter().filter(|item| item.group == *group).count()).filter(|count| *count > 0).collect();
+    if counts.is_empty() { 0.0 } else { columns_for(&counts, height, 1) as f32 * (STACK_W + GAP) - GAP }
+}
+
+/// Los grupos que caben enteros. Si no caben todos ni con una fila, los últimos se juntan en uno: ahí
+/// se llega con la rueda, y nada se queda sin salir.
+fn fit_groups(counts: &[usize], height: f32, columns: usize) -> usize {
+    if columns_for(counts, height, 1) <= columns {
+        return counts.len();
+    }
+    let merged = |keep: usize| counts[..keep].iter().copied().chain([counts[keep..].iter().sum()]).collect::<Vec<_>>();
+    (0..counts.len() - 1).rev().find(|keep| columns_for(&merged(*keep), height, 1) <= columns).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------
@@ -324,7 +342,7 @@ impl IconsUi {
     }
 
     /// Lo que han contestado las operaciones y lo que ha aparecido desde el último dibujo.
-    fn catch_up(&mut self, shared: &Arc<Shared>, items: &[DesktopItem], order: &[&str]) {
+    fn catch_up(&mut self, shared: &Arc<Shared>, items: &[DesktopItem], groups: &Groups, order: &[&str]) {
         for done in std::mem::take(&mut *DONE.lock()) {
             match done {
                 DeskDone::Rename(path) => {
@@ -352,7 +370,7 @@ impl IconsUi {
             if let Some(item) = items.iter().find(|item| item.path.eq_ignore_ascii_case(path)) {
                 self.christen = None;
                 self.start_rename(item);
-                self.show(items, &item.path);
+                self.show(groups, &item.path);
             } else if since.elapsed() > PATIENCE {
                 self.christen = None;
             }
@@ -364,7 +382,7 @@ impl IconsUi {
                 self.selection.cursor = new.first().cloned();
                 self.selection.anchor = self.selection.cursor.clone();
                 if let Some(path) = self.selection.cursor.clone() {
-                    self.show(items, &path);
+                    self.show(groups, &path);
                 }
                 self.selection.chosen = new;
             }
@@ -398,12 +416,17 @@ impl IconsUi {
     }
 
     /// Coloca el grupo de ese elemento de forma que se vea.
-    fn show(&mut self, items: &[DesktopItem], path: &str) {
-        let Some(item) = items.iter().find(|item| item.path == path) else { return };
-        let at = items.iter().filter(|other| other.group == item.group).position(|other| other.path == path).unwrap_or(0);
-        self.scroll.insert(item.group, at / COLS);
+    fn show(&mut self, groups: &Groups, path: &str) {
+        for (group, members) in groups {
+            if let Some(at) = members.iter().position(|item| item.path == path) {
+                self.scroll.insert(group, at / COLS);
+            }
+        }
     }
 }
+
+/// Cada grupo con lo suyo, como se va a dibujar.
+type Groups<'a> = Vec<(&'static str, Vec<&'a DesktopItem>)>;
 
 /// Las rutas del último dibujo.
 static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -414,10 +437,17 @@ static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monitor: usize, origin: [i32; 2], area: Rect, limit: f32, background: &egui::Response, accent: Color32) {
     let ctx = ui.ctx().clone();
     let items = shared.desktop_items.read().clone();
-    let groups: Vec<(&'static str, Vec<&DesktopItem>)> =
+    let mut groups: Groups =
         DESKTOP_GROUPS.iter().map(|group| (*group, items.iter().filter(|item| item.group == *group).collect::<Vec<_>>())).filter(|(_, members)| !members.is_empty()).collect();
+    let columns = (((limit - area.left() + GAP) / (STACK_W + GAP)).floor() as usize).max(1);
+    let counts = |groups: &Groups| groups.iter().map(|(_, members)| members.len()).collect::<Vec<usize>>();
+    let keep = fit_groups(&counts(&groups), area.height(), columns);
+    if keep < groups.len() {
+        let rest = groups.split_off(keep).into_iter().flat_map(|(_, members)| members).collect();
+        groups.push((if keep == 0 { "Escritorio" } else { "Lo demás" }, rest));
+    }
     let order: Vec<&str> = groups.iter().flat_map(|(_, members)| members.iter().map(|item| item.path.as_str())).collect();
-    state.catch_up(shared, &items, &order);
+    state.catch_up(shared, &items, &groups, &order);
     *KNOWN.lock() = order.iter().map(|path| path.to_string()).collect();
 
     // En la vista previa de Linux no hay quien dé el teclado a la ventana.
@@ -488,9 +518,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
     }
 
     // --- Los grupos --------------------------------------------------------------------------
-    let columns = (((limit - area.left() + GAP) / (STACK_W + GAP)).floor() as usize).max(1);
-    let counts: Vec<usize> = groups.iter().map(|(_, members)| members.len()).collect();
-    let rows = rows_that_fit(&counts, area.height(), columns);
+    let rows = rows_that_fit(&counts(&groups), area.height(), columns);
     let over = platform::desktop_over();
     let tone = if focused { accent } else { theme::text_dim() };
     let p = ui.painter().clone();
@@ -505,12 +533,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
             x += STACK_W + GAP;
             y = area.top();
         }
-        if x + STACK_W > limit {
-            break;
-        }
         let rect = Rect::from_min_size(pos2(x, y), vec2(STACK_W, height));
         y += height + GAP;
-        components::panel(&p, rect, 0.50);
+        components::panel(&p, rect, theme::over_wallpaper(0.50));
         components::section_header(&p, rect, group, accent);
         p.text(pos2(rect.right() - 16.0, rect.top() + 20.0), Align2::RIGHT_CENTER, members.len().to_string(), theme::body(11.5), theme::text_faint());
 
@@ -911,5 +936,16 @@ mod tests {
         let height = 2.0 * stack_height(12, 2) + GAP;
         assert_eq!(rows_that_fit(&[12, 12, 12, 12], height, 2), 2);
         assert_eq!(rows_that_fit(&[50; 8], 300.0, 1), 1, "ni así caben: se enseña lo que se pueda");
+        // Lo que no cabe ni con una fila se junta en el último grupo: no falta nadie.
+        let counts = [6, 2, 1, 1, 1, 1, 1];
+        for (height, columns) in [(700.0, 1), (640.0, 1), (460.0, 1), (460.0, 2), (200.0, 1), (100.0, 1)] {
+            let keep = fit_groups(&counts, height, columns);
+            let mut shown = counts[..keep].to_vec();
+            if keep < counts.len() {
+                shown.push(counts[keep..].iter().sum());
+            }
+            assert_eq!(shown.iter().sum::<usize>(), 13);
+            assert!(columns_for(&shown, height, rows_that_fit(&shown, height, columns)) <= columns, "{height} {columns} {shown:?}");
+        }
     }
 }

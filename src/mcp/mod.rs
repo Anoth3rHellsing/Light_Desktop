@@ -603,7 +603,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                 state["shell"]["panel"] = json!({
                     "monitor": shared.panel_monitor(),
                     "closed": *shared.panel_closed.lock(),
-                    "output": info.output.is_some(),
+                    "output": info.output,
                     "network": info.network.is_some(),
                     "brightness": info.brightness.map(|level| (level * 100.0).round() as u32),
                     "bluetooth": info.bluetooth.as_ref().map(|b| b.on),

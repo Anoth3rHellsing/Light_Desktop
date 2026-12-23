@@ -108,7 +108,6 @@ pub struct AgentSession {
     pub prompt: String,
     pub tasks: Vec<TaskItem>,
     pub tools_used: u32,
-    pub started: Instant,
     pub updated: Instant,
 }
 
@@ -544,7 +543,6 @@ impl WidgetStore {
                     prompt: String::new(),
                     tasks: Vec::new(),
                     tools_used: 0,
-                    started: now,
                     updated: now,
                 });
                 self.sessions.len() - 1

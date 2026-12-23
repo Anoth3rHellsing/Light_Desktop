@@ -6,6 +6,11 @@ Lleva dentro un servidor **MCP** local: Claude Code y cualquier otra aplicación
 
 ![Escritorio con la barra, los iconos agrupados y los widgets](docs/escritorio.jpg)
 
+- **Para quién es:** quien quiera un escritorio más ordenado y a la vista, sin saber nada de lo que lleva dentro.
+- **Qué cambia en Windows:** esconde la barra de tareas mientras está abierto y pone la suya, arriba o abajo. No mueve tus archivos ni pide permisos de administrador.
+- **Cómo se sale:** clic derecho en la barra › *Salir de LightDesktop…* La barra de Windows vuelve en el acto.
+- **Cómo se quita:** ahí mismo, o desde *Aplicaciones instaladas* de Windows. Ver [Desinstalar](#desinstalar).
+
 > Las capturas de este README salen de la vista previa de desarrollo con datos de ejemplo (`--demo`). Las de Windows real las genera la CI en cada commit: están en la rama [`ci-results`](../../tree/ci-results).
 
 ## Qué hace
@@ -35,11 +40,17 @@ Lleva dentro un servidor **MCP** local: Claude Code y cualquier otra aplicación
 ## Instalar
 
 1. Descarga `LightDesktop.exe` de [Releases](../../releases) (las versiones son las `v*`; la prerelease `ci-latest` es siempre la última compilación de `main`, para probar lo más reciente).
-2. Ábrelo. La primera vez lee tus aplicaciones y te pregunta dos cosas: si sustituye la barra de tareas y si se instala en tu perfil para arrancar con Windows.
+2. Ábrelo. La primera vez lee tus aplicaciones y te pregunta si sustituye la barra de tareas, dónde la quieres y si se instala en tu perfil para arrancar con Windows. En un equipo modesto ofrece además [LowEnd](#lowend).
 
 Es un único ejecutable, sin instalador ni permisos de administrador. «Instalar» significa copiarse a `%LOCALAPPDATA%\Programs\LightDesktop`, crear un acceso en el menú Inicio y añadirse al inicio de sesión. Los ajustes viven en `%APPDATA%\LightDesktop`.
 
 Windows SmartScreen avisará al abrirlo porque el ejecutable no está firmado: *Más información › Ejecutar de todas formas*.
+
+### Desinstalar
+
+En *Ajustes de Windows › Aplicaciones instaladas › LightDesktop*, o dentro del programa en Director › Ajustes › Salir › *Mantén pulsado para quitarlo de este equipo*. Se cierra, vuelve la barra de Windows y se quitan el programa, su acceso directo, el inicio con Windows y el modo shell.
+
+Se quedan tus ajustes (`%APPDATA%\LightDesktop`, que puedes borrar) y lo que hayas cambiado en Optimizar: si lo quieres como estaba, deshazlo antes en su Historial. Si abriste el mantenimiento alguna vez, su copia en `Program Files` se quita con `LightDesktop.exe --toolkit-remove`, como administrador y antes de desinstalar.
 
 ### Si algo va mal
 
@@ -49,7 +60,7 @@ LightDesktop oculta la barra de tareas de Windows y la devuelve al cerrarse, tam
 LightDesktop.exe --restore
 ```
 
-Para salir: Director › Ajustes › *Mantén pulsado para salir*.
+Para salir: Director › Ajustes › Salir, o clic derecho en la barra.
 
 Los ajustes se guardan en `config.json`, en la carpeta de datos (`%APPDATA%\LightDesktop`). `config.bak.json` es la última configuración buena: se usa sola si la otra se estropea.
 
@@ -61,7 +72,7 @@ LightDesktop.exe                 Inicia LightDesktop
   --open <pestaña>               Arranca con el Director abierto (director, biblioteca, agentes, dispositivo, ajustes)
   --no-shell                     No toca la barra de Windows ni reserva espacio en pantalla
   --restore                      Devuelve la barra de tareas de Windows
-  --install / --uninstall        Instala o desinstala en tu perfil
+  --install / --uninstall        Instala en tu perfil, o cierra LightDesktop y lo quita del equipo
   --shell                        Arranca como shell de Windows si Explorer no está en marcha (experimental)
   --shell-try                    Lo prueba como shell sin dejar nada cambiado
   --shell-install / --shell-uninstall   Apunta o quita LightDesktop como shell de este usuario
@@ -102,7 +113,7 @@ La pestaña **Optimizar** del Director limpia, ajusta y deshace sin salir de Lig
 
 ## Mantenimiento: Another's Toolbox
 
-LightDesktop lleva dentro [Another's Toolbox](https://github.com/Anoth3rHellsing/EmiToolkit) (Emi Toolkit) 0.4.0: limpieza de disco, optimización de Windows 11, telemetría, programas de inicio, informe de salud y un historial para deshacer. Se abre desde Director › Dispositivo › *Mantenimiento*, buscándolo en la Biblioteca o con `LightDesktop.exe --toolkit`.
+LightDesktop lleva dentro [Another's Toolbox](https://github.com/Anoth3rHellsing/EmiToolkit) (Emi Toolkit) 0.4.0: limpieza de disco, optimización de Windows 11, telemetría, programas de inicio, informe de salud y un historial para deshacer. Se abre desde Director › Optimizar › *Todas las herramientas*, buscándolo en la Biblioteca o con `LightDesktop.exe --toolkit`.
 
 - **LightDesktop sigue sin ser administrador.** Al abrirlo, Windows pide permiso solo para el Toolkit, que corre en su propio proceso y con su propia ventana.
 - **Su copia vive en `Program Files\LightDesktop\Toolkit`**, donde solo escriben los administradores. Si alguien la cambia, o si LightDesktop se actualiza con otra versión, se rehace al abrirlo.
@@ -112,91 +123,9 @@ LightDesktop lleva dentro [Another's Toolbox](https://github.com/Anoth3rHellsing
 
 ![Pestaña Agentes: sesiones de Claude Code, widgets externos y cómo conectarse](docs/agentes.jpg)
 
-LightDesktop escucha solo en `127.0.0.1` (puerto 47821 por defecto). La pestaña **Agentes** del Director tiene estos mismos fragmentos con tu puerto y tu ruta, listos para copiar.
+Si usas Claude Code u otro asistente que hable MCP, sus tareas, su progreso y sus avisos salen en el escritorio. También puede publicar ahí cualquier programa con una petición HTTP local. La pestaña **Agentes** del Director trae los fragmentos listos para copiar, y el detalle está en [docs/agentes.md](docs/agentes.md).
 
-### Claude Code: tareas en vivo (hooks)
-
-Con esto en `~/.claude/settings.json` (en Windows, `%USERPROFILE%\.claude\settings.json`), cada sesión de Claude Code aparece en el escritorio con su proyecto, lo que está haciendo y su lista de tareas, sin que el modelo tenga que hacer nada:
-
-```json
-{
-  "hooks": {
-    "SessionStart":     [{ "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }],
-    "PreToolUse":       [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }],
-    "PostToolUse":      [{ "matcher": "*", "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }],
-    "TaskCreated":      [{ "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }],
-    "TaskCompleted":    [{ "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }],
-    "Notification":     [{ "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }],
-    "Stop":             [{ "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }],
-    "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe", "args": ["hook"] }] }]
-  }
-}
-```
-
-El hook solo observa: lee el evento, lo reenvía a LightDesktop y termina con código 0 sin escribir nada, así que no aprueba ni bloquea ninguna herramienta. Si LightDesktop está cerrado, no hace nada. El texto de tus prompts solo se muestra si lo dejas activado en Ajustes › MCP.
-
-El ejecutable va en `command` y `hook` en `args`: así Claude Code lo lanza directamente, sin Git Bash ni PowerShell de por medio, y no aparece ninguna ventana de comandos en cada acción. Tampoco hacen falta comillas si la ruta tiene espacios.
-
-**Si ves ventanas de comandos que se abren y se cierran** cada vez que Claude Code hace algo, tienes el fragmento antiguo (`"command": "…LightDesktop.exe hook"`, todo junto): sustitúyelo por este. La pestaña Agentes avisa cuando lo detecta. La forma con `args` necesita un Claude Code reciente.
-
-### Claude Code: herramientas MCP
-
-```
-claude mcp add --transport http --scope user lightdesktop http://127.0.0.1:47821/mcp
-```
-
-Con esto Claude puede usar:
-
-| Herramienta | Para qué |
-|---|---|
-| `widget_set` | Crear o actualizar un widget: lista de tareas, progreso, métrica o texto |
-| `widget_remove`, `widget_list` | Quitar un widget; ver lo que hay publicado |
-| `notify` | Un aviso breve en el escritorio |
-| `system_status` | CPU, memoria, discos, batería, salud y uso de hoy |
-| `apps_list`, `app_set_category` | Consultar el catálogo y recolocar apps mal clasificadas |
-| `app_launch` | Abrir una app. Desactivado salvo que lo permitas en Ajustes › MCP |
-| `wallpaper_set` | Cambiar el fondo o el color de acento |
-
-### Claude Desktop y otros clientes MCP
-
-Para clientes que solo aceptan servidores por línea de comandos, el propio ejecutable hace de puente stdio:
-
-```json
-{
-  "mcpServers": {
-    "lightdesktop": {
-      "command": "C:/Users/TU_USUARIO/AppData/Local/Programs/LightDesktop/LightDesktop.exe",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-En Claude Code, lo mismo sería `claude mcp add --transport stdio --scope user lightdesktop -- "C:/ruta/LightDesktop.exe" mcp`.
-
-### Cualquier otra aplicación
-
-Sin MCP, basta una petición HTTP local. En PowerShell:
-
-```powershell
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:47821/api/widget -ContentType 'application/json' -Body '{"id":"backup","title":"Copia de seguridad","progress":0.4}'
-```
-
-| Ruta | |
-|---|---|
-| `POST /api/widget` | Crea o actualiza un widget (mismos campos que `widget_set`) |
-| `POST /api/notify` | Muestra un aviso: `{"title": "...", "message": "..."}` |
-| `POST /api/hook` | Recibe un evento de hook de Claude Code |
-| `POST /api/open` | Abre el Director; opcional `{"tab": "library"}`, o `"windows"` para el selector de ventanas |
-| `POST /api/close` | Cierra el Director |
-| `POST /api/update` | Actualizaciones: `{"action": "check"}`, `"install"` o `"restart"` (reinicia para usar la versión ya instalada) |
-| `GET /api/state` | Widgets, sesiones, estado del sistema, actualizaciones e iconos de la bandeja propia en JSON |
-| `POST /mcp` | MCP por HTTP (JSON-RPC) |
-
-Seguridad: el servidor no acepta conexiones de fuera del equipo ni de otras cuentas de Windows abiertas en él, solo atiende a quien lo llama `127.0.0.1`, `localhost` o `[::1]` (cabecera `Host`), rechaza las peticiones que lleguen desde una página web de fuera (cabecera `Origin`), limita el tamaño y la duración de cada petición, y admite un token opcional (Ajustes › MCP) que entonces hay que enviar como `Authorization: Bearer …`.
-
-**Sobre «Claude Duet» y otros asistentes:** LightDesktop no depende de ningún producto concreto. Todo lo que hable MCP (HTTP o stdio) o pueda hacer un `POST` local puede publicar widgets. La integración que está hecha a medida y probada con eventos reales es la de Claude Code mediante hooks.
+Solo escucha en tu equipo. Si no usas ninguno, no verás nada de esto en el escritorio, y se puede apagar en Ajustes › Agentes y MCP.
 
 ## Dispositivo
 
@@ -252,7 +181,7 @@ Lo que no puede hacer nadie desde fuera: dibujar sobre un juego en **pantalla co
 
 ### Clic derecho en la barra
 
-En una ventana, un grupo o una aplicación fijada salen sus tareas y archivos recientes, y debajo abrir otra ventana, fijarla o quitarla, minimizar y cerrar. En un hueco: mostrar el escritorio, Administrador de tareas y ajustes de la barra. Se maneja también con flechas, Intro y Escape. Mayús+clic en un botón abre otra ventana de esa aplicación.
+En una ventana, un grupo o una aplicación fijada salen sus tareas y archivos recientes, y debajo abrir otra ventana, fijarla o quitarla, minimizar y cerrar. En un hueco: mostrar el escritorio, Administrador de tareas, ajustes de la barra y salir de LightDesktop. Se maneja también con flechas, Intro y Escape. Mayús+clic en un botón abre otra ventana de esa aplicación.
 
 ## Teclado
 
@@ -264,33 +193,9 @@ Con Explorer debajo, `Win+1…9`, `Win+Espacio`, `Win+V` y `Win+Mayús+S` siguen
 
 ## Rendimiento y modo juego
 
-**Lo que cuesta medir.** La medición vive en hilos de fondo que duermen casi todo el tiempo: una vez por segundo se leen CPU, memoria y red; la GPU cada 2 s, la temperatura cada 10 s, los discos cada 20 s, y la lista de procesos solo mientras tienes abierta la pestaña Dispositivo. Las ventanas no se sondean: Windows avisa cuando cambian, y hay un repaso de respaldo cada 4 s. `LightDesktop.exe --bench` cronometra cada una de esas lecturas en tu equipo y calcula lo que suman por segundo; la CI lo ejecuta en Windows real y guarda el resultado en `bench.json`.
+La medición duerme casi todo el tiempo y Windows avisa cuando algo cambia. Lo que de verdad gasta es el fondo animado: se detiene cuando algo lo tapa, con un juego delante, con batería o sin tarjeta gráfica. Si quieres ahorrar, baja sus imágenes por segundo o usa uno estático.
 
-En la máquina de la CI (Windows Server virtual, 2 núcleos), en dos ejecuciones, salió esto:
-
-| Ritmo | Trabajo de fondo por segundo | De un núcleo |
-|---|---|---|
-| Normal | 3,2 – 7,5 ms | 0,3 – 0,8 % |
-| Normal, con la pestaña Dispositivo abierta | 4,5 – 9,8 ms | 0,5 – 1 % |
-| Juego abierto, *medir despacio* (10 s) | 0,3 – 0,6 ms | 0,03 – 0,06 % |
-| Juego abierto, *no medir* | 0,03 – 0,07 ms | menos de 0,01 % |
-
-Lo que más pesa a ritmo normal no es leer la CPU ni la GPU (0,5 – 1,5 ms y menos de 0,1 ms por lectura), sino la red (1,5 – 3 ms por lectura) y el repaso del catálogo de aplicaciones (140 – 370 ms cada 3 minutos). Son tiempos de reloj, así que el coste real de CPU es igual o menor.
-
-**Lo que cuesta dibujar** es otra partida, y la mayor: el fondo animado (a 30 fps por defecto). Ya se detenía cuando una ventana maximizada lo tapaba o al tirar de batería. En la misma máquina de la CI, que no tiene tarjeta gráfica y dibuja por software (el peor caso posible), el proceso entero gastó 17 s de CPU en 10 s con el fondo animándose y 1,7 s con un juego delante: diez veces menos. En un PC con GPU el dibujo lo hace la tarjeta y esas cifras absolutas no valen; lo que sí vale es la proporción y la conclusión: si quieres ahorrar, baja los fps del fondo o usa uno estático antes que tocar la medición.
-
-**Frente a Explorer.** Medido con `.github/scripts/comparativa.ps1` en la máquina de la CI (Windows Server 2025, 2 hilos, sin tarjeta gráfica), tres rondas, valor central:
-
-| Con el escritorio a la vista | Solo Windows | LightDesktop encima | LightDesktop en su lugar |
-|---|---|---|---|
-| Memoria propia del escritorio | 87 MB | 120 MB | 40 MB |
-| Memoria reservada | 115 MB | 405 MB | 300 MB |
-| Procesos | 4 | 5 | 3 |
-| CPU, dibujando por software | 0,1 % | 36 % | 38 % |
-| CPU, con una ventana maximizada delante | 0 % | 8 % | 8 % |
-| Sale en pantalla en | 0,25 s | 0,7 s (además de Explorer) | 0,9 s |
-
-La CPU de esa tabla es casi toda dibujo sin tarjeta gráfica: la medición de fondo gasta un 0,2 %. Falta medirlo en un PC con GPU. Sin tarjeta gráfica el fondo se queda quieto a propósito. Para repetirla: `gh workflow run ci.yml -f solo=comparativa`.
+Los números, y la comparación con Explorer, están en [docs/rendimiento.md](docs/rendimiento.md).
 
 **Modo juego** (*Ajustes › Rendimiento › Con un juego abierto*):
 
@@ -310,15 +215,7 @@ Mientras el juego es la ventana activa, además: el fondo animado se queda quiet
 - La GPU no se mide; CPU y memoria, cada 15 s. Los widgets Sistema y Salud no salen en el escritorio; siguen en Director › Dispositivo.
 - Con algo a pantalla completa no se mide nada, la barra se aparta del todo y LightDesktop baja su prioridad y devuelve a Windows la memoria que no usa.
 
-No cambia tus ajustes: al apagarlo vuelven como estaban. En la máquina de la CI (2 hilos, dibujando por software):
-
-| CPU de LightDesktop | Normal | LowEnd |
-|---|---|---|
-| Escritorio a la vista | 8 – 9,5 % | 0,3 % |
-| Una ventana delante | 1 – 1,2 % | 0,1 – 0,2 % |
-| Un juego delante | 1 – 1,1 % | menos de 0,5 % |
-
-No se ha probado en un equipo antiguo de verdad.
+No cambia tus ajustes: al apagarlo vuelven como estaban. En la máquina de pruebas, el escritorio a la vista pasa de gastar entre un 8 y un 9,5 % de CPU a un 0,3 %. No se ha probado en un equipo antiguo de verdad.
 
 ## Bandeja del sistema (experimental)
 
@@ -393,7 +290,7 @@ Si necesitas algo de esto, usa LightDesktop encima de Explorer, que es como vien
 
 ## Actualizaciones
 
-*Ajustes › Inicio y actualizaciones.* LightDesktop mira cada seis horas (y poco después de arrancar) si hay una [release](../../releases) `vX.Y.Z` más nueva que la que tienes. Cada commit que llega a `main` y pasa todas las pruebas en Windows [sale solo como release](#ci-y-versiones), así que la aplicación instalada sigue al repositorio. Las compilaciones de prueba (`ci-latest`, `ci-dev`) y las versiones previas (`v1.0.0-beta.1`) no cuentan.
+*Ajustes › Inicio y actualizaciones.* LightDesktop mira cada seis horas (y poco después de arrancar) si hay una [release](../../releases) `vX.Y.Z` más nueva que la que tienes. Cada commit que llega a `main` y pasa todas las pruebas en Windows [sale solo como release](docs/compilar.md#ci-y-versiones), así que la aplicación instalada sigue al repositorio. Las compilaciones de prueba (`ci-latest`, `ci-dev`) y las versiones previas (`v1.0.0-beta.1`) no cuentan.
 
 | Modo | |
 |---|---|
@@ -422,31 +319,15 @@ Lo que no hace: el ejecutable no va firmado, así que la suma SHA-256 protege de
 ## Limitaciones conocidas
 
 - **Por defecto no es el shell de Windows.** Explorer sigue ejecutándose por debajo; LightDesktop se pone encima del escritorio y oculta la barra de tareas. Es deliberado: si LightDesktop falla, Windows sigue funcionando. Existe un [modo shell](#modo-shell-experimental) experimental, todavía incompleto.
-- **Varios monitores:** cada pantalla tiene su barra (con sus ventanas) y su fondo; los iconos y los widgets van en la que elijas en Ajustes, y el Director se abre donde esté el cursor. La escala por monitor se respeta, pero las combinaciones con escalas distintas son las menos probadas.
+- **Varios monitores:** cada pantalla tiene su fondo y, si quieres, su barra (con sus ventanas), con su resolución y su escala, también en vertical o a la izquierda de la principal. Los iconos y los widgets van en la que elijas en Ajustes, y el Director se abre donde esté el cursor. Se pueden enchufar, quitar o cambiar de principal en marcha, aunque entonces la barra de Windows puede asomar un instante. Una aplicación a pantalla completa solo tapa la barra de su monitor. La CI lo prueba con monitores virtuales a distinta escala; con pantallas de verdad, todavía no.
 - **La bandeja del sistema propia es experimental y viene apagada.** Sin ella, los botones de la derecha abren el centro de notificaciones (`Win+N`), los ajustes rápidos (`Win+A`) y muestran un momento la barra de Windows para llegar a los iconos de segundo plano. Con ella (ver [Bandeja del sistema](#bandeja-del-sistema-experimental)) esos iconos se dibujan en la barra, con los límites que se explican allí.
+- **El tamaño de texto de Windows agranda el Director,** que es donde más se lee. La barra, los widgets, el panel del reloj y los avisos siguen a su tamaño: ahí manda la escala de la pantalla.
 - **GPU:** se mide el uso y la memoria de vídeo, no la temperatura ni la velocidad de los ventiladores (Windows no las publica sin el software del fabricante).
 - La salud de los discos se lee con PowerShell (`Get-PhysicalDisk`); en equipos donde esté bloqueado, esa comprobación aparece como desconocida y no resta nota.
 
 ## Compilar
 
-Hace falta [Rust](https://rustup.rs) estable.
-
-```
-cargo build --release
-```
-
-El resultado es `target\release\LightDesktop.exe`. En Linux el mismo comando genera una vista previa con datos de ejemplo, útil para trabajar en la interfaz sin Windows a mano.
-
-```
-cargo test
-```
-
-### CI y versiones
-
-- **Cada push a `main`** ([`ci.yml`](.github/workflows/ci.yml)) compila el `.exe` en Windows, pasa los tests y lo prueba en cinco máquinas a la vez: arranca la aplicación, habla con su servidor MCP, simula un hook y guarda capturas de pantalla. El `.exe` queda en la prerelease `ci-latest` (y como artefacto de la ejecución), y el informe con las capturas en la rama `ci-results`. Cualquier otra rama se puede probar igual lanzando el flujo a mano (*Actions › CI › Run workflow*): su `.exe` va a la prerelease `ci-dev` y su informe a la rama `ci-results-dev`.
-- **Si todo pasa, ese mismo push a `main` publica una versión.** Con `version = "0.2.0"` en `Cargo.toml`, la ejecución número 57 de la CI compila y publica `v0.2.57`, con `LightDesktop.exe` y su suma SHA-256. No hay que etiquetar nada: el histórico de versiones es la pestaña Releases, y de ahí se [actualizan solos](#actualizaciones) los LightDesktop instalados. Si alguna prueba falla, no se publica y nadie se actualiza a esa compilación.
-- **Para cambiar de serie** (de `0.2.x` a `0.3.x`), sube `version` en `Cargo.toml` a `0.3.0`: la siguiente será `v0.3.58`.
-- **Las etiquetas `vX.Y.Z` puestas a mano** ([`release.yml`](.github/workflows/release.yml)) siguen funcionando, y sirven sobre todo para versiones previas (`v0.2.0-beta.1`), que no se ofrecen como actualización.
+`cargo build --release` con [Rust](https://rustup.rs) estable. Cómo se prueba y se publica cada versión: [docs/compilar.md](docs/compilar.md).
 
 ## Licencia
 

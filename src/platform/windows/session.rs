@@ -7,12 +7,17 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::IOleCommandTarget;
 
 static ON_END: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+static ON_QUIT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+const CLASS: PCWSTR = w!("LightDesktop.Sesion");
+/// Otro LightDesktop (el que desinstala) pide a este que se cierre por las buenas.
+const QUIT: u32 = WM_APP + 1;
 
 /// Avisa de que la sesión se acaba de verdad (cerrar sesión, reiniciar, apagar). Windows lo
 /// manda a las ventanas principales y mata el proceso en cuanto contestan: por eso va en una
 /// ventana invisible con su propio hilo, que atiende aunque la interfaz esté ocupada dibujando.
-pub fn watch_session_end(on_end: impl Fn() + Send + Sync + 'static) {
-    if ON_END.set(Box::new(on_end)).is_err() {
+/// `on_quit`: cerrarse porque lo pide otro LightDesktop.
+pub fn watch_session_end(on_end: impl Fn() + Send + Sync + 'static, on_quit: impl Fn() + Send + Sync + 'static) {
+    if ON_END.set(Box::new(on_end)).is_err() || ON_QUIT.set(Box::new(on_quit)).is_err() {
         return;
     }
     let _ = std::thread::Builder::new().name("ld-session".into()).stack_size(256 * 1024).spawn(|| unsafe {
@@ -22,7 +27,7 @@ pub fn watch_session_end(on_end: impl Fn() + Send + Sync + 'static) {
             let _ = SetProcessShutdownParameters(0x100, 0);
         }
         let Ok(module) = GetModuleHandleW(None) else { return };
-        let class = WNDCLASSW { lpfnWndProc: Some(session_proc), hInstance: HINSTANCE(module.0), lpszClassName: w!("LightDesktop.Sesion"), ..Default::default() };
+        let class = WNDCLASSW { lpfnWndProc: Some(session_proc), hInstance: HINSTANCE(module.0), lpszClassName: CLASS, ..Default::default() };
         RegisterClassW(&class);
         // Ni de mensajes ni hija de nadie: a esas no les llega el aviso.
         if CreateWindowExW(WS_EX_TOOLWINDOW, class.lpszClassName, w!("LightDesktop Sesion"), WS_POPUP, 0, 0, 0, 0, None, None, Some(class.hInstance), None).is_err() {
@@ -48,7 +53,23 @@ unsafe extern "system" fn session_proc(hwnd: HWND, message: u32, wparam: WPARAM,
             }
             LRESULT(0)
         }
+        QUIT => {
+            if let Some(on_quit) = ON_QUIT.get() {
+                on_quit();
+            }
+            LRESULT(0)
+        }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
+    }
+}
+
+/// Cierra el LightDesktop que haya abierto en esta sesión y espera a que termine.
+pub fn close_running(timeout: Duration) -> bool {
+    unsafe {
+        let Ok(window) = FindWindowW(CLASS, PCWSTR::null()) else { return true };
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        pid == 0 || PostMessageW(Some(window), QUIT, WPARAM(0), LPARAM(0)).is_ok() && super::wait_for_exit(pid, timeout)
     }
 }
 

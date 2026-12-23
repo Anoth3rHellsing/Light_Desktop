@@ -3,10 +3,11 @@
 use super::launcher::LauncherUi;
 use super::{components, keys, thumb};
 use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, SameApp, UiStyle, WallpaperStyle};
-use crate::state::Shared;
+use crate::state::{Shared, Tab};
 use crate::theme;
 use eframe::egui::accesskit::Role;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, UiBuilder};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -138,9 +139,6 @@ fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut Launcher
             }
             _ => {}
         }
-        if !status.needs_token && ui.button(if state.token_open { "Ocultar la clave de GitHub" } else { "Clave de GitHub…" }).clicked() {
-            state.token_open = !state.token_open;
-        }
     });
     let color = match status.phase {
         Phase::Failed => theme::BAD,
@@ -148,7 +146,7 @@ fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut Launcher
         _ => theme::text_faint(),
     };
     ui.label(egui::RichText::new(format!("Versión {} · {}", env!("CARGO_PKG_VERSION"), status.summary())).font(theme::body(12.5)).color(color));
-    if status.needs_token || state.token_open {
+    if status.needs_token {
         ui.horizontal(|ui| {
             let saved = ui.button("Guardar").clicked();
             ui.add(egui::TextEdit::singleline(&mut state.token_input).password(true).hint_text("clave (token) de GitHub, solo lectura").desired_width(f32::INFINITY));
@@ -157,7 +155,6 @@ fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut Launcher
                     Ok(()) => {
                         state.system_message = Some((if state.token_input.trim().is_empty() { "Clave borrada".into() } else { "Clave guardada".into() }, false));
                         state.token_input.clear();
-                        state.token_open = false;
                         shared.request_update(Command::Check);
                     }
                     Err(err) => state.system_message = Some((format!("No se pudo guardar la clave: {err}"), true)),
@@ -190,6 +187,41 @@ fn news(ui: &mut egui::Ui) {
     }
 }
 
+/// Un deslizador con su nombre delante, como los demás controles.
+fn slider(ui: &mut egui::Ui, name: &str, slider: egui::Slider<'_>) -> egui::Response {
+    ui.horizontal(|ui| {
+        let label = ui.label(name).id;
+        ui.add(slider).labelled_by(label)
+    })
+    .inner
+}
+
+static PICKING: AtomicBool = AtomicBool::new(false);
+
+/// La ventana de Windows de abrir archivos, en su hilo. El Director se quita de en medio y vuelve
+/// después: con los dos a la vez comparten el teclado, y donde dibujar cuesta se escribe a tirones.
+fn pick_image(shared: &Arc<Shared>) {
+    if PICKING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    shared.close_launcher();
+    let shared = shared.clone();
+    let spawned = std::thread::Builder::new().name("ld-pick".into()).spawn(move || {
+        if let Some(path) = crate::platform::pick_image() {
+            shared.update_config(|c| {
+                c.desktop.image_path = path;
+                c.desktop.wallpaper = WallpaperStyle::Image;
+            });
+        }
+        PICKING.store(false, Ordering::Relaxed);
+        shared.ui.lock().settings_section = Some(Section::Look);
+        shared.open_launcher(Some(Tab::Settings));
+    });
+    if spawned.is_err() {
+        PICKING.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Por qué están apagados los controles de al lado.
 fn low_end_note(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(format!("LowEnd está encendido: {text}")).font(theme::body(12.5)).color(theme::text_dim()));
@@ -210,10 +242,24 @@ pub fn note(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).font(theme::body(12.5)).color(theme::text_faint()));
 }
 
+/// Botón que solo actúa tras mantenerlo pulsado `secs`, con el ratón, Intro o Espacio.
+pub fn hold_button(ui: &mut egui::Ui, label: &str, secs: f32, color: Color32) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(460.0), 36.0), Sense::click_and_drag());
+    keys::named(&resp, Role::Button, label);
+    let (progress, done) = keys::hold(ui, &resp, secs);
+    let lit = resp.hovered() || resp.has_focus();
+    let p = ui.painter();
+    p.rect(rect, theme::radius(7.0), theme::alpha(color, 0.10), Stroke::new(1.0, theme::alpha(color, if lit { 0.8 } else { 0.45 })), StrokeKind::Inside);
+    if progress > 0.0 {
+        p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height())), theme::radius(7.0), theme::alpha(color, 0.35));
+    }
+    p.text(rect.center(), Align2::CENTER_CENTER, label, theme::bold(13.0), theme::text());
+    done
+}
+
 pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg: &Config, content: Rect, accent: Color32) {
     let mut edit = cfg.clone();
     let monitor_count = shared.monitor_count();
-    edit.desktop.content_monitor = edit.desktop.content_monitor.min(monitor_count - 1);
 
     if state.shell_status.as_ref().map_or(true, |(at, _)| at.elapsed() > Duration::from_secs(3)) {
         state.shell_status = Some((Instant::now(), crate::shell::status()));
@@ -266,7 +312,7 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
 
     if !cfg.with_settings(&edit).same_as(cfg) {
         let update_mode = edit.update.mode;
-        shared.update_config(|c| *c = c.with_settings(&edit));
+        shared.update_config_soon(|c| *c = c.with_settings(&edit));
         crate::platform::set_file_manager(&edit.shell.file_manager);
         // Al encenderlas no se espera a la siguiente ronda.
         if update_mode != cfg.update.mode && update_mode != crate::config::UpdateMode::Off {
@@ -330,16 +376,27 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             }
             ui.add_enabled_ui(!low, |ui| {
                 note(ui, edit.desktop.wallpaper.about());
+                if edit.desktop.wallpaper == WallpaperStyle::Image {
+                    ui.horizontal(|ui| {
+                        if ui.button("Elegir imagen…").clicked() {
+                            pick_image(shared);
+                        }
+                        ui.add(egui::TextEdit::singleline(&mut edit.desktop.image_path).hint_text("o escribe aquí su ruta").desired_width(f32::INFINITY));
+                    });
+                    if super::desktop::wallpaper_missing(&edit.desktop) {
+                        ui.label(egui::RichText::new("No se ha podido abrir esa imagen. Mientras tanto se ve otro fondo.").font(theme::body(12.5)).color(theme::BAD));
+                    }
+                }
                 ui.horizontal_wrapped(|ui| {
                     for style in WallpaperStyle::ALL {
                         if wallpaper_card(ui, style, edit.desktop.wallpaper == style, accent, &edit.desktop.image_path) {
                             edit.desktop.wallpaper = style;
+                            if style == WallpaperStyle::Image && edit.desktop.image_path.trim().is_empty() {
+                                pick_image(shared);
+                            }
                         }
                     }
                 });
-                if edit.desktop.wallpaper == WallpaperStyle::Image {
-                    ui.add(egui::TextEdit::singleline(&mut edit.desktop.image_path).hint_text("Ruta de la imagen (PNG o JPG)").desired_width(f32::INFINITY));
-                }
                 ui.add_space(6.0);
                 ui.checkbox(&mut edit.motion, "Movimiento y giros en 3D");
             });
@@ -362,7 +419,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     ui.selectable_value(&mut edit.performance.game_mode, GameMode::Pause, "No medir");
                 });
                 if edit.performance.game_mode == GameMode::Slow {
-                    ui.add(egui::Slider::new(&mut edit.performance.game_interval_secs, 2..=120).logarithmic(true).text("s entre medidas"));
+                    slider(ui, "Una medida cada", egui::Slider::new(&mut edit.performance.game_interval_secs, 2..=120).logarithmic(true).suffix(" s"));
                 }
             });
             if low {
@@ -387,7 +444,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 ui.selectable_value(&mut edit.bar.position, BarPosition::Top, "Arriba");
                 ui.selectable_value(&mut edit.bar.position, BarPosition::Bottom, "Abajo");
             });
-            ui.add(egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0).text("alto"));
+            slider(ui, "Alto", egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0));
             ui.label("Con una aplicación a pantalla completa").on_hover_text("Qué hace la barra cuando un juego, un vídeo u otra aplicación ocupa toda la pantalla.");
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!low, |ui| ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::Reveal, "Aparece con el ratón"))
@@ -401,7 +458,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             if low && edit.bar.on_fullscreen == FullscreenBar::Reveal {
                 low_end_note(ui, "la barra se aparta del todo, para no vigilar el ratón mientras juegas.");
             } else if edit.bar.on_fullscreen == FullscreenBar::Reveal {
-                ui.add(egui::Slider::new(&mut edit.bar.reveal_delay_ms, 0..=1000).step_by(50.0).suffix(" ms").text("de espera"))
+                slider(ui, "Espera", egui::Slider::new(&mut edit.bar.reveal_delay_ms, 0..=1000).step_by(50.0).suffix(" ms"))
                     .on_hover_text("Tiempo que el ratón tiene que quedarse en el borde antes de que salga la barra. Súbelo si te aparece sin querer.");
             }
             if crate::platform::is_shell() {
@@ -441,7 +498,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             }
         }
         Section::Desktop => {
-            ui.checkbox(&mut edit.desktop.enabled, "Capa de escritorio (fondo y widgets)");
+            ui.checkbox(&mut edit.desktop.enabled, "Escritorio de LightDesktop: fondo, iconos y widgets");
             ui.checkbox(&mut edit.desktop.show_icons, "Iconos del Escritorio agrupados por tipo");
             ui.indent("iconos-del-sistema", |ui| {
                 ui.add_enabled(edit.desktop.show_icons, egui::Checkbox::new(&mut edit.desktop.show_bin, "Papelera"));
@@ -453,7 +510,10 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     ui.label("Iconos y widgets en la pantalla");
                     for index in 0..monitor_count {
                         let label = if index == 0 { "1 · principal".to_string() } else { (index + 1).to_string() };
-                        ui.selectable_value(&mut edit.desktop.content_monitor, index, label);
+                        // Sin tocar lo elegido si esa pantalla no está ahora: puede volver.
+                        if ui.selectable_label(edit.desktop.content_monitor.min(monitor_count - 1) == index, label).clicked() {
+                            edit.desktop.content_monitor = index;
+                        }
                     }
                 });
             }
@@ -473,9 +533,9 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             }
             ui.add_space(6.0);
             ui.add_enabled_ui(!low, |ui| {
-                ui.label("Fondo dinámico");
-                ui.add(egui::Slider::new(&mut edit.desktop.fps, 5..=60).text("fps"));
-                note(ui, "Fotogramas por segundo del fondo. Menos fotogramas, menos consumo; 30 es fluido de sobra.");
+                ui.label("Movimiento del fondo");
+                slider(ui, "Imágenes por segundo", egui::Slider::new(&mut edit.desktop.fps, 5..=60));
+                note(ui, "Cuantas menos, menos consumo; 30 es fluido de sobra.");
                 ui.checkbox(&mut edit.desktop.reactive, "El fondo reacciona a la carga y a los agentes");
                 ui.checkbox(&mut edit.desktop.pause_when_covered, "Pausar si una ventana maximizada lo tapa");
                 ui.checkbox(&mut edit.desktop.pause_on_battery, "Pausar con batería");
@@ -502,56 +562,114 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     shared.request_scan();
                 }
             });
-            let (count, ms, scanning) = {
+            let (count, scanning) = {
                 let c = shared.catalog.read();
-                (c.apps.len(), c.last_scan_ms, c.scanning)
+                (c.apps.len(), c.scanning)
             };
-            note(ui, &if scanning { "Buscando aplicaciones…".to_string() } else { format!("{count} aplicaciones y accesos encontrados en {ms} ms. Se repasa cada {} minutos.", crate::workers::scan_interval(low).as_secs() / 60) });
+            note(ui, &if scanning { "Buscando aplicaciones…".to_string() } else { format!("{count} aplicaciones y accesos encontrados. Se repasa cada {} minutos.", crate::workers::scan_interval(low).as_secs() / 60) });
             update_settings(ui, shared, state, edit);
             news(ui);
         }
         Section::Keyboard => super::shortcuts::section(ui, edit, accent),
         Section::Shell => super::shell_settings::draw(ui, shared, state, edit, shell, accent),
         Section::Agents => {
-            ui.checkbox(&mut edit.mcp.enabled, "Servidor MCP local (solo 127.0.0.1)");
+            note(ui, "Los asistentes como Claude Code pueden enseñar aquí sus tareas y avisarte. Si no usas ninguno, puedes apagarlo.");
+            ui.checkbox(&mut edit.mcp.enabled, "Conexión con agentes (servidor MCP, solo desde este equipo)");
             ui.horizontal(|ui| {
                 ui.label("Puerto");
                 ui.add(egui::DragValue::new(&mut edit.mcp.port).range(1024..=65000));
-                ui.label("Token");
+                ui.label("Clave");
                 ui.add(egui::TextEdit::singleline(&mut edit.mcp.token).hint_text("opcional").desired_width(f32::INFINITY));
             });
-            note(ui, "Activar, puerto y token se aplican al reiniciar LightDesktop.");
+            note(ui, "Activar, puerto y clave (token) se aplican al reiniciar LightDesktop.");
             ui.checkbox(&mut edit.mcp.allow_launch, "Permitir que los agentes abran aplicaciones");
-            ui.checkbox(&mut edit.mcp.show_prompts, "Mostrar el inicio del prompt en las tarjetas");
+            ui.checkbox(&mut edit.mcp.show_prompts, "Mostrar en las tarjetas el principio de lo que has pedido");
         }
         Section::Quit => {
             let as_shell = crate::platform::is_shell();
             note(ui, if as_shell { "Cierra LightDesktop y arranca Explorer en su lugar." } else { "Cierra LightDesktop y devuelve la barra de tareas de Windows." });
             // Mantener pulsado: salir sin querer dejaría el escritorio "desnudo" de golpe.
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click_and_drag());
-            let label = if as_shell { "Mantén pulsado para volver a Explorer" } else { "Mantén pulsado para salir" };
-            keys::named(&resp, Role::Button, label);
-            let dt = ui.input(|i| i.stable_dt).min(0.1);
-            if keys::held(ui, &resp, state.quit_hold > 0.0) {
-                state.quit_hold += dt;
-                ui.ctx().request_repaint();
-            } else {
-                state.quit_hold = 0.0;
+            if hold_button(ui, if as_shell { "Mantén pulsado para volver a Explorer" } else { "Mantén pulsado para salir" }, 0.9, theme::BAD) {
+                crate::shell::leave(shared);
             }
-            let progress = (state.quit_hold / 0.9).clamp(0.0, 1.0);
-            let p = ui.painter();
-            p.rect(rect, theme::radius(7.0), theme::alpha(theme::BAD, 0.10), Stroke::new(1.0, theme::alpha(theme::BAD, if resp.hovered() { 0.8 } else { 0.45 })), StrokeKind::Inside);
-            if progress > 0.0 {
-                p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height())), 7.0, theme::alpha(theme::BAD, 0.35));
-            }
-            p.text(rect.center(), Align2::CENTER_CENTER, label, theme::bold(13.0), theme::text());
-            if progress >= 1.0 {
-                // Como shell, salir es pasarle el relevo a Explorer: lo arranca el guardián.
-                if as_shell {
-                    crate::shell::request_exit_to_explorer();
+            if crate::update::exe_path().is_some_and(|exe| crate::platform::is_installed_copy(&exe)) {
+                ui.add_space(16.0);
+                ui.label(egui::RichText::new("Desinstalar").font(theme::bold(15.0)).color(theme::text()));
+                note(ui, &format!("Quita el programa, su acceso directo y el inicio con Windows. Se quedan tus ajustes, en {}, y lo cambiado en Optimizar: si lo quieres como estaba, deshazlo antes en su Historial.", crate::config::data_dir().display()));
+                if hold_button(ui, "Mantén pulsado para quitarlo de este equipo", 1.5, theme::BAD) {
+                    match crate::platform::uninstall_self() {
+                        Ok(()) => {
+                            edit.autostart = false;
+                            crate::shell::leave(shared);
+                        }
+                        Err(err) => state.system_message = Some((format!("No se pudo quitar: {err}"), true)),
+                    }
                 }
-                shared.request_quit();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Event, Key, Modifiers};
+
+    /// Cuándo actúa un botón de 1,5 s con lo que se va pulsando. `focus`: en qué dibujo recibe el teclado.
+    fn fired(focus: Option<usize>, frames: Vec<(f64, Vec<Event>)>) -> Vec<f64> {
+        let (ctx, mut fired) = (egui::Context::default(), Vec::new());
+        for (n, (time, events)) in frames.into_iter().enumerate() {
+            let input = egui::RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 200.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                if focus == Some(n) {
+                    ui.memory_mut(|m| m.request_focus(ui.next_auto_id()));
+                }
+                if hold_button(ui, "Probar", 1.5, Color32::WHITE) {
+                    fired.push(time);
+                }
+            });
+            out.textures_delta.clear();
+        }
+        fired
+    }
+
+    #[test]
+    fn holding_works_with_few_frames_and_fires_once() {
+        let at = egui::pos2(40.0, 30.0);
+        let press = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let frames = vec![
+            (0.0, vec![]),
+            (0.1, vec![Event::PointerMoved(at)]),
+            // Un clic suelto no hace nada, aunque el siguiente fotograma tarde mucho.
+            (0.2, vec![press(true)]),
+            (3.0, vec![press(false)]),
+            // A dos fotogramas por segundo.
+            (4.0, vec![press(true)]),
+            (4.5, vec![]),
+            (5.0, vec![]),
+            (5.5, vec![]),
+            (6.0, vec![]),
+            (9.0, vec![]),
+        ];
+        assert_eq!(fired(None, frames), [5.5]);
+    }
+
+    #[test]
+    fn holding_works_with_the_keyboard_too() {
+        let key = |pressed, repeat| Event::Key { key: Key::Enter, physical_key: None, pressed, repeat, modifiers: Modifiers::NONE };
+        let frames = vec![
+            (0.0, vec![]),
+            // Una pulsación corta no hace nada.
+            (0.1, vec![key(true, false)]),
+            (0.3, vec![key(false, false)]),
+            (1.0, vec![key(true, false)]),
+            (1.7, vec![key(true, true)]),
+            (2.4, vec![key(true, true)]),
+            (2.6, vec![key(true, true)]),
+            (5.0, vec![key(false, false)]),
+        ];
+        assert_eq!(fired(Some(0), frames), [2.6]);
+        // Si ya venía apretada de otro sitio, no cuenta.
+        assert!(fired(Some(1), vec![(0.0, vec![key(true, false)]), (0.1, vec![]), (0.2, vec![key(true, true)]), (2.0, vec![key(true, true)])]).is_empty());
     }
 }

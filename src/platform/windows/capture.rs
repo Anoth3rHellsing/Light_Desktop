@@ -97,7 +97,11 @@ unsafe extern "system" fn pick_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             WM_KEYDOWN if wparam.0 == VK_ESCAPE.0 as usize => pick.over = true,
             WM_RBUTTONUP | WM_CLOSE => pick.over = true,
             // Alt+Tab o un aviso que se pone delante: se deja.
-            WM_ACTIVATE if wparam.0 & 0xFFFF == 0 => pick.over = true,
+            WM_ACTIVATE if wparam.0 & 0xFFFF == 0 => {
+                pick.over = true;
+                // Llega sin pasar por la cola: hay que despertar al bucle para que lo vea.
+                let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+            }
             _ => return false,
         }
         true

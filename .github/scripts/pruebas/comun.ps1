@@ -21,6 +21,7 @@ public static class T {
     public static IntPtr ByTitle(string t) { return FindWindowW(null, t); }
     public static IntPtr ByClass(string c) { return FindWindowW(c, null); }
     public static bool Seen(string t) { IntPtr h = FindWindowW(null, t); return h != IntPtr.Zero && IsWindowVisible(h); }
+    public static bool IsShown(string c) { IntPtr h = FindWindowW(c, null); return h != IntPtr.Zero && IsWindowVisible(h); }
     public static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(120); }
     public static void Click(int x, int y) { Move(x, y); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); }
     public static void RightClick(int x, int y) { Move(x, y); mouse_event(8, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(60); mouse_event(16, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); }
@@ -51,8 +52,12 @@ function BuildApp([string]$name, [string]$source, [string[]]$options = @()) {
     & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:winexe "/out:$exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll @options $file | Out-Host
     return $exe
 }
+# Y espera a que se vaya del todo: mientras el anterior no suelta su candado, uno nuevo cree que ya hay
+# otro en marcha y se retira sin decir nada.
 function CloseLightDesktop() {
+    $old = @(Get-Process LightDesktop -ErrorAction SilentlyContinue)
     Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | Sort-Object { $_.CommandLine -notmatch '--shell-guard' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($p in $old) { try { [void]$p.WaitForExit(10000) } catch { } }
 }
 # Arranca LightDesktop encima de Explorer, o como shell (cierra Explorer) con -Shell.
 # Ojo: tras dos caídas seguidas como shell se retira solo; no lo arranques así más de dos veces.
@@ -63,7 +68,7 @@ function StartLightDesktop([hashtable]$config = @{}, [switch]$Shell) {
     if ($Shell) { & taskkill.exe /f /im explorer.exe 2>&1 | Out-Null; Start-Sleep -Seconds 3; Start-Process $Exe -ArgumentList '--shell' } else { Start-Process $Exe }
     $up = WaitFor { [T]::Seen('LightDesktop Bar') } 40
     Start-Sleep -Seconds 4
-    Check 'arranca' $up
+    Check 'arranca' $up $(if (-not $up) { "en marcha: $(@(Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join ' · ')" })
 }
 function Port() { (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).port }
 function State() { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/state" -TimeoutSec 10 }
