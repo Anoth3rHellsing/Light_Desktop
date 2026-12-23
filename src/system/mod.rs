@@ -335,10 +335,14 @@ pub fn spawn_sampler(shared: Arc<Shared>) {
 
                 sys.refresh_cpu_usage();
                 sys.refresh_memory();
-                // La red cuesta el doble que CPU y memoria juntas y la barra no la enseña: con el
-                // escritorio tapado y sin nadie mirando, de vez en cuando.
-                let unseen = !shared.detail_wanted() && shared.shell.read().all_covered();
-                let net = if !unseen || last_net.elapsed() >= Duration::from_millis(9_500) {
+                // La red cuesta el doble que CPU y memoria juntas y la barra no la enseña: cada
+                // segundo solo si alguien la mira; en el widget, cada 3, y tapado, cada 10.
+                let net_every = match (shared.detail_wanted(), shared.shell.read().all_covered()) {
+                    (true, _) => 0,
+                    (_, false) => 2_500,
+                    (_, true) => 9_500,
+                };
+                let net = if last_net.elapsed() >= Duration::from_millis(net_every) {
                     let dt = last_net.elapsed().as_secs_f64().max(0.2);
                     last_net = Instant::now();
                     let (mut rx, mut tx) = (0u64, 0u64);

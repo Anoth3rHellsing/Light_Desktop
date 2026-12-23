@@ -99,6 +99,7 @@ fn shell_watcher(shared: Arc<Shared>) {
         let reveal = platform::reveal_active();
         let items_every = Duration::from_secs(if shared.low_end() { 15 } else { 4 });
         let peek_until = shared.ui.lock().peek_until;
+        let desktop = shared.next_desktop();
         let expiry = shared.widgets.read().next_expiry(now).map(|left| now + left);
         let next = [
             Some(pace.due(REST, playing)),
@@ -108,6 +109,7 @@ fn shell_watcher(shared: Arc<Shared>) {
             (!playing).then(|| last_items + items_every),
             peek_until,
             expiry,
+            desktop,
         ]
         .into_iter()
         .flatten()
@@ -143,6 +145,9 @@ fn shell_watcher(shared: Arc<Shared>) {
         }
         if expiry.is_some_and(|at| at <= now) && shared.widgets.write().prune() {
             shared.repaint_all();
+        }
+        if desktop.is_some_and(|at| at <= now) {
+            shared.draw_due_desktop();
         }
         // Volumen y red: solo como shell, que es cuando la barra los enseña.
         if platform::is_shell() {

@@ -91,9 +91,12 @@ public static class V {
     public static void Styles(IntPtr h, int ex) { Do(() => SetWindowLongW(h, -20, ex)); }
     // Una aplicación que mueve el ratón ella misma, como hacen muchos juegos.
     public static void Cursor(int ms, int each) { Do(() => { var c = Stopwatch.StartNew(); int i = 0; while (c.ElapsedMilliseconds < ms) { i++; SetCursorPos(900 + i % 9, 600 + i % 7); MSG m; while (PeekMessageW(out m, IntPtr.Zero, 0, 0, 1)) DispatchMessageW(ref m); Thread.Sleep(each); } }); }
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    public static int Wide(IntPtr h) { RECT r; GetWindowRect(h, out r); return r.R - r.L; }
     public static bool Visible(IntPtr h) { return IsWindowVisible(h); }
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
-    public static void Push(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); }
+    public static void Push(int x, int y) { SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); mouse_event(1, -1, 0, 0, UIntPtr.Zero); }
     [StructLayout(LayoutKind.Sequential)] struct CI { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
     [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CI c);
     public static string Mouse() { var c = new CI { Size = Marshal.SizeOf(typeof(CI)) }; GetCursorInfo(ref c); return (c.Flags & 1) != 0 ? "a la vista" : "oculto"; }
@@ -202,11 +205,11 @@ Check 'el juego se reconoce al momento' (@($found | Where-Object { $_ -gt 500 })
 # --- La barra que aparece con el ratón ---
 $bar = [T]::ByTitle('LightDesktop Bar'); $g = Start-Process $game -PassThru; [void][V]::Until('Juego de prueba', 15000); Start-Sleep -Seconds 2; $cover = [T]::ByTitle('Juego de prueba'); $shown = @(); $left = @()
 foreach ($i in 1..5) {
-    [T]::Move(960, 700); [void](WaitFor { -not [V]::Above($bar, $cover) } 5); Start-Sleep -Milliseconds (600 + 43 * $i)
-    $shown += Took { [V]::Push(960, 0) } { [V]::Above($bar, $cover) }
+    [V]::Push(960, 700); [void](WaitFor { -not [V]::Above($bar, $cover) } 5); Start-Sleep -Milliseconds (600 + 43 * $i)
+    $mouse = [V]::Mouse(); $shown += Took { [V]::Push(960, 0) } { [V]::Above($bar, $cover) }
     $left += Took { [V]::Push(960, 700) } { -not [V]::Above($bar, $cover) }
 }
-Dato 'puntero' ([V]::Mouse()); Dato 'barra al tocar el borde' (Figures $shown); Dato 'barra recogida' (Figures $left)
+Dato 'puntero' $mouse; Dato 'barra al tocar el borde' (Figures $shown); Dato 'barra recogida' (Figures $left)
 Check 'la barra sale al tocar el borde' (@($shown | Where-Object { $_ -gt 900 }).Count -eq 0) (Figures $shown)
 Stop-Process -Id $g.Id -Force; [T]::Move(960, 700)
 
@@ -218,6 +221,11 @@ $native = { $h = [T]::ByClass('Shell_TrayWnd'); $h -ne [IntPtr]::Zero -and [V]::
 Check 'Explorer reiniciado: su barra se esconde' $hiddenAgain "$($clock.ElapsedMilliseconds) ms"
 Start-Sleep -Seconds 6; $area = (State).shell.work_areas[0]
 Check 'Explorer reiniciado: el hueco de la barra sigue' ($area[1] -gt 0 -and $area[1] -lt 80) ($area -join ', ')
+
+# --- La pantalla cambia de tamaño ---
+$took = Took { Set-DisplayResolution -Width 1280 -Height 720 -Force | Out-Null } { [V]::Wide([T]::ByTitle('LightDesktop Bar')) -eq 1280 }
+$back = Took { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } { [V]::Wide([T]::ByTitle('LightDesktop Bar')) -eq 1920 }
+Check 'la barra sigue a la pantalla' ($took -lt 3500 -and $back -lt 3500) "$took ms al encoger y $back ms al volver (cuenta lo que tarda Windows)"
 
 # --- La barra, siempre encima ---
 Start-Timed @{ bar = @{ on_fullscreen = 'on_top' } } 'siempre encima'
@@ -247,6 +255,7 @@ $cover = Cover; $lowCovered = Idle 'lowend, tapado'; [V]::Close($cover)
 # --- Como shell ---
 $shellStart = StartLightDesktop -Shell; Start-Sleep -Seconds 8
 $cover = Cover; $shell = Idle 'shell, tapado'; [V]::Close($cover)
+$s = (State).shell; Check 'como shell, Windows avisa de la red' (($s.watch.quick -band 32) -ne 0) "avisa de $($s.watch.quick) (16 sonido, 32 red); $($s.quick | ConvertTo-Json -Compress)"
 # --- Lo prometido: en reposo nadie despierta para mirar si hay algo que hacer ---
 foreach ($r in $rows) {
     foreach ($limit in @(@('ld-apps', 0.2), @('ld-mcp', 0.4), @('ld-health', 0.2), @('ld-shell', $(if ($r.caso -match '^(normal|shell), tapado') { 12 } else { 2.5 })))) {

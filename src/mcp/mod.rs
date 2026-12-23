@@ -637,7 +637,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "cards": bar.cards.iter().map(|(hwnd, rect)| json!({ "window": hwnd, "rect": rect })).collect::<Vec<_>>(),
                 });
             }
-            state["shell"]["watch"] = json!({ "passes": shared.passes.load(Ordering::Relaxed), "notices": crate::platform::notice_counts() });
+            state["shell"]["watch"] = json!({ "passes": shared.passes.load(Ordering::Relaxed), "notices": crate::platform::notice_counts(), "quick": crate::platform::quick_hears() });
             state["update"] = shared.update.read().to_json();
             state["tray"] = json!({
                 "active": crate::platform::tray_active(),

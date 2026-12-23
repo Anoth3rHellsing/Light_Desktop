@@ -93,6 +93,13 @@ pub fn open_network_settings() -> bool {
 /// Sube cada vez que cambia el dispositivo de salida.
 static OUTPUT: AtomicU32 = AtomicU32::new(0);
 
+/// De qué ha aceptado avisar Windows (`notice::SOUND` y `notice::NETWORK`), para diagnóstico.
+static HEARS: AtomicU32 = AtomicU32::new(0);
+
+pub fn quick_hears() -> u32 {
+    HEARS.load(Ordering::Relaxed)
+}
+
 #[implement(IAudioEndpointVolumeCallback)]
 struct LevelChanged;
 
@@ -179,6 +186,7 @@ unsafe fn hear_output() {
     if enumerator.RegisterEndpointNotificationCallback(&client).is_ok() {
         // Vive lo que el programa: ni el objeto ni la suscripción se sueltan.
         std::mem::forget((enumerator, client));
+        HEARS.fetch_or(crate::platform::notice::SOUND, Ordering::Relaxed);
     }
 }
 
@@ -189,6 +197,7 @@ unsafe fn hear_network(manager: &INetworkListManager) {
     let events: INetworkListManagerEvents = NetworkChanged.into();
     if point.Advise(&events).is_ok() {
         std::mem::forget((point, events));
+        HEARS.fetch_or(crate::platform::notice::NETWORK, Ordering::Relaxed);
     }
 }
 

@@ -299,14 +299,14 @@ pub fn bench() -> i32 {
     // sin contar los avisos de Windows: solo el repaso de respaldo.
     const BACKUP_SECS: f64 = 4.0;
     let gpu_ms = avg(&gpu);
-    let live = avg(&cpu_mem) + avg(&network) + avg(&battery) + gpu_ms / 2.0 + avg(&temperature) / 10.0 + avg(&disk) / 20.0
+    let live = avg(&cpu_mem) + avg(&network) / 3.0 + avg(&battery) + gpu_ms / 2.0 + avg(&temperature) / 10.0 + avg(&disk) / 20.0
         + (avg(&snapshot) + avg(&raise)) / BACKUP_SECS + avg(&desktop_items) / 4.0 + scan_ms / 180.0;
     let slow = |every: f64| {
         (avg(&cpu_mem) + avg(&network) + avg(&battery) + gpu_ms) / every + avg(&temperature) / 60.0 + avg(&disk) / 120.0
             + (avg(&snapshot) + avg(&raise)) / BACKUP_SECS + 10.0 * avg(&reveal)
     };
     let paused = avg(&battery) / 60.0 + (avg(&snapshot) + avg(&raise)) / BACKUP_SECS + 10.0 * avg(&reveal);
-    let detail = live + avg(&processes) / 2.5;
+    let detail = live + avg(&network) * 2.0 / 3.0 + avg(&processes) / 2.5;
     let cores = sys.cpus().len().max(1) as f64;
     let share = |ms: f64| json!({
         "ms_per_second": (ms * 1000.0).round() / 1000.0,

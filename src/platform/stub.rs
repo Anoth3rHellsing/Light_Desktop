@@ -550,6 +550,10 @@ pub fn set_muted(muted: bool) -> bool {
     PREVIEW_VOLUME.lock().unwrap().1 = muted;
     true
 }
+pub fn quick_hears() -> u32 {
+    0
+}
+
 pub fn network() -> super::Network {
     match std::env::var("LD_PREVIEW_NETWORK").as_deref() {
         Ok("offline") => super::Network::Offline,

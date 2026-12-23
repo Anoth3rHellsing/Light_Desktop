@@ -558,5 +558,11 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         Duration::from_secs(if theme::software_drawing() { 10 } else if theme::still() { 5 } else { 1 })
     };
     // Los avisos los retira el hilo de ventanas, que ya pide repintar.
-    ctx.request_repaint_after(super::rest(wait, wait.max(Duration::from_secs(60))));
+    let rest = super::rest(wait, wait.max(Duration::from_secs(60)));
+    if wait < Duration::from_secs(5) {
+        ctx.request_repaint_after(rest);
+    } else {
+        // Una espera larga pedida aquí se cumpliría aunque entretanto algo lo tape todo.
+        shared.desktop_due(rest);
+    }
 }

@@ -317,6 +317,7 @@ pub struct Shared {
     /// Repasos de ventanas desde el arranque (diagnóstico).
     pub passes: AtomicU64,
     pub bells: Bells,
+    desktop_due: Mutex<Option<Instant>>,
     /// Lo que hay que despertar para poder cerrar.
     on_quit: Mutex<Vec<Box<dyn Fn() + Send>>>,
     pub icons: IconCache,
@@ -459,6 +460,7 @@ impl Shared {
             layout_rev: AtomicU64::new(0),
             passes: AtomicU64::new(0),
             bells: Bells::default(),
+            desktop_due: Mutex::default(),
             on_quit: Mutex::default(),
             icons: IconCache::default(),
             ui: Mutex::new(UiState {
@@ -534,6 +536,25 @@ impl Shared {
         for monitor in 0..self.monitor_count() {
             self.repaint_once(bar_viewport(monitor));
         }
+    }
+
+    /// El escritorio quiere otro dibujo dentro de `wait`. Lo pide el hilo de ventanas a su hora, si
+    /// para entonces sigue a la vista.
+    pub fn desktop_due(&self, wait: Duration) {
+        let at = Instant::now() + wait;
+        let mut due = self.desktop_due.lock();
+        *due = Some(due.map_or(at, |before| before.min(at)));
+        crate::platform::notice(crate::platform::notice::PLANS);
+    }
+
+    /// ¿Cuándo le toca?
+    pub fn next_desktop(&self) -> Option<Instant> {
+        *self.desktop_due.lock()
+    }
+
+    pub fn draw_due_desktop(&self) {
+        *self.desktop_due.lock() = None;
+        self.repaint_desktop();
     }
 
     /// Lo tapado no se dibuja: cuando se destapa, el repaso de ventanas lo pide otra vez.
