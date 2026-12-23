@@ -45,6 +45,13 @@ public static class Threads {
 "@
 $title = 'LightDesktop Director'
 $A = [System.Windows.Automation.AutomationElement]
+# Con el de antes ya fuera del todo: si aún tiene el candado de instancia única, el nuevo le cede el paso y no queda ninguno.
+function Stop-All() { CloseLightDesktop; $null = WaitFor { -not (Get-Process LightDesktop -ErrorAction SilentlyContinue) } 20 }
+function Fresh([hashtable]$config) {
+    Stop-All
+    StartLightDesktop $config
+    if (-not [T]::Seen('LightDesktop Bar')) { Dato 'no-arranca' @{ procesos = @(Get-Process LightDesktop -ErrorAction SilentlyContinue).Count; cierres = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1001; StartTime = (Get-Date).AddMinutes(-2) } -ErrorAction SilentlyContinue | Where-Object Message -like '*LightDesktop*' | ForEach-Object { ($_.Message -split "`n")[0..3] -join ' ' }) } }
+}
 function Post([string]$path, $body = @{}) { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body ($body | ConvertTo-Json) -TimeoutSec 10 | Out-Null }
 function OpenDirector([string]$tab = 'director') {
     Post '/api/open' @{ tab = $tab }
@@ -75,9 +82,9 @@ function Summary() { (Heard | Select-Object -First 14 | ForEach-Object { "$($_.k
 # --- Novedades: un aviso la primera vez y ninguno la segunda ---
 $quiet = $env:LIGHTDESKTOP_NEWS; Remove-Item Env:LIGHTDESKTOP_NEWS -ErrorAction SilentlyContinue
 function NewsToasts() { @((State).notices | Where-Object { $_.title -eq 'LightDesktop tiene novedades' }).Count + @((State).toasts | Where-Object { $_.title -eq 'LightDesktop tiene novedades' }).Count }
-StartLightDesktop @{ performance = @{ low_end = $true } }
+Fresh @{ performance = @{ low_end = $true } }
 $first = WaitFor { (NewsToasts) -ge 1 } 15; Shot 'novedades-aviso'
-CloseLightDesktop; Start-Sleep -Seconds 1; Start-Process $Exe
+Stop-All; Start-Process $Exe
 $null = WaitFor { [T]::Seen('LightDesktop Bar') } 40; Start-Sleep -Seconds 5
 $again = @((State).toasts | Where-Object { $_.title -eq 'LightDesktop tiene novedades' }).Count
 Check 'novedades-una-vez' ($first -and $again -eq 0) "la primera: $first · avisos al volver a abrir: $again"
@@ -163,7 +170,7 @@ Check 'cerrado-no-dibuja' ($idle -eq 0 -and $after -eq 0) "dibujos del Director 
 
 # --- Lo mismo recorrido sin nadie escuchando y con un lector: lo que cuesta de verdad ---
 function Tour([bool]$reader) {
-    StartLightDesktop @{ performance = @{ low_end = $true } }
+    Fresh @{ performance = @{ low_end = $true } }
     foreach ($tab in 'director', 'library', 'device', 'settings') { OpenDirector $tab; Start-Sleep -Seconds 2; if ($reader) { $null = HearFor { $_.kind -eq 'TabItem' } 10; $null = Heard }; $heard = (State).ui.reader; $ms = (State).ui.director_ms; CloseDirector; Start-Sleep -Milliseconds 500 }
     Start-Sleep -Seconds 3
     Dato "recorrido-$(if ($reader) { 'con' } else { 'sin' })-lector" @{ mb = Mem; lector = $heard; dibujo_ms = $ms; lector_tras_cerrar = (State).ui.reader }
@@ -208,7 +215,7 @@ Check 'contraste-quitado' (([HC]::Get() -band 1) -eq 0)
 
 # --- Los tres estilos, a la vista ---
 foreach ($style in 'lumen', 'glass', 'graphite') {
-    StartLightDesktop @{ style = $style; performance = @{ low_end = $true }; desktop = @{ wallpaper = 'terrain' } }
+    Fresh @{ style = $style; performance = @{ low_end = $true }; desktop = @{ wallpaper = 'terrain' } }
     OpenDirector 'device'; Start-Sleep -Seconds 3; Shot "estilo-$style"; CloseDirector
 }
 if ($null -ne $quiet) { $env:LIGHTDESKTOP_NEWS = $quiet }
