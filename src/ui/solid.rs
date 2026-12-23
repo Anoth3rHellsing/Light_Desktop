@@ -334,6 +334,46 @@ pub fn draw(p: &Painter, solid: &Solid, look: &Look) {
     }
 }
 
+/// El mismo cristal dentro de una malla que ya se está llenando: sin pedir memoria y sin las
+/// aristas de detrás. Es para los fondos, que se dibujan muchas veces por segundo.
+pub fn cast(mesh: &mut Mesh, solid: &Solid, look: &Look) {
+    const MOST: usize = 80;
+    let mut points = [V3(0.0, 0.0, 0.0); MOST];
+    let mut order = [(0.0f32, 0usize); MOST];
+    let mut seen = [false; MOST];
+    let (points, order) = (&mut points[..solid.points.len()], &mut order[..solid.faces.len()]);
+    for (to, from) in points.iter_mut().zip(&solid.points) {
+        *to = look.turn.apply(*from);
+    }
+    for (f, slot) in order.iter_mut().enumerate() {
+        *slot = (middle(points, &solid.faces[f]).2, f);
+    }
+    order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    for back in [true, false] {
+        for (_, f) in order.iter() {
+            let (n, m) = (look.turn.apply(solid.normals[*f]), middle(points, &solid.faces[*f]));
+            if (n.dot(V3(-m.0, -m.1, CAMERA - m.2)) <= 0.0) != back {
+                continue;
+            }
+            let base = mesh.vertices.len() as u32;
+            for i in &solid.faces[*f] {
+                let color = if back { shade(look.color, n.scale(-1.0), 0.6) } else { shade(look.color, n, points[*i].1) };
+                mesh.colored_vertex(project(look.center, look.radius, points[*i]), theme::alpha(color, look.alpha * if back { 0.42 } else { 0.84 }));
+                seen[*i] |= !back;
+            }
+            for k in 1..solid.faces[*f].len() as u32 - 1 {
+                mesh.add_triangle(base, base + k, base + k + 1);
+            }
+        }
+    }
+    let line = theme::alpha(theme::mix(look.color, Color32::WHITE, 0.55), look.alpha * 0.60);
+    for (a, b) in &solid.edges {
+        if seen[*a] && seen[*b] {
+            super::worlds::thread(mesh, [*a, *b].into_iter().map(|i| (project(look.center, look.radius, points[i]), line)), 1.0);
+        }
+    }
+}
+
 /// Un resplandor redondo que se apaga hacia fuera.
 pub fn halo(p: &Painter, center: Pos2, radius: f32, squash: f32, color: Color32, strength: f32) {
     if theme::low_end() {

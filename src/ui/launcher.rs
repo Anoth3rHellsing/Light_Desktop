@@ -1277,6 +1277,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     // barra, que es su dueña. Aquí no se pide repintar el Director: Windows reparte el repintado
     // de arriba abajo y, con el Director encima, la barra no llegaría nunca a cerrarlo.
     if !shared.ui.lock().launcher_open {
+        super::thumb::forget(&ctx);
         crate::platform::hide_launcher();
         shared.repaint_bar();
         crate::platform::give_bar_a_turn();
@@ -1384,7 +1385,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         state.image = None;
         None
     };
-    wallpaper::paint(&bg, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: 0.0, dim: theme::backdrop_dim(), image });
+    wallpaper::paint(&bg, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: 0.0, dim: theme::backdrop_dim(), image, facts: wallpaper::facts(shared, &cfg) });
 
     // Entrada: fundido y un pequeño ascenso.
     let appear = ctx.animate_value_with_time(ui.scope_id().with(("appear", opened)), 1.0, theme::secs(0.16));
@@ -1620,7 +1621,7 @@ mod tests {
             }
         });
         let core = cost(&|p, t| solid::core(p, pos2(400.0, 400.0), 120.0, t as f32, 0.5, None, Color32::WHITE, Color32::GRAY));
-        let relief = cost(&|p, t| wallpaper::paint(p, screen, &wallpaper::Scene { style: WallpaperStyle::Terrain, accent: Color32::WHITE, time: t, energy: 0.5, dim: 0.0, image: None }));
+        let relief = cost(&|p, t| wallpaper::paint(p, screen, &wallpaper::Scene { style: WallpaperStyle::Terrain, accent: Color32::WHITE, time: t, energy: 0.5, dim: 0.0, image: None, facts: wallpaper::Facts::SAMPLE }));
         println!("ms por fotograma: vacío {empty:.3} · nueve sólidos {nine:.3} · núcleo {core:.3} · relieve {relief:.3}");
         assert!(nine < 6.0 && core < 6.0 && relief < 12.0, "{nine:.2} {core:.2} {relief:.2} ms");
     }

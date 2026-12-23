@@ -1,8 +1,12 @@
 //! Fondos dinámicos. Todo se dibuja con geometría de egui (sin shaders propios),
 //! así funciona igual con cualquier backend gráfico y cuesta muy poca GPU.
 
-use crate::config::WallpaperStyle;
+use crate::config::{Config, WallpaperStyle};
+use crate::state::Shared;
 use crate::theme;
+use crate::widgets::AgentStatus;
+use std::time::{Duration, Instant};
+use super::worlds::{self, BODIES};
 use eframe::egui::{self, pos2, vec2, Color32, Painter, Pos2, Rect, Shape, Stroke};
 
 pub struct Scene<'a> {
@@ -15,6 +19,76 @@ pub struct Scene<'a> {
     /// 0 = normal; 1 = muy atenuado (para usarlo detrás del lanzador).
     pub dim: f32,
     pub image: Option<&'a egui::TextureHandle>,
+    pub facts: Facts,
+}
+
+/// Lo que algunos fondos cuentan. Todo lo tenía ya LightDesktop: aquí no se mide nada, y no sale
+/// ningún nombre, solo cantidades.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Facts {
+    /// Hora local, con decimales.
+    pub hour: f32,
+    /// Agentes trabajando y agentes que esperan algo del usuario.
+    pub working: u8,
+    pub waiting: u8,
+    /// Por categoría de aplicaciones: 0..1 según lo que se ha usado hoy, y si hay algo abierto.
+    pub usage: [f32; BODIES],
+    pub open: [bool; BODIES],
+}
+
+impl Facts {
+    /// Para las miniaturas: un momento cualquiera en el que se ve bien de qué va cada fondo.
+    pub const SAMPLE: Facts = Facts {
+        hour: 10.4,
+        working: 1,
+        waiting: 0,
+        usage: [0.50, 0.15, 0.35, 1.0, 0.10, 0.25, 0.75, 0.10, 0.05],
+        open: [false, false, false, true, false, false, true, false, false],
+    };
+}
+
+/// Lo que cuenta ahora el fondo elegido. Se rehace cada par de segundos, no en cada fotograma.
+pub fn facts(shared: &Shared, cfg: &Config) -> Facts {
+    static LAST: parking_lot::Mutex<Option<(Instant, WallpaperStyle, Facts)>> = parking_lot::Mutex::new(None);
+    let style = cfg.desktop.wallpaper;
+    let mut last = LAST.lock();
+    if let Some((at, of, facts)) = *last {
+        if of == style && at.elapsed() < Duration::from_secs(2) {
+            return facts;
+        }
+    }
+    let now = chrono::Local::now();
+    let mut facts = Facts { hour: super::day_fraction(&now) * 24.0, working: 0, waiting: 0, usage: [0.0; BODIES], open: [false; BODIES] };
+    if style == WallpaperStyle::City && cfg.desktop.reactive {
+        let store = shared.widgets.read();
+        let count = |status: AgentStatus| store.sessions.iter().filter(|s| s.status == status).count().min(3) as u8;
+        (facts.working, facts.waiting) = (count(AgentStatus::Working), count(AgentStatus::Attention));
+    }
+    if style == WallpaperStyle::Planets && shared.demo {
+        (facts.usage, facts.open) = (Facts::SAMPLE.usage, Facts::SAMPLE.open);
+    } else if style == WallpaperStyle::Planets {
+        let day = shared.usage.lock().day(&crate::system::usage::today_key());
+        let catalog = shared.catalog.read();
+        let place = |exe: &str| {
+            let app = catalog.by_program(exe)?;
+            crate::apps::CATEGORIES.iter().position(|c| c.id == app.category(&cfg.apps))
+        };
+        for (program, secs) in &day.apps {
+            if let Some(i) = place(program) {
+                facts.usage[i] += *secs as f32;
+            }
+        }
+        let most = facts.usage.iter().copied().fold(0.0, f32::max);
+        // Al empezar el día no hay nada medido: todos a medio tamaño.
+        facts.usage = facts.usage.map(|secs| if most < 60.0 { 0.35 } else { (secs / most).sqrt() });
+        for window in &shared.shell.read().windows {
+            if let Some(i) = place(&window.exe) {
+                facts.open[i] = true;
+            }
+        }
+    }
+    *last = Some((Instant::now(), style, facts));
+    facts
 }
 
 fn rgb_f(c: Color32) -> [f32; 3] {
@@ -26,14 +100,14 @@ fn from_f(c: [f32; 3]) -> Color32 {
 }
 
 /// Gira el tono de un color mezclándolo con sus canales rotados: barato y suficiente.
-fn shift(color: Color32, amount: f32) -> Color32 {
+pub fn shift(color: Color32, amount: f32) -> Color32 {
     let [r, g, b] = rgb_f(color);
     let t = amount.clamp(0.0, 1.0);
     from_f([r + (b - r) * t, g + (r - g) * t, b + (g - b) * t])
 }
 
 /// Ruido determinista 0..1 a partir de un índice.
-fn hash(n: u32) -> f32 {
+pub fn hash(n: u32) -> f32 {
     let mut x = n.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
     x ^= x >> 15;
     x = x.wrapping_mul(0x2C1B_3C6D);
@@ -277,9 +351,36 @@ fn terrain(painter: &Painter, rect: Rect, s: &Scene) {
     painter.with_clip_rect(rect.intersect(painter.clip_rect())).add(Shape::mesh(mesh));
 }
 
+/// Quieto y sin nada encima: la primera luz sobre un horizonte. Es lo que se ve con LowEnd, así
+/// que va en una sola malla que no pinta dos veces ningún píxel.
 fn still(painter: &Painter, rect: Rect, s: &Scene) {
-    let top = theme::mix(theme::scenery(Color32::from_rgb(9, 12, 20)), s.accent, 0.10);
-    base_gradient(painter, rect, top, Color32::from_rgb(5, 7, 11));
+    const COLS: usize = 16;
+    const ROWS: usize = 12;
+    let top = rgb_f(theme::scenery(Color32::from_rgb(6, 8, 14)));
+    let light = rgb_f(s.accent);
+    let cool = rgb_f(shift(s.accent, 0.6));
+    let aspect = rect.width() / rect.height().max(1.0);
+    let mut mesh = egui::Mesh::default();
+    for row in 0..=ROWS {
+        for col in 0..=COLS {
+            let (u, v) = (col as f32 / COLS as f32, row as f32 / ROWS as f32);
+            let (dx, dy) = ((u - 0.44) * aspect, v - 0.78);
+            // Un arco ancho y bajo, y otro más frío y más alto que lo recoge.
+            let near = (-(dx * dx * 1.1 + dy * dy * 16.0)).exp() * 0.30;
+            let wide = (-(dx * dx * 0.35 + dy * dy * 5.0)).exp() * 0.13;
+            // Bajo el horizonte cae a negro.
+            let ground = 1.0 - ((v - 0.80) / 0.20).clamp(0.0, 1.0) * 0.72;
+            let c = std::array::from_fn(|i| (top[i] + light[i] * near + cool[i] * wide) * ground);
+            mesh.colored_vertex(pos2(rect.left() + u * rect.width(), rect.top() + v * rect.height()), from_f(c));
+            if row > 0 && col > 0 {
+                let i = (row * (COLS + 1) + col) as u32;
+                let up = i - COLS as u32 - 1;
+                mesh.add_triangle(up - 1, up, i - 1);
+                mesh.add_triangle(up, i, i - 1);
+            }
+        }
+    }
+    painter.add(Shape::mesh(mesh));
 }
 
 fn image(painter: &Painter, rect: Rect, s: &Scene) {
@@ -309,12 +410,28 @@ pub fn paint(painter: &Painter, rect: Rect, scene: &Scene) {
         WallpaperStyle::Waves => waves(painter, rect, scene),
         WallpaperStyle::Grid => grid(painter, rect, scene),
         WallpaperStyle::Terrain => terrain(painter, rect, scene),
+        WallpaperStyle::Solstice => worlds::solstice(painter, rect, scene),
+        WallpaperStyle::Planets => worlds::planets(painter, rect, scene),
+        WallpaperStyle::City => worlds::city(painter, rect, scene),
+        WallpaperStyle::Fold => worlds::fold(painter, rect, scene),
         WallpaperStyle::Static => still(painter, rect, scene),
         WallpaperStyle::Image => image(painter, rect, scene),
     }
     if scene.dim > 0.0 {
         painter.rect_filled(rect, 0.0, theme::alpha(theme::backdrop_tint(), 0.86 * scene.dim.clamp(0.0, 1.0)));
     }
+}
+
+/// El instante y la energía con que se dibujó el escritorio por última vez, para que la barra de
+/// Cristal pinte el mismo trozo que hay debajo.
+static SHOWN: parking_lot::Mutex<(f64, f32)> = parking_lot::Mutex::new((0.0, 0.0));
+
+pub fn shown() -> (f64, f32) {
+    *SHOWN.lock()
+}
+
+pub fn set_shown(time: f64, energy: f32) {
+    *SHOWN.lock() = (time, energy);
 }
 
 /// ¿Este estilo cambia con el tiempo? Si no, no hace falta repintar.
@@ -336,6 +453,107 @@ mod tests {
         // Reparto razonable: que no caiga todo en la misma mitad.
         let low = (0..2000).filter(|i| hash(*i) < 0.5).count();
         assert!((800..1200).contains(&low), "{low}");
+    }
+
+    const SCREEN: Rect = Rect { min: Pos2::ZERO, max: pos2(1920.0, 1080.0) };
+
+    fn scene(style: WallpaperStyle, time: f64, energy: f32) -> Scene<'static> {
+        Scene { style, accent: theme::accent(crate::config::Accent::Lumen), time, energy, dim: 0.0, image: None, facts: Facts { waiting: 1, working: 2, ..Facts::SAMPLE } }
+    }
+
+    const NEW: [WallpaperStyle; 5] = [WallpaperStyle::Solstice, WallpaperStyle::Planets, WallpaperStyle::City, WallpaperStyle::Fold, WallpaperStyle::Static];
+
+    /// Los widgets y los iconos van sobre un panel que deja ver el fondo: por debajo de su texto,
+    /// ningún momento de la animación puede tener un brillo que lo borre.
+    #[test]
+    fn text_stays_readable_over_every_new_one() {
+        let ctx = egui::Context::default();
+        let light = |c: [f32; 3]| {
+            let ch = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            0.2126 * ch(c[0] / 255.0) + 0.7152 * ch(c[1] / 255.0) + 0.0722 * ch(c[2] / 255.0)
+        };
+        for ui in crate::config::UiStyle::ALL {
+            // Cristal multiplica por 0,80 y Grafito es opaco; 0,50 es el panel más fino (los iconos).
+            let opacity = [0.50, 0.40, 0.96][ui as usize];
+            let colors = theme::palette_of(ui);
+            for style in WallpaperStyle::ALL {
+                let (mut text, mut dim) = (f32::MAX, f32::MAX);
+                for (i, accent) in crate::config::Accent::ALL.into_iter().enumerate() {
+                    for time in 0..4 {
+                        let mut scene = scene(style, (i * 4 + time) as f64 * 37.0, [0.0, 0.4, 1.0, 0.2][time]);
+                        scene.accent = theme::accent(accent);
+                        scene.facts.hour = (i * 4 + time) as f32 * 1.21;
+                        let image = crate::ui::thumb::render(&ctx, &scene, SCREEN, [320, 180]);
+                        let mut under: Vec<f32> = image.pixels().iter().map(|p| {
+                            let mix = |a: u8, b: u8| a as f32 * (1.0 - opacity) + b as f32 * opacity;
+                            light([mix(p.r(), colors.panel.r()), mix(p.g(), colors.panel.g()), mix(p.b(), colors.panel.b())])
+                        }).collect();
+                        under.sort_by(f32::total_cmp);
+                        // Fuera el 0,5 % más claro: son destellos de unos pocos píxeles.
+                        let worst = under[under.len() * 995 / 1000];
+                        let contrast = |c: Color32| (light(rgb_f(c)) + 0.05) / (worst + 0.05);
+                        (text, dim) = (text.min(contrast(colors.text)), dim.min(contrast(colors.text_dim)));
+                    }
+                }
+                println!("{ui:?} {:<14} texto {text:.1} · secundario {dim:.1}", style.label());
+                if NEW.contains(&style) {
+                    assert!(text >= 4.5 && dim >= 3.0, "{ui:?} {style:?}: {text:.2} {dim:.2}");
+                }
+            }
+        }
+    }
+
+    fn vertices(ctx: &egui::Context, scene: &Scene, screen: Rect) -> usize {
+        crate::ui::thumb::shapes(ctx, scene, screen).iter().map(|c| if let egui::epaint::Primitive::Mesh(m) = &c.primitive { m.vertices.len() } else { 0 }).sum()
+    }
+
+    /// Lo que cuesta cada fondo, a plena carga y también en una pantalla ancha y en una vertical.
+    #[test]
+    fn no_wallpaper_is_expensive() {
+        let ctx = egui::Context::default();
+        for style in WallpaperStyle::ALL {
+            let (mut paint_ms, mut whole_ms) = (f64::MAX, f64::MAX);
+            for i in 0..60 {
+                let scene = scene(style, i as f64 * 0.1, 1.0);
+                let layer = egui::LayerId::background();
+                let started = Instant::now();
+                paint(&Painter::new(ctx.clone(), layer, SCREEN), SCREEN, &scene);
+                paint_ms = paint_ms.min(started.elapsed().as_secs_f64() * 1000.0);
+                ctx.graphics_mut(|g| std::mem::take(g.entry(layer)));
+                let started = Instant::now();
+                crate::ui::thumb::shapes(&ctx, &scene, SCREEN);
+                whole_ms = whole_ms.min(started.elapsed().as_secs_f64() * 1000.0);
+            }
+            let sizes = [(1920.0, 1080.0), (3440.0, 1440.0), (1080.0, 1920.0)];
+            let most = sizes.map(|(w, h)| (0..8).map(|i| vertices(&ctx, &scene(style, i as f64 * 40.0, 1.0), Rect::from_min_size(Pos2::ZERO, vec2(w, h)))).max().unwrap());
+            println!("{:<14} paint {paint_ms:.3} ms · con teselado {whole_ms:.3} ms · vértices {most:?}", style.label());
+            assert!(whole_ms < 12.0, "{style:?}: {whole_ms:.2} ms");
+            if NEW.contains(&style) {
+                // Ninguno con más piezas que Relieve, tampoco en los peores casos.
+                assert!(most.iter().all(|n| *n <= 5700), "{style:?}: {most:?}");
+            }
+        }
+    }
+
+    /// Para verlos sin abrir nada: deja un PNG de cada uno en `OUT`. Lo demás es optativo
+    /// (`IDS=city,fold SIZE=2560x1080 UI=graphite ACCENT=amber TIME=60 HOUR=22.5 ENERGY=0.9 WAIT=1`).
+    #[test]
+    #[ignore = "solo dibuja, no comprueba nada"]
+    fn pictures() {
+        let env = |k: &str, d: &str| std::env::var(k).unwrap_or(d.into());
+        let number = |k: &str, d: &str| env(k, d).parse::<f32>().unwrap();
+        let ctx = egui::Context::default();
+        let size: Vec<usize> = env("SIZE", "1920x1080").split('x').map(|v| v.parse().unwrap()).collect();
+        let ui = crate::config::UiStyle::ALL.into_iter().find(|s| format!("{s:?}").eq_ignore_ascii_case(&env("UI", "lumen")));
+        theme::set_style(ui.unwrap());
+        for id in env("IDS", "solstice,planets,city,fold").split(',') {
+            let facts = Facts { hour: number("HOUR", "10.4"), working: number("WORK", "0") as u8, waiting: number("WAIT", "0") as u8, ..Facts::SAMPLE };
+            let accent = theme::accent(crate::config::Accent::from_id(&env("ACCENT", "lumen")).unwrap());
+            let scene = Scene { accent, facts, ..scene(WallpaperStyle::from_id(id).unwrap(), number("TIME", "0") as f64, number("ENERGY", "0.35")) };
+            let image = crate::ui::thumb::render(&ctx, &scene, Rect::from_min_size(Pos2::ZERO, vec2(size[0] as f32, size[1] as f32)), [size[0], size[1]]);
+            let rgb: Vec<u8> = image.pixels().iter().flat_map(|c| [c.r(), c.g(), c.b()]).collect();
+            image::RgbImage::from_raw(size[0] as u32, size[1] as u32, rgb).unwrap().save(format!("{}/{id}{}.png", env("OUT", "."), env("TAG", ""))).unwrap();
+        }
     }
 
     #[test]

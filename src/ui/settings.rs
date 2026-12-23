@@ -1,7 +1,7 @@
 //! AJUSTES: una lista de secciones a la izquierda y una sola a la vista.
 
 use super::launcher::LauncherUi;
-use super::{components, wallpaper};
+use super::{components, thumb};
 use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, SameApp, UiStyle, WallpaperStyle};
 use crate::state::Shared;
 use crate::theme;
@@ -86,13 +86,23 @@ fn style_card(ui: &mut egui::Ui, style: UiStyle, selected: bool, accent: Color32
     clicked
 }
 
-/// El fondo de verdad, en pequeño y quieto.
-fn wallpaper_card(ui: &mut egui::Ui, style: WallpaperStyle, selected: bool, accent: Color32) -> bool {
-    let (rect, clicked) = card(ui, "Fondo", style.label(), vec2(124.0, 70.0), selected, accent);
-    let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    // A tamaño real los dibujos finos no se reconocerían: se enseña un trozo.
-    let zoom = if matches!(style, WallpaperStyle::Constellation | WallpaperStyle::Grid) { 2.2 } else { 1.0 };
-    wallpaper::paint(&p, Rect::from_center_size(rect.center(), rect.size() * zoom), &wallpaper::Scene { style, accent, time: 8.0, energy: 0.4, dim: 0.0, image: None });
+/// El fondo de verdad, en pequeño y quieto: una imagen que se dibuja una sola vez.
+fn wallpaper_card(ui: &mut egui::Ui, style: WallpaperStyle, selected: bool, accent: Color32, photo: &str) -> bool {
+    let size = vec2(164.0, 92.0);
+    let (rect, clicked) = card(ui, "Fondo", style.label(), size, selected, accent);
+    // Lo que no está a la vista no se dibuja hasta que se baje a ello.
+    if !ui.is_rect_visible(rect) {
+        return clicked;
+    }
+    match thumb::get(ui.ctx(), style, accent, size, photo) {
+        Some(texture) => {
+            ui.painter().image(texture.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        None if style == WallpaperStyle::Image => thumb::no_photo(ui.painter(), rect),
+        None => {
+            ui.painter().rect_filled(rect, 0.0, theme::bg1());
+        }
+    }
     clicked
 }
 
@@ -215,6 +225,9 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
         }
         y += 44.0;
     }
+    if state.settings != Section::Look {
+        thumb::forget(ui.ctx());
+    }
     if state.settings == Section::Shell && !shellish {
         state.settings = Section::Startup;
     }
@@ -296,9 +309,10 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 low_end_note(ui, "el fondo es un degradado quieto y nada se mueve. Se apaga en Rendimiento.");
             }
             ui.add_enabled_ui(!low, |ui| {
+                note(ui, edit.desktop.wallpaper.about());
                 ui.horizontal_wrapped(|ui| {
                     for style in WallpaperStyle::ALL {
-                        if wallpaper_card(ui, style, edit.desktop.wallpaper == style, accent) {
+                        if wallpaper_card(ui, style, edit.desktop.wallpaper == style, accent, &edit.desktop.image_path) {
                             edit.desktop.wallpaper = style;
                         }
                     }
