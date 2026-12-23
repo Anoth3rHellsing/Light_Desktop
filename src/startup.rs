@@ -123,6 +123,21 @@ pub fn split_command(command: &str) -> (String, String) {
     (command[..cut].to_string(), command[cut..].trim().to_string())
 }
 
+/// Una ruta como argumento, entre comillas. La barra del final se dobla: delante de una comilla
+/// significa «comilla de verdad», y `"D:\"` llegaría al programa como `D:"`.
+pub fn quoted(path: &str) -> String {
+    let slash = if path.ends_with('\\') { "\\" } else { "" };
+    format!("\"{path}{slash}\"")
+}
+
+/// `--startup-on` y `--startup-off`: enciende o apaga una entrada de este usuario por su nombre.
+pub fn switch(name: &str, on: bool) -> Result<String, String> {
+    let entries = crate::platform::startup_entries();
+    let entry = entries.iter().find(|e| e.can_switch() && e.name.eq_ignore_ascii_case(name)).ok_or("no hay ninguna entrada de este usuario con ese nombre")?;
+    crate::platform::startup_set(entry, on)?;
+    Ok(format!("{}: {}", entry.title(), if on { "se abrirá al iniciar sesión" } else { "apagado" }))
+}
+
 /// ¿La orden arranca el propio LightDesktop? Se mira el programa, no la ruta entera: una app
 /// instalada dentro de una carpeta llamada "LightDesktop" no es LightDesktop.
 fn launches_us(command: &str) -> bool {
@@ -339,6 +354,11 @@ mod tests {
         assert_eq!(split(r"C:\x\tool.exe.old\run.cmd /q"), (r"C:\x\tool.exe.old\run.cmd".into(), "/q".into()));
         assert_eq!(split(r#""C:\sin cerrar\x.exe"#), (r"C:\sin cerrar\x.exe".into(), String::new()));
         assert_eq!(split("   "), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn a_folder_reaches_the_program_whole() {
+        assert_eq!((quoted(r"C:\Mis cosas"), quoted(r"D:\")), (r#""C:\Mis cosas""#.to_string(), r#""D:\\""#.to_string()));
     }
 
     #[test]

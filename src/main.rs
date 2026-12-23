@@ -44,6 +44,8 @@ Uso: LightDesktop.exe [opción]
   --install        Copia el programa a tu perfil, crea el acceso directo y lo inicia con Windows
   --uninstall      Quita el inicio automático y el acceso directo
   --startup-list   Lista los programas de inicio de Windows y cuáles lanzaría (JSON)
+  --startup-on <nombre>, --startup-off <nombre>
+                   Enciende o apaga uno, con la misma marca que el Administrador de tareas
   --scan           Lista las aplicaciones detectadas y su categoría (JSON)
   --selftest       Comprueba la integración con este equipo e imprime un informe (JSON)
   --update-check   Mira si hay una versión más nueva publicada (JSON), sin instalarla
@@ -142,6 +144,16 @@ fn main() {
         println!("{}", serde_json::to_string_pretty(&toolkit::status_json()).unwrap_or_default());
         if let Err(err) = &result {
             eprintln!("{err}");
+        }
+        std::process::exit(result.is_err() as i32);
+    }
+
+    if let Some(at) = args.iter().position(|a| a == "--startup-on" || a == "--startup-off") {
+        platform::attach_console();
+        let result = startup::switch(args.get(at + 1).map_or("", |s| s), args[at] == "--startup-on");
+        match &result {
+            Ok(text) => println!("{text}"),
+            Err(err) => eprintln!("No se ha cambiado nada: {err}"),
         }
         std::process::exit(result.is_err() as i32);
     }

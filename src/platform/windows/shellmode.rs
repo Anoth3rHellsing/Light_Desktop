@@ -494,9 +494,7 @@ pub(super) fn open_with_manager(folder: Option<&str>) -> bool {
     if folder.map_or(false, |folder| !Path::new(folder).is_dir()) {
         return false;
     }
-    // Una barra al final delante de la comilla se la comería: "D:\" llegaría como D:".
-    let folder = folder.map(|folder| if folder.ends_with('\\') { format!("\"{folder}\\\"") } else { format!("\"{folder}\"") });
-    unsafe { shell_open(&program, folder.as_deref()) }
+    unsafe { shell_open(&program, folder.map(startup::quoted).as_deref()) }
 }
 
 /// Abre el gestor de archivos: el elegido o el Explorador.
