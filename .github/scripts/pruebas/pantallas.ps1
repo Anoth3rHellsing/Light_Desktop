@@ -181,8 +181,14 @@ CheckZoomed 'maximizada'; Mark 'maximizada'
 function Inside($r, $m) { $r -and $r[0] -ge $m.x -and $r[1] -ge $m.y -and $r[2] -le $m.x + $m.w -and $r[3] -le $m.y + $m.h }
 function Post([string]$path, $body = $null) { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body $(if ($body) { $body | ConvertTo-Json -Compress } else { '' }) | Out-Null }
 function Gone([string]$title) { WaitFor { -not [T]::Seen($title) } 6 }
+# ¿Se ve en blanco? Recién abierta, una ventana sin dibujar todavía lo estaría.
+function Blank([string]$title) {
+    $r = RectOf $title; if (-not $r) { return }
+    $bmp = [System.Drawing.Bitmap]::new(1, 1); $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try { foreach ($at in @(($r[0] + 8), ($r[1] + 8)), @(($r[2] - 8), ($r[1] + 8)), @(($r[0] + 8), ($r[3] - 8))) { $g.CopyFromScreen($at[0], $at[1], 0, 0, $bmp.Size); $c = $bmp.GetPixel(0, 0); if ($c.R + $c.G + $c.B -gt 720) { $script:blank += $title; return } } } catch { } finally { $g.Dispose(); $bmp.Dispose() }
+}
 function CheckWindows([string]$name) {
-    $sizes = @{}
+    $sizes = @{}; $script:blank = @()
     for ($i = 0; $i -lt $mons.Count; $i++) {
         $m = $mons[$i]; $k = $m.scale / 100; $mid = @(($m.x + [int]($m.w / 2)), ($m.y + [int]($m.h * 0.7))); $bar = BarRect $i
         # Un clic en lo vacío de esa barra: Windows solo deja ponerse delante a quien recibe el último,
@@ -190,18 +196,18 @@ function CheckWindows([string]$name) {
         [T]::Click($mid[0], [int](($bar[1] + $bar[3]) / 2)); [T]::Move($mid[0], $mid[1])
         # Director
         Post '/api/open' @{ tab = 'director' }
-        $ok = WaitFor { Same (RectOf 'LightDesktop Director') (Whole $m) } 10; Start-Sleep -Milliseconds 900
+        $ok = WaitFor { Same (RectOf 'LightDesktop Director') (Whole $m) } 10; Blank 'LightDesktop Director'; Start-Sleep -Milliseconds 900
         Check "$name-director-$i" ($ok -and (Same (RectOf 'LightDesktop Director') (Whole $m))) "$((RectOf 'LightDesktop Director') -join ',') · monitor $((Whole $m) -join ',')"
         ShotAll "$name-director-$i"; Post '/api/close'; [void](Gone 'LightDesktop Director')
         # Selector
-        Post '/api/open' @{ tab = 'windows' }; [void](WaitFor { [T]::Seen('LightDesktop Ventanas') } 8); Start-Sleep -Milliseconds 700
+        Post '/api/open' @{ tab = 'windows' }; [void](WaitFor { [T]::Seen('LightDesktop Ventanas') } 8); Blank 'LightDesktop Ventanas'; Start-Sleep -Milliseconds 700
         $r = RectOf 'LightDesktop Ventanas'; $sizes["selector$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         $centred = $r -and [Math]::Abs(($r[0] + $r[2]) / 2 - $m.x - $m.w / 2) -le 2 -and [Math]::Abs(($r[1] + $r[3]) / 2 - $m.y - $m.h / 2) -le 2
         Check "$name-selector-$i" ((Inside $r $m) -and $centred) "$($r -join ',') · $((State).shell.switcher | ConvertTo-Json -Compress -Depth 4)"
         ShotAll "$name-selector-$i"; [T]::Tap(0x1B); [void](Gone 'LightDesktop Ventanas')
         # Panel del reloj
         $clock = @(($m.x + $m.w - [int](47 * $k)), ($m.y + [int](22 * $k)))
-        [T]::Move($clock[0] - 5, $clock[1]); [T]::Click($clock[0], $clock[1]); [void](WaitFor { [T]::Seen('LightDesktop Panel') } 8); Start-Sleep -Milliseconds 700
+        [T]::Move($clock[0] - 5, $clock[1]); [T]::Click($clock[0], $clock[1]); [void](WaitFor { [T]::Seen('LightDesktop Panel') } 8); Blank 'LightDesktop Panel'; Start-Sleep -Milliseconds 700
         $r = RectOf 'LightDesktop Panel'; $sizes["panel$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         $near = $r -and [Math]::Abs($r[1] - $bar[3] - 6 * $k) -le 1 -and [Math]::Abs($m.x + $m.w - $r[2] - 6 * $k) -le 1
         Check "$name-panel-$i" ((Inside $r $m) -and $near) "$($r -join ',') · barra $($bar -join ',') · ancho en puntos $($sizes["panel$i"])"
@@ -215,12 +221,13 @@ function CheckWindows([string]$name) {
         $r = RectOf 'LightDesktop Miniatura'; $sizes["miniatura$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         Check "$name-miniatura-$i" ((Inside $r $m) -and [Math]::Abs($r[1] - $bar[3] - 6 * $k) -le 1 -and ([Math]::Abs(($r[0] + $r[2]) / 2 - $at[0]) -le 3 -or $r[0] -eq $m.x)) "$($r -join ',') · botón $($b -join ',')"
         ShotAll "$name-miniatura-$i"
-        [T]::RightClick($at[0] + 3, $at[1]); [void](WaitFor { [T]::Seen('LightDesktop Menú') } 8); Start-Sleep -Milliseconds 600
+        [T]::RightClick($at[0] + 3, $at[1]); [void](WaitFor { [T]::Seen('LightDesktop Menú') } 8); Blank 'LightDesktop Menú'; Start-Sleep -Milliseconds 600
         $r = RectOf 'LightDesktop Menú'; $want = (State).shell.menu.rect; $sizes["menu$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         Check "$name-menu-$i" ((Inside $r $m) -and (Same $r $want 1)) "$($r -join ',') · debía $($want -join ',')"
         ShotAll "$name-menu-$i"; [T]::Tap(0x1B); [void](Gone 'LightDesktop Menú')
         [T]::Move($mid[0] + 4, $mid[1]); [void](Gone 'LightDesktop Miniatura')
     }
+    Check "$name-sin-fogonazos" (-not $script:blank) "en blanco al abrirse: $($script:blank -join ', ')"
     Dato "$name-anchos en puntos" (($sizes.GetEnumerator() | Sort-Object Name | ForEach-Object { '{0}={1:n1}' -f $_.Name, $_.Value }) -join ' ')
 }
 CheckWindows 'abre'; Mark 'ventanas'

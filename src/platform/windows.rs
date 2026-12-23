@@ -328,6 +328,13 @@ unsafe fn window_rect(hwnd: HWND) -> RECT {
 /// biblioteca de ventanas la agranda o la encoge por su cuenta mientras se está moviendo: la segunda
 /// vez ya está en él y se queda como se pide.
 unsafe fn put(hwnd: HWND, after: HWND, at: [i32; 4], flags: SET_WINDOW_POS_FLAGS) -> bool {
+    // Todas las ventanas son de la misma clase, que nace sin color de fondo: hasta el primer dibujo se
+    // veían en blanco, y en una pantalla grande sin tarjeta gráfica eso puede ser un segundo.
+    static BACKGROUND: std::sync::Once = std::sync::Once::new();
+    BACKGROUND.call_once(|| {
+        let [r, g, b, _] = crate::theme::bg0().to_array().map(u32::from);
+        SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, CreateSolidBrush(COLORREF(r | g << 8 | b << 16)).0 as isize);
+    });
     let place = || SetWindowPos(hwnd, Some(after), at[0], at[1], at[2] - at[0], at[3] - at[1], flags).is_ok();
     let done = place();
     let now = window_rect(hwnd);
