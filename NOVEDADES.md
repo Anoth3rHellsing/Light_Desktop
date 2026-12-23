@@ -7,7 +7,7 @@ Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como
 **Conviene instalarla cuanto antes:** se descarga sola, y entra en uso al reiniciar LightDesktop.
 
 - **Servidor local reforzado** (el que usan los widgets y Claude Code): solo atiende a programas que se dirigen a este equipo como `127.0.0.1` o `localhost`, con límites de tamaño y de tiempo. Los hooks y los clientes que ya tengas siguen igual.
-- **Dos posibles cierres menos:** al pulsar el único botón de la barra y al arrancar nada más encender el equipo.
+- **Un posible cierre menos:** al pulsar el único botón de la barra.
 
 ## Barra, panel y equipos modestos · diciembre de 2026
 
