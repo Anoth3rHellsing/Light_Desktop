@@ -8,6 +8,7 @@ public static class K {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool paint);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -131,6 +132,11 @@ $buttons = @((State).shell.taskbar.buttons); $at = 0; for ($i = 0; $i -lt $butto
 Press $WIN, (0x30 + $at); $ok = Front 'OtraVentana'
 Check 'win-numero-de-un-boton' ($at -gt 0 -and $ok) "Win+$at, de $($buttons.Count) botones: $(@($buttons | ForEach-Object exe) -join ' ')"
 Stop-Process -Id $two.Id, $o.Id -Force; Start-Sleep -Seconds 1
+
+# Las flechas comparten camino con la tecla sola y con el espacio.
+ToFront $text; $was = [K]::Rect((Win $text)); Press $WIN, 0x25; Start-Sleep -Milliseconds 700; $half = [K]::Rect((Win $text)); Press $WIN, 0x28; Start-Sleep -Milliseconds 700; $now = [K]::Rect((Win $text))
+Check 'win-flechas' ($half[0] -le 0 -and [math]::Abs($half[2] - 960) -lt 12 -and -not [T]::Seen($director)) "de $($was -join ',') a $($half -join ',') y, hacia abajo, $($now -join ',')"
+[void][K]::MoveWindow((Win $text), 300, 200, 800, 500, $true)
 
 # Idioma: sin Explorer, Win+Espacio no lo atendía nadie.
 $bad = @(); foreach ($n in 1..4) { ToFront $text; $a = [K]::Layout(); Press $WIN, 0x20; if (-not (WaitFor { [K]::Layout() -ne $a } 4)) { $bad += $n }; Start-Sleep -Milliseconds 900 }
