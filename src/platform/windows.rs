@@ -1503,7 +1503,7 @@ pub fn launch(launch: &Launch) -> bool {
     unsafe {
         // Como shell, `explorer.exe` a secas no abre una carpeta: intenta ser el shell.
         if super::is_shell() && shellmode::is_bare_explorer(launch) {
-            return open_files();
+            return shellmode::open_explorer();
         }
         match launch {
             Launch::AppsFolder(id) if super::is_shell() && id.contains('!') => shellmode::activate_app(id),
@@ -1511,7 +1511,7 @@ pub fn launch(launch: &Launch) -> bool {
                 let target = format!("shell:AppsFolder\\{id}");
                 shell_open(&target, None) || shell_open("explorer.exe", Some(&target))
             }
-            Launch::Path(path) => shell_open(path, None),
+            Launch::Path(path) => shellmode::open_with_manager(Some(path)) || shell_open(path, None),
             Launch::Url(url) => shell_open(url, None),
             // Pide permiso y puede tardar: lo abre `Shared::open_toolkit` en un hilo aparte.
             Launch::Toolkit => false,

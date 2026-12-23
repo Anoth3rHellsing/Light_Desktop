@@ -275,6 +275,7 @@ fn main() {
 
     let cfg = config::Config::load();
     theme::set_low_end(cfg.performance.low_end);
+    platform::set_file_manager(&cfg.shell.file_manager);
     let bar_height = cfg.bar.height;
     let bar_bottom = cfg.bar.position == config::BarPosition::Bottom;
     let shared = Arc::new(state::Shared::new(cfg, demo));

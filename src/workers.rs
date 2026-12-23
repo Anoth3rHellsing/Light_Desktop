@@ -341,6 +341,10 @@ fn startup_runner(shared: Arc<Shared>) {
         std::thread::sleep(Duration::from_millis(400));
     }
     crate::shell::log(&format!("inicio: {}", shared.startup.read().summary()));
+    let failed = shared.startup.read().failed().join(", ");
+    if !failed.is_empty() {
+        shared.toast("No se ha abierto todo lo del inicio", &format!("{failed}. La lista está en Ajustes › Modo shell."), crate::widgets::ToastLevel::Warning, 12, None);
+    }
     shared.repaint_all();
 }
 

@@ -53,6 +53,7 @@ pub struct LauncherUi {
     pub system_message: Option<(String, bool)>,
     /// Estado del modo shell; se relee del registro cada pocos segundos, no en cada fotograma.
     pub shell_status: Option<(Instant, crate::shell::Status)>,
+    pub shell_ui: super::shell_settings::ShellUi,
     pub token_input: String,
     pub token_open: bool,
     pub settings: super::settings::Section,
@@ -88,6 +89,7 @@ impl Default for LauncherUi {
             power_hold: None,
             system_message: None,
             shell_status: None,
+            shell_ui: Default::default(),
             token_input: String::new(),
             token_open: false,
             settings: Default::default(),

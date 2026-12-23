@@ -601,7 +601,7 @@ pub fn power(action: super::PowerAction) -> Result<(), String> {
 }
 
 /// Entradas de inicio de mentira: una por línea en `preview-startup.txt`, como
-/// `nombre|orden` o `nombre|orden|off` (desactivada) o `nombre|orden|once` (RunOnce).
+/// `nombre|orden`, `nombre|orden|off` (desactivada), `|once` (RunOnce) o `|all` (de la máquina).
 pub fn startup_entries() -> Vec<crate::startup::Entry> {
     use crate::startup::{Entry, Origin};
     let text = std::fs::read_to_string(crate::config::data_dir().join("preview-startup.txt")).unwrap_or_default();
@@ -613,13 +613,21 @@ pub fn startup_entries() -> Vec<crate::startup::Entry> {
                 name: name.to_string(),
                 command: command.to_string(),
                 origin: if flag == "once" { Origin::RunOnce } else { Origin::Run },
-                machine: false,
+                machine: flag == "all",
                 wow64: false,
                 disabled: flag == "off",
             })
         })
         .collect()
 }
+pub fn startup_set(entry: &crate::startup::Entry, on: bool) -> Result<(), String> {
+    let path = crate::config::data_dir().join("preview-startup.txt");
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let plain = format!("{}|{}", entry.name, entry.command);
+    let lines: Vec<String> = text.lines().map(|line| if line.starts_with(&plain) { if on { plain.clone() } else { format!("{plain}|off") } } else { line.to_string() }).collect();
+    std::fs::write(path, lines.join("\n")).map_err(|e| e.to_string())
+}
+pub fn set_file_manager(_program: &str) {}
 pub fn startup_already_run() -> Option<String> {
     if std::env::var("LD_PREVIEW_EXPLORER_STARTED").is_ok() {
         return Some("explorer".into());

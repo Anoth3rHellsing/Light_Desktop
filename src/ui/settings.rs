@@ -181,22 +181,16 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
     let monitor_count = shared.monitor_count();
     edit.desktop.content_monitor = edit.desktop.content_monitor.min(monitor_count - 1);
 
-    // Modo shell: no se ofrece activarlo desde aquí (todavía es experimental, va por
-    // `--shell-install`), pero sí se ve el estado y se puede deshacer.
     if state.shell_status.as_ref().map_or(true, |(at, _)| at.elapsed() > Duration::from_secs(3)) {
         state.shell_status = Some((Instant::now(), crate::shell::status()));
     }
     let shell = state.shell_status.as_ref().map(|(_, s)| s.clone()).unwrap_or_default();
-    let shellish = shell.active || shell.installed;
 
     // --- Secciones ---
     let rail = Rect::from_min_size(content.min, vec2(236.0, content.height()));
     components::panel(ui.painter(), rail, 0.55);
     let mut y = rail.top() + 12.0;
     for section in Section::ALL {
-        if section == Section::Shell && !shellish {
-            continue;
-        }
         let mut row = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail.width() - 16.0, 40.0));
         if section == Section::Quit {
             row = Rect::from_min_size(pos2(rail.left() + 8.0, rail.bottom() - 52.0), row.size());
@@ -212,9 +206,6 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             state.system_message = None;
         }
         y += 44.0;
-    }
-    if state.settings == Section::Shell && !shellish {
-        state.settings = Section::Startup;
     }
 
     let rect = Rect::from_min_max(pos2(rail.right() + 20.0, content.top()), content.max);
@@ -236,6 +227,7 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
     if !cfg.with_settings(&edit).same_as(cfg) {
         let update_mode = edit.update.mode;
         shared.update_config(|c| *c = c.with_settings(&edit));
+        crate::platform::set_file_manager(&edit.shell.file_manager);
         // Al encenderlas no se espera a la siguiente ronda.
         if update_mode != cfg.update.mode && update_mode != crate::config::UpdateMode::Off {
             shared.request_update(crate::update::Command::Check);
@@ -463,36 +455,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             note(ui, &if scanning { "Escaneando…".to_string() } else { format!("{count} entradas detectadas · último escaneo en {ms} ms · se repite cada {} minutos", crate::workers::scan_interval(low).as_secs() / 60) });
             update_settings(ui, shared, state, edit);
         }
-        Section::Shell => {
-            ui.label(match (shell.active, shell.installed) {
-                (true, true) => "LightDesktop es el shell de este usuario (experimental).",
-                (true, false) => "LightDesktop es el shell solo en esta sesión (experimental).",
-                _ => "LightDesktop será el shell de este usuario al iniciar sesión (experimental).",
-            });
-            if shell.active {
-                note(ui, "Salida de emergencia: Ctrl+Alt+Mayús+E abre Explorer. Si LightDesktop se cae, se relanza solo; si se cae dos veces seguidas al arrancar, vuelve Explorer.");
-            }
-            ui.checkbox(&mut edit.shell.startup_apps, "Lanzar los programas de inicio de Windows")
-                .on_hover_text("Lo que está apuntado para arrancar con Windows (Discord, Steam, OneDrive…). Sin Explorer, si no los lanza LightDesktop no los lanza nadie. Respeta lo que tengas desactivado en el Administrador de tareas.");
-            if shell.active {
-                note(ui, &format!("En esta sesión: {}.", shared.startup.read().summary().to_lowercase()));
-            }
-            ui.checkbox(&mut edit.shell.win_keys, "Tecla Windows y sus atajos")
-                .on_hover_text("La tecla Windows abre el Director. Win+R ejecutar, Win+E archivos, Win+D escritorio, Win+M minimizar todo, Win+flechas acoplar, Win+I panel de control, Win+Pausa dispositivo. Se aplica al reiniciar LightDesktop.");
-            if shell.active {
-                let taken: Vec<&str> = crate::platform::hotkey_report().iter().filter(|(hotkey, _, ok)| !ok && *hotkey != crate::platform::Hotkey::Lock).map(|(_, keys, _)| *keys).collect();
-                if !taken.is_empty() {
-                    ui.label(egui::RichText::new(format!("En uso por otro programa: {}.", taken.join(", "))).font(theme::body(11.5)).color(theme::WARN));
-                }
-            }
-            if shell.installed && ui.button("Dejar de ser el shell").on_hover_text("El próximo inicio de sesión será con Explorer.").clicked() {
-                state.system_message = Some(match crate::platform::shell_uninstall() {
-                    Ok(_) => ("El próximo inicio de sesión será con Explorer.".to_string(), false),
-                    Err(err) => (format!("No se pudo deshacer: {err}"), true),
-                });
-                state.shell_status = None;
-            }
-        }
+        Section::Shell => super::shell_settings::draw(ui, shared, state, edit, shell, accent),
         Section::Agents => {
             ui.checkbox(&mut edit.mcp.enabled, "Servidor MCP local (solo 127.0.0.1)");
             ui.horizontal(|ui| {
