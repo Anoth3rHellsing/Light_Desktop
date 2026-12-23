@@ -2,8 +2,10 @@
 
 ## eframe 0.38.1
 
-Copia de [eframe](https://github.com/emilk/egui/tree/main/crates/eframe) (MIT o Apache 2.0; aquí, bajo MIT) sin la parte web y con dos cambios, marcados con «LightDesktop»: en `run_ui_and_paint` de `src/native/wgpu_integration.rs` y en `prepare_raw_input` de `src/native/epi_integration.rs`.
+Copia de [eframe](https://github.com/emilk/egui/tree/main/crates/eframe) (MIT o Apache 2.0; aquí, bajo MIT) sin la parte web y con tres cambios, marcados con «LightDesktop»: en `run_ui_and_paint` y `on_window_event` de `src/native/wgpu_integration.rs` y en `prepare_raw_input` de `src/native/epi_integration.rs`.
 
 Cuando una ventana pide dibujarse y pasa un cuarto de segundo sin poder, eframe hace una pasada sin interfaz. En las ventanas que no son la principal (aquí, casi todas) esa pasada recoge los clics y las teclas pendientes y los descarta. Los de la principal sí se guardan, pero se los llevaba la primera ventana que se dibujara después, que casi nunca era ella. En un equipo lento se perdían pulsaciones.
+
+El tercero es de winit: si el ratón sale de una ventana y vuelve por el mismo punto exacto, avisa de que ha entrado pero no de dónde está, y el clic siguiente se perdía. Con la entrada se repite el último punto conocido; si es otro, winit lo dice a continuación.
 
 Los dos ficheros de la rama principal de egui siguen igual a 23 de diciembre de 2026. Cuando lo arreglen, se borra esta carpeta y el `[patch.crates-io]` de `Cargo.toml`.

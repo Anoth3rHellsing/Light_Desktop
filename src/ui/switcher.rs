@@ -135,8 +135,14 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
     // --- Teclado (con Alt pulsada lo atiende el hilo de los atajos) ---
     if pinned {
         let (escape, enter, step) = ui.input(|i| {
-            let count = |key: Key| i.num_presses(key) as i32;
-            let step = count(Key::ArrowRight) + count(Key::Tab) * if i.modifiers.shift { -1 } else { 1 } - count(Key::ArrowLeft);
+            // Mayús, la de cada pulsación: si dibujar tarda, ahora puede que ya esté suelta.
+            let step = i.events.iter().map(|event| match event {
+                egui::Event::Key { key: Key::ArrowRight, pressed: true, .. } => 1,
+                egui::Event::Key { key: Key::ArrowLeft, pressed: true, .. } => -1,
+                egui::Event::Key { key: Key::Tab, pressed: true, modifiers, .. } => if modifiers.shift { -1 } else { 1 },
+                _ => 0,
+            });
+            let step: i32 = step.sum();
             (i.key_pressed(Key::Escape), i.key_pressed(Key::Enter), step)
         });
         if escape {
