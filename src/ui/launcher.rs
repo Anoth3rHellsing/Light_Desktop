@@ -1501,7 +1501,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     p.hline(full.x_range(), foot.top(), Stroke::new(1.0, theme::line()));
     let mut fx = foot.left() + side;
     // Como shell, la tecla Windows es la del Director.
-    let director_key = if crate::platform::is_shell() && cfg.shell.win_keys { "Win" } else { "Ctrl+Alt+Espacio" };
+    let director_key = if crate::platform::shortcuts::Keys::of(&cfg, crate::platform::is_shell()).wants(crate::platform::shortcuts::WIN) { "Win" } else { "Ctrl+Alt+Espacio" };
     for (key, label) in [("Esc", "Cerrar"), ("Ctrl+Tab", "Pestaña"), ("Enter", "Abrir"), ("Clic derecho", "Opciones"), (director_key, "Director")] {
         let key_galley = p.layout_no_wrap(key.to_string(), theme::body(11.0), theme::text_dim());
         let key_rect = Rect::from_min_size(pos2(fx, foot.center().y - 10.0), key_galley.size() + vec2(12.0, 6.0));

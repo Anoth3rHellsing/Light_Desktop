@@ -178,6 +178,70 @@ fn button_at(x: f32, width: f32, shown: usize) -> Option<usize> {
 }
 
 // ---------------------------------------------------------------------------
+// Win+número
+// ---------------------------------------------------------------------------
+
+/// Lo que hace un puesto de la barra al llamarlo por su número.
+#[derive(Debug, PartialEq)]
+enum Turn {
+    /// No tiene ventanas: se abre la aplicación.
+    Open,
+    Bring(isize),
+    Minimize(isize),
+}
+
+/// Como Windows: trae la ventana usada hace menos; si ya hay una suya delante, pasa a la siguiente o,
+/// si es la única, la minimiza. `recent`: todas, de la usada hace menos a la usada hace más.
+fn turn(windows: &[isize], front: isize, recent: &[isize]) -> Turn {
+    match (windows, windows.iter().position(|w| *w == front)) {
+        ([], _) => Turn::Open,
+        ([only], Some(_)) => Turn::Minimize(*only),
+        (_, Some(at)) => Turn::Bring(windows[(at + 1) % windows.len()]),
+        _ => Turn::Bring(recent.iter().copied().find(|w| windows.contains(w)).unwrap_or(windows[0])),
+    }
+}
+
+impl Shared {
+    /// Win+1…9. Los puestos se cuentan como se ven: primero las fijadas y luego los botones de ventana.
+    pub fn press_place(self: &Arc<Self>, place: usize) {
+        let cfg = self.view_config();
+        if !cfg.bar.enabled || place == 0 {
+            return;
+        }
+        let pinned: Vec<(String, String)> = {
+            let catalog = self.catalog.read();
+            cfg.apps.pinned.iter().filter_map(|id| catalog.get(id)).map(|app| (app.id.clone(), app.target.clone())).collect()
+        };
+        let app = pinned.get(place - 1);
+        let windows = {
+            let shell = self.shell.read();
+            let monitor = if cfg.bar.all_monitors { platform::cursor_monitor() } else { 0 };
+            let taskbar = self.taskbar.lock();
+            match app {
+                // Las que haya abiertas de esa aplicación, en el orden de sus botones.
+                Some((_, exe)) => taskbar.order.iter().copied().filter(|h| !exe.is_empty() && shell.windows.iter().any(|w| w.hwnd == *h && w.exe.eq_ignore_ascii_case(exe))).collect(),
+                None => match taskbar.buttons.iter().filter(|b| b.monitor == monitor).nth(place - 1 - pinned.len()) {
+                    Some(button) => button.windows.clone(),
+                    None => return,
+                },
+            }
+        };
+        match (turn(&windows, platform::front_id(), &platform::window_order()), app) {
+            (Turn::Bring(hwnd), _) => {
+                self.close_launcher();
+                platform::bring_window(hwnd);
+            }
+            // Estando delante, esto la minimiza.
+            (Turn::Minimize(hwnd), _) => platform::activate_window(hwnd),
+            (Turn::Open, Some((id, _))) => {
+                self.launch_app(id);
+            }
+            (Turn::Open, None) => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Qué enseña un botón
 // ---------------------------------------------------------------------------
 
@@ -818,6 +882,17 @@ mod tests {
         assert_eq!(button_at(103.0, 100.0, 3), Some(1));
         assert_eq!(button_at(311.0, 100.0, 3), None);
         assert_eq!(button_at(-10.0, 100.0, 3), None);
+    }
+
+    #[test]
+    fn a_number_brings_cycles_and_minimizes() {
+        let recent = [9, 3, 1, 2];
+        assert_eq!(turn(&[], 9, &recent), Turn::Open);
+        assert_eq!(turn(&[1, 2, 3], 9, &recent), Turn::Bring(3), "la usada hace menos");
+        assert_eq!(turn(&[1, 2, 3], 3, &recent), Turn::Bring(1), "y luego, por orden");
+        assert_eq!(turn(&[1, 2, 3], 1, &recent), Turn::Bring(2));
+        assert_eq!(turn(&[1], 1, &recent), Turn::Minimize(1));
+        assert_eq!(turn(&[7], 9, &recent), Turn::Bring(7), "aunque Windows no la cuente entre las recientes");
     }
 
     #[test]

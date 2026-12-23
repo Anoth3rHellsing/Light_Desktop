@@ -7,6 +7,7 @@ mod app;
 mod apps;
 mod boots;
 mod brakes;
+mod clipboard;
 mod config;
 mod mcp;
 mod optimize;

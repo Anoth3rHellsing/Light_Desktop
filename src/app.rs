@@ -3,9 +3,9 @@
 
 use crate::config::FullscreenBar;
 use crate::platform::{self, BarLayer, Monitor};
-use crate::state::{bar_viewport, desktop_viewport, launcher_viewport, menu_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
+use crate::state::{bar_viewport, clipboard_viewport, desktop_viewport, launcher_viewport, menu_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
 use crate::theme;
-use crate::ui::{bar, bar_menu, desktop, launcher, quick_panel, switcher, toasts};
+use crate::ui::{bar, bar_menu, clipboard, desktop, launcher, quick_panel, switcher, toasts};
 use crate::widgets::{ToastLevel, ToastLink};
 use eframe::egui;
 use parking_lot::Mutex;
@@ -23,6 +23,7 @@ pub struct LightDesktopApp {
     toasts: Arc<Mutex<toasts::ToastsUi>>,
     panel: Arc<Mutex<quick_panel::PanelUi>>,
     menu: Arc<Mutex<bar_menu::MenuUi>>,
+    clipboard: Arc<Mutex<clipboard::ClipboardUi>>,
     last_maintenance: Instant,
     styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
     bar_hidden: bool,
@@ -57,6 +58,7 @@ impl LightDesktopApp {
             toasts: Default::default(),
             panel: Default::default(),
             menu: Default::default(),
+            clipboard: Default::default(),
             last_maintenance: crate::state::ago(Duration::from_secs(10)),
             styled: None,
             bar_hidden: false,
@@ -406,6 +408,37 @@ impl eframe::App for LightDesktopApp {
                     .with_inner_size(rect.size()),
                 move |ui, _class| bar_menu::draw(ui, &shared, &mut state.lock(), rect, scale),
             );
+        }
+
+        // El historial del portapapeles, junto a lo que se estuviera escribiendo.
+        let open = *self.shared.clipboard.open.lock();
+        if let Some(open) = open {
+            let monitor = &monitors[open.monitor.min(monitors.len() - 1)];
+            let scale = monitor.scale;
+            let bar = match (cfg.bar.enabled, bar_top) {
+                (false, _) => [0.0, 0.0],
+                (true, true) => [bar_height, 0.0],
+                (true, false) => [0.0, bar_height],
+            };
+            let rect = clipboard::geometry(clipboard::height(&self.shared), open.anchor, monitor, bar);
+            let shared = self.shared.clone();
+            let state = self.clipboard.clone();
+            viewports.push(clipboard_viewport());
+            ctx.show_viewport_deferred(
+                clipboard_viewport(),
+                egui::ViewportBuilder::default()
+                    .with_title(platform::CLIPBOARD_TITLE)
+                    .with_decorations(false)
+                    .with_taskbar(false)
+                    .with_resizable(false)
+                    .with_always_on_top()
+                    .with_position(rect.min)
+                    .with_inner_size(rect.size()),
+                move |ui, _class| clipboard::draw(ui, &shared, &mut state.lock(), rect, scale),
+            );
+        } else {
+            // Las muestras de lo copiado tampoco se quedan.
+            *self.clipboard.lock() = Default::default();
         }
 
         // Los avisos: su ventana solo existe mientras hay alguno que enseñar.

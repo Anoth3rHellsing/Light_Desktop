@@ -275,6 +275,7 @@ impl Shared {
         if closing {
             self.close_menu("clic en la barra");
         }
+        self.close_clipboard("clic en la barra", true);
     }
 
     /// ¿Esta pulsación solo ha servido para cerrar el menú de este mismo botón?

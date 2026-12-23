@@ -19,6 +19,7 @@ const KEY_APP_ID: PROPERTYKEY = PROPERTYKEY { fmtid: APP_USER_MODEL, pid: 5 };
 const KEY_SEPARATOR: PROPERTYKEY = PROPERTYKEY { fmtid: APP_USER_MODEL, pid: 6 };
 const KEY_TITLE: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xf29f85e0_4ff9_1068_ab91_08002b27b3d9), pid: 2 };
 const KEY_LINK_TARGET: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
+const KEY_LINK_ARGUMENTS: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x436f2667_14e2_4feb_b30a_146c53b5b674), pid: 100 };
 /// Ningún fichero de estos se acerca: el tope es para no leer cualquier cosa.
 const MAX_FILE: u64 = 8 * 1024 * 1024;
 const MAX_LINK: usize = 256 * 1024;
@@ -76,6 +77,14 @@ pub fn window_ids(hwnd: isize, exe: &str) -> Vec<String> {
         let from_exe = (!exe.is_empty()).then(|| id_from_exe(exe));
         [Some(id_of_window(hwnd)), id_of_package(pid_of(hwnd)), from_exe].into_iter().flatten().filter(|id| !id.is_empty()).collect()
     }
+}
+
+/// El programa y los argumentos de una aplicación clásica de `shell:AppsFolder`.
+pub(super) unsafe fn classic_app(id: &str) -> Option<(String, String)> {
+    com_init();
+    let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{id}")), None).ok()?;
+    let text = |key: &PROPERTYKEY| item.GetString(key).map(|p| pwstr_take(p)).unwrap_or_default();
+    Some((text(&KEY_LINK_TARGET), text(&KEY_LINK_ARGUMENTS))).filter(|(program, _)| !program.is_empty())
 }
 
 /// Los identificadores que declaran las ventanas abiertas de un programa.

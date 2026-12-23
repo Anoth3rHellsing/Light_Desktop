@@ -244,6 +244,14 @@ Lo que no puede hacer nadie desde fuera: dibujar sobre un juego en **pantalla co
 
 En una ventana, un grupo o una aplicación fijada salen sus tareas y archivos recientes, y debajo abrir otra ventana, fijarla o quitarla, minimizar y cerrar. En un hueco: mostrar el escritorio, Administrador de tareas y ajustes de la barra. Se maneja también con flechas, Intro y Escape. Mayús+clic en un botón abre otra ventana de esa aplicación.
 
+## Teclado
+
+*Ajustes › Teclado* enseña cada atajo, si está libre y un interruptor para apagarlo.
+
+Con Explorer debajo, `Win+1…9`, `Win+Espacio`, `Win+V` y `Win+Mayús+S` siguen siendo de Windows. Si quieres, la tecla Windows sola abre el Director en vez del menú Inicio, y la barra enseña el idioma del teclado: las dos opciones vienen apagadas. No hay gancho de teclado: LightDesktop solo mira si tocas otra tecla mientras tienes Windows pulsada, y no guarda cuál.
+
+**Historial del portapapeles** (como shell, con `Win+V`): viene apagado. Vive solo en memoria y se borra al cerrar; guarda como mucho 25 elementos y respeta lo que los gestores de contraseñas marcan como privado. Por la API y el MCP solo se ve cuántos elementos hay, nunca su contenido.
+
 ## Rendimiento y modo juego
 
 **Lo que cuesta medir.** La medición vive en hilos de fondo que duermen casi todo el tiempo: una vez por segundo se leen CPU, memoria y red; la GPU cada 2 s, la temperatura cada 10 s, los discos cada 20 s, y la lista de procesos solo mientras tienes abierta la pestaña Dispositivo. Aparte, cuatro veces por segundo se mira qué ventanas hay abiertas. `LightDesktop.exe --bench` cronometra cada una de esas lecturas en tu equipo y calcula lo que suman por segundo; la CI lo ejecuta en Windows real y guarda el resultado en `bench.json`.
@@ -347,7 +355,7 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 
 - **Reserva la franja de la barra.** Las ventanas maximizadas llegan hasta ella y no la tapan, en cada pantalla. Al salir, la devuelve.
 - **Las ventanas minimizadas desaparecen** de la pantalla (se recuperan desde la barra) en vez de quedarse como un rótulo en la esquina.
-- **La tecla Windows abre el Director**, igual que `Ctrl+Esc`. `Win+R` abre Ejecutar, `Win+E` el Explorador de archivos, `Win+D` enseña el escritorio (y repetido, devuelve las ventanas), `Win+M` minimiza todo, `Win+flechas` acopla la ventana a una mitad o a un cuarto (también arrastrándola hasta un borde), `Alt+Tab` y `Win+Tab` enseñan las ventanas abiertas con su imagen en vivo (con `Alt+Tab` se elige al soltar; con `Win+Tab`, con el ratón, las flechas o Intro), `Win+I` abre el Panel de control (la Configuración moderna no funciona sin Explorer) y `Win+Pausa` el estado del equipo. `Win+L` sigue bloqueando: eso es de Windows. No hay gancho de teclado: son atajos registrados y avisos del propio Windows, que no cuestan nada mientras no se pulsan. Se pueden apagar en *Ajustes › Sistema*.
+- **La tecla Windows abre el Director**, igual que `Ctrl+Esc`. `Win+R` abre Ejecutar, `Win+E` el Explorador de archivos, `Win+D` enseña el escritorio (y repetido, devuelve las ventanas), `Win+M` minimiza todo, `Win+flechas` acopla la ventana a una mitad o a un cuarto (también arrastrándola hasta un borde), `Alt+Tab` y `Win+Tab` enseñan las ventanas abiertas con su imagen en vivo (con `Alt+Tab` se elige al soltar; con `Win+Tab`, con el ratón, las flechas o Intro), `Win+1…9` abre o trae la aplicación de esa posición de la barra, `Win+V` enseña lo último copiado (si lo enciendes), `Win+Espacio` cambia el idioma del teclado, `Win+Mayús+S` captura una zona de la pantalla, `Win+I` abre el Panel de control (la Configuración moderna no funciona sin Explorer) y `Win+Pausa` el estado del equipo. `Win+L` sigue bloqueando: eso es de Windows. No hay gancho de teclado: son atajos registrados y avisos del propio Windows, que no cuestan nada mientras no se pulsan. Se apagan uno a uno en *Ajustes › Teclado*.
 - **Sesión y energía:** el botón de encendido del Director (arriba a la derecha) bloquea, suspende, hiberna, cierra sesión, reinicia y apaga. Lo que cierra programas pide mantener pulsado.
 - **Lanza los programas de inicio** (`Run`, `RunOnce` del usuario, directivas y la carpeta Inicio), una sola vez por sesión, poco a poco y respetando lo que esté desactivado en el Administrador de tareas. Deja la misma marca que Explorer, así que si luego vuelves a Explorer en la misma sesión él tampoco los repite. `LightDesktop.exe --startup-list` enseña qué hay apuntado y qué lanzaría, sin lanzar nada.
 - **El Explorador de archivos sigue disponible** como aplicación: las carpetas se abren en sus ventanas de siempre sin que Explorer vuelva a quedarse con el escritorio.
@@ -357,12 +365,13 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 - **Las ventanas que piden atención** (un mensaje nuevo, una descarga terminada) laten en ámbar en la barra hasta que las miras.
 - **Unidades USB.** Avisa al conectar una y la expulsa desde *Director › Dispositivo*: la desmonta con todo guardado y, si algún programa tiene archivos abiertos en ella, lo dice en vez de forzarla. (Sin probar todavía con una unidad de verdad: las pruebas automáticas no tienen ninguna.)
 
-**Lo que todavía no hace como shell** (cada punto es un issue del plan): los iconos del escritorio no tienen el menú contextual de Windows ni se pueden renombrar o arrastrar; no se puede cambiar el idioma del teclado desde la barra; y `Win+V` no hace nada.
+**Lo que todavía no hace como shell** (cada punto es un issue del plan): los iconos del escritorio no tienen el menú contextual de Windows ni se pueden renombrar o arrastrar.
 
 **Límites que no dependen de nosotros,** medidos en la CI:
 
 - **Notificaciones modernas** (correo, Teams, el antivirus): Windows no deja leerlas a un programa sin empaquetar. Los globos clásicos de la bandeja sí salen.
 - **La Configuración moderna no se abre sin Explorer.** LightDesktop abre el panel clásico de cada cosa cuando lo hay; pantalla e impresoras no tienen.
+- **Panel de emojis** (`Win+.`): es de Explorer y sin él no se abre.
 - **Escritorios virtuales:** los lleva Explorer y no hay una forma documentada de sustituirlo.
 - **Apps de la Store:** se abren, pero Game Bar y las de Xbox están sin probar.
 

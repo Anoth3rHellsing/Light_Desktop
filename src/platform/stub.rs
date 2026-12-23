@@ -397,7 +397,15 @@ fn preview_note(file: &str, line: &str) -> bool {
     std::fs::OpenOptions::new().create(true).append(true).open(crate::config::data_dir().join(file)).and_then(|mut f| writeln!(f, "{line}")).is_ok()
 }
 
-pub fn spawn_hotkey_listener(_shell: bool, _win_keys: bool, _on: impl Fn(super::Hotkey) + Send + Sync + 'static) {}
+/// LD_PREVIEW_CLIPS: además, se pulsa Win+V poco después de arrancar.
+pub fn spawn_hotkey_listener(_shell: bool, on: impl Fn(super::Hotkey) + Send + Sync + 'static) {
+    if std::env::var("LD_PREVIEW_CLIPS").is_ok() {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            on(super::Hotkey::Clipboard);
+        });
+    }
+}
 
 pub fn key_stats() -> (u32, u32, u32, u32) {
     (0, 0, 0, 0)
@@ -451,29 +459,70 @@ pub fn show_previews(_host: &'static str, _items: &[(isize, [i32; 4])]) {}
 
 pub fn snap_window(_arrow: super::Arrow) {}
 
-pub fn hotkey_report() -> Vec<(super::Hotkey, &'static str, bool)> {
-    use super::Hotkey::*;
-    let mut table = vec![(Director, "Ctrl+Alt+Espacio", true)];
-    if super::is_shell() {
-        table.extend([
-            (Emergency, "Ctrl+Alt+Mayús+E", true),
-            (Director, "Ctrl+Esc", true),
-            (Director, "Win", true),
-            (Director, "Win (derecha)", true),
-            (Run, "Win+R", true),
-            (Files, "Win+E", true),
-            (ShowDesktop, "Win+D", true),
-            (MinimizeAll, "Win+M", true),
-            (Settings, "Win+I", true),
-            (System, "Win+Pausa", true),
-            (Lock, "Win+L", false),
-            (Switch(1), "Alt+Tab", true),
-            (Windows, "Win+Tab", true),
-            (Snap(super::Arrow::Left), "Win+flechas", true),
-        ]);
-    }
-    table
+static KEYS: parking_lot::Mutex<Option<super::shortcuts::Keys>> = parking_lot::Mutex::new(None);
+
+pub fn set_shortcuts(keys: super::shortcuts::Keys) {
+    *KEYS.lock() = Some(keys);
 }
+
+/// LD_PREVIEW_TAKEN=files,run: esos los tiene otro programa.
+pub fn hotkey_report() -> Vec<super::shortcuts::Registered> {
+    let Some(keys) = KEYS.lock().clone() else { return Vec::new() };
+    let taken = std::env::var("LD_PREVIEW_TAKEN").unwrap_or_default();
+    super::shortcuts::SHORTCUTS
+        .iter()
+        .filter(|row| keys.wants(row.id))
+        .map(|row| super::shortcuts::Registered { id: row.id, keys: row.keys, hotkey: super::Hotkey::Director, ok: !taken.split(',').any(|id| id == row.id) })
+        .collect()
+}
+
+/// LD_PREVIEW_LANGUAGES=ESP,ENG/US: los idiomas instalados; un clic pasa de uno a otro.
+static LANGUAGE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn language() -> Option<super::Language> {
+    let list = std::env::var("LD_PREVIEW_LANGUAGES").ok()?;
+    let list: Vec<&str> = list.split(',').collect();
+    let one = list[LANGUAGE.load(std::sync::atomic::Ordering::Relaxed) % list.len()];
+    let (code, variant) = one.split_once('/').unwrap_or((one, ""));
+    Some(super::Language { code: code.into(), variant: variant.into(), name: "Español (España)".into(), layout: "Spanish".into() })
+}
+
+pub fn next_language() {
+    LANGUAGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// LD_PREVIEW_CLIPS=1: unas cuantas cosas copiadas, para ver la ventana llena.
+pub fn clipboard_watch(on: impl Fn(crate::clipboard::Taken, u32) + Send + 'static) {
+    use crate::clipboard::Taken;
+    if std::env::var("LD_PREVIEW_CLIPS").is_err() {
+        return;
+    }
+    let pixels = |w: u32, h: u32| IconImage { width: w, height: h, rgba: (0..w * h).flat_map(|i| [(i % w * 255 / w) as u8, (i / w * 255 / h) as u8, 140, 255]).collect() };
+    for text in ["cargo test --locked", "Una nota más larga, de las que ocupan varios renglones y no caben enteras en el ancho de la ventana.\nSegundo renglón.\nTercero.\nCuarto, que ya no se ve.", "https://example.com/una/direccion?con=parametros"] {
+        on(Taken::Text(text.into()), 1);
+    }
+    on(Taken::Pixels(pixels(1280, 720)), 2);
+    on(Taken::Text("    fn main() {\n        println!(\"hola\");\n    }".into()), 3);
+    on(Taken::Pixels(pixels(90, 300)), 4);
+    on(Taken::Text("Lo último copiado".into()), 5);
+}
+pub fn clipboard_unwatch() {}
+pub fn capture_area() -> Option<Option<std::path::PathBuf>> {
+    None
+}
+pub fn clipboard_put(_content: &crate::clipboard::Content) -> Option<u32> {
+    preview_note("preview-actions.log", "clipboard_put").then_some(9)
+}
+pub fn clipboard_is(seq: u32) -> bool {
+    seq == 5
+}
+pub fn paste_into(hwnd: isize) -> bool {
+    preview_note("preview-actions.log", &format!("paste_into {hwnd}"))
+}
+pub fn typing_at() -> [i32; 3] {
+    [420, 300, 320]
+}
+
 
 pub fn hide_minimized_windows() -> bool {
     true

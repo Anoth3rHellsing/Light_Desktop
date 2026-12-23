@@ -265,7 +265,7 @@ pub fn open_bluetooth_settings() -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Su ventana, y la del menú de la barra: `title` dice cuál de las dos
+// Las ventanas emergentes (él, el menú de la barra y el portapapeles): `title` dice cuál
 // ---------------------------------------------------------------------------
 
 /// La ventana que está delante, para devolverle el foco al cerrar.

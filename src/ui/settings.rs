@@ -16,6 +16,7 @@ pub enum Section {
     Look,
     Bar,
     Desktop,
+    Keyboard,
     Performance,
     Agents,
     Startup,
@@ -24,13 +25,14 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 8] = [Section::Look, Section::Bar, Section::Desktop, Section::Performance, Section::Agents, Section::Startup, Section::Shell, Section::Quit];
+    const ALL: [Section; 9] = [Section::Look, Section::Bar, Section::Desktop, Section::Keyboard, Section::Performance, Section::Agents, Section::Startup, Section::Shell, Section::Quit];
 
     fn label(self) -> &'static str {
         match self {
             Section::Look => "Apariencia",
             Section::Bar => "Barra",
             Section::Desktop => "Escritorio",
+            Section::Keyboard => "Teclado",
             Section::Performance => "Rendimiento",
             Section::Agents => "Agentes y MCP",
             Section::Startup => "Inicio y actualizaciones",
@@ -463,6 +465,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             note(ui, &if scanning { "Escaneando…".to_string() } else { format!("{count} entradas detectadas · último escaneo en {ms} ms · se repite cada {} minutos", crate::workers::scan_interval(low).as_secs() / 60) });
             update_settings(ui, shared, state, edit);
         }
+        Section::Keyboard => super::shortcuts::section(ui, edit, accent),
         Section::Shell => {
             ui.label(match (shell.active, shell.installed) {
                 (true, true) => "LightDesktop es el shell de este usuario (experimental).",
@@ -476,14 +479,6 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 .on_hover_text("Lo que está apuntado para arrancar con Windows (Discord, Steam, OneDrive…). Sin Explorer, si no los lanza LightDesktop no los lanza nadie. Respeta lo que tengas desactivado en el Administrador de tareas.");
             if shell.active {
                 note(ui, &format!("En esta sesión: {}.", shared.startup.read().summary().to_lowercase()));
-            }
-            ui.checkbox(&mut edit.shell.win_keys, "Tecla Windows y sus atajos")
-                .on_hover_text("La tecla Windows abre el Director. Win+R ejecutar, Win+E archivos, Win+D escritorio, Win+M minimizar todo, Win+flechas acoplar, Win+I panel de control, Win+Pausa dispositivo. Se aplica al reiniciar LightDesktop.");
-            if shell.active {
-                let taken: Vec<&str> = crate::platform::hotkey_report().iter().filter(|(hotkey, _, ok)| !ok && *hotkey != crate::platform::Hotkey::Lock).map(|(_, keys, _)| *keys).collect();
-                if !taken.is_empty() {
-                    ui.label(egui::RichText::new(format!("En uso por otro programa: {}.", taken.join(", "))).font(theme::body(11.5)).color(theme::WARN));
-                }
             }
             if shell.installed && ui.button("Dejar de ser el shell").on_hover_text("El próximo inicio de sesión será con Explorer.").clicked() {
                 state.system_message = Some(match crate::platform::shell_uninstall() {

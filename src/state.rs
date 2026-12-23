@@ -11,7 +11,7 @@ use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -262,6 +262,10 @@ pub struct Shared {
     pub game: RwLock<Option<GameState>>,
     /// Volumen y red, para la barra (solo se miden en modo shell: con Explorer son cosa suya).
     pub quick: RwLock<Quick>,
+    /// Idioma del teclado de la ventana activa. `None`: solo hay uno, o la barra no lo enseña.
+    pub language: RwLock<Option<crate::platform::Language>>,
+    /// El historial de Win+V (modo shell).
+    pub clipboard: crate::clipboard::Clipboard,
     /// Qué pasó con los programas de inicio en este arranque (modo shell).
     pub startup: RwLock<crate::startup::Report>,
     /// La última acción de sesión o energía que Windows rechazó.
@@ -399,6 +403,10 @@ pub fn menu_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-menu")
 }
 
+pub fn clipboard_viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("lightdesktop-clipboard")
+}
+
 pub fn switcher_viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("lightdesktop-switcher")
 }
@@ -428,6 +436,8 @@ impl Shared {
             desktop_items: RwLock::new(Vec::new()),
             game: RwLock::new(None),
             quick: RwLock::new(Quick::default()),
+            language: RwLock::new(None),
+            clipboard: Default::default(),
             startup: RwLock::new(crate::startup::Report::default()),
             power_error: Mutex::new(None),
             toolkit: Mutex::new(ToolkitView::default()),
@@ -645,6 +655,46 @@ impl Shared {
         self.config_rev.fetch_add(1, Ordering::Relaxed);
         self.save_config();
         self.repaint_all();
+    }
+
+    /// Win+Mayús+S sin Explorer: se elige una zona, y va al portapapeles y a la carpeta de capturas.
+    pub fn capture(self: &Arc<Self>) {
+        let shared = self.clone();
+        let _ = std::thread::Builder::new().name("ld-capture".into()).spawn(move || {
+            use crate::widgets::{ToastLevel, ToastLink};
+            match crate::platform::capture_area() {
+                Some(Some(path)) => {
+                    let link = ToastLink::Path(path.to_string_lossy().into_owned());
+                    shared.toast("Captura copiada", "También está en la carpeta Capturas de pantalla. Pulsa para abrirla.", ToastLevel::Success, 6, Some(link));
+                }
+                Some(None) => shared.toast("Captura copiada", "No se ha podido guardar en un archivo: solo está en el portapapeles.", ToastLevel::Warning, 6, None),
+                None => {}
+            }
+        });
+    }
+
+    /// Con Explorer debajo ya lo enseña su barra: solo si se pide.
+    pub fn shows_language(&self) -> bool {
+        let cfg = self.config.read();
+        cfg.bar.enabled && (crate::platform::is_shell() || cfg.keyboard.language_in_bar)
+    }
+
+    /// La ventana lo cambia cuando le llega: se lee un momento después, sin esperar al repaso.
+    pub fn next_language(self: &Arc<Self>) {
+        crate::platform::next_language();
+        let shared = self.clone();
+        let _ = std::thread::Builder::new().name("ld-language".into()).spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            shared.read_language();
+        });
+    }
+
+    pub fn read_language(&self) {
+        let language = self.shows_language().then(crate::platform::language).flatten();
+        if *self.language.read() != language {
+            *self.language.write() = language;
+            self.repaint_bar();
+        }
     }
 
     pub fn open_launcher(&self, tab: Option<Tab>) {
