@@ -164,6 +164,12 @@ impl TrayEntry {
     }
 }
 
+/// Volumen, red y batería de los servicios de bandeja de Windows: la barra ya los tiene.
+pub fn shown_by_the_bar(guid: &[u8; 16]) -> bool {
+    // {7820AE73…5-23E3-4229-82C1-E41CB67D5B9C}
+    (0x73..=0x75).contains(&guid[0]) && guid[1..] == [0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C]
+}
+
 /// Resultado de aplicar un mensaje al modelo.
 #[derive(Debug, Default, PartialEq)]
 pub struct Applied {
@@ -328,6 +334,49 @@ pub fn appbar_shared(bytes: &[u8]) -> Option<(u64, u32)> {
     (shared != 0).then_some((shared, pid))
 }
 
+/// Una petición de barra acoplada ya leída.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AppbarRequest {
+    /// `ABM_*`.
+    pub message: u32,
+    pub hwnd: u32,
+    pub callback: u32,
+    pub edge: u32,
+    pub rect: [i32; 4],
+    pub param: i64,
+}
+
+pub fn parse_appbar(bytes: &[u8]) -> Option<AppbarRequest> {
+    if bytes.len() != APPBAR_MESSAGE_SIZE {
+        return None;
+    }
+    Some(AppbarRequest { message: u32_at(bytes, 40), ..parse_appbar_data(bytes) })
+}
+
+/// Lo que hay dentro del APPBARDATA de 40 bytes, venga en el mensaje o en la memoria compartida.
+fn parse_appbar_data(bytes: &[u8]) -> AppbarRequest {
+    let side = |i: usize| u32_at(bytes, 16 + i * 4) as i32;
+    AppbarRequest {
+        message: 0,
+        hwnd: u32_at(bytes, 4),
+        callback: u32_at(bytes, 8),
+        edge: u32_at(bytes, 12),
+        rect: [side(0), side(1), side(2), side(3)],
+        param: (u32_at(bytes, 32) as u64 | (u32_at(bytes, 36) as u64) << 32) as i64,
+    }
+}
+
+/// Escribe la respuesta (borde y rectángulo) sobre el APPBARDATA de la memoria compartida.
+pub fn write_appbar_answer(shared: &mut [u8], edge: u32, rect: [i32; 4]) {
+    if shared.len() < APPBAR_SHARED_SIZE {
+        return;
+    }
+    shared[12..16].copy_from_slice(&edge.to_le_bytes());
+    for (i, side) in rect.iter().enumerate() {
+        shared[16 + i * 4..20 + i * 4].copy_from_slice(&side.to_le_bytes());
+    }
+}
+
 /// El mismo mensaje apuntando a otra memoria compartida, válida en el proceso `pid`.
 pub fn appbar_with_shared(bytes: &[u8], shared: u64, pid: u32) -> Vec<u8> {
     let mut message = bytes.to_vec();
@@ -341,6 +390,14 @@ pub fn appbar_with_shared(bytes: &[u8], shared: u64, pid: u32) -> Vec<u8> {
 #[cfg(test)]
 mod appbar_tests {
     use super::*;
+
+    #[test]
+    fn knows_the_icons_the_bar_already_has() {
+        let guid = |first: u8| [first, 0xAE, 0x20, 0x78, 0xE3, 0x23, 0x29, 0x42, 0x82, 0xC1, 0xE4, 0x1C, 0xB6, 0x7D, 0x5B, 0x9C];
+        assert!(shown_by_the_bar(&guid(0x73)) && shown_by_the_bar(&guid(0x75)));
+        // Quitar hardware con seguridad, y los que no llevan identificador.
+        assert!(!shown_by_the_bar(&guid(0x78)) && !shown_by_the_bar(&[0; 16]));
+    }
 
     /// ABM_QUERYPOS tal como lo manda shell32 (capturado en Windows 11).
     fn sample(shared: u64, pid: u32) -> Vec<u8> {
@@ -364,6 +421,25 @@ mod appbar_tests {
         // El resto del mensaje no cambia.
         assert_eq!(patched[..48], message[..48]);
         assert_eq!(patched[60..], message[60..]);
+    }
+
+    #[test]
+    fn reads_a_request_and_writes_the_answer() {
+        let mut message = sample(0xc0cc, 3996);
+        message[8..12].copy_from_slice(&0x8001u32.to_le_bytes());
+        for (i, side) in [-10i32, 0, 1920, 30].iter().enumerate() {
+            message[16 + i * 4..20 + i * 4].copy_from_slice(&side.to_le_bytes());
+        }
+        message[32..40].copy_from_slice(&(-1i64).to_le_bytes());
+        let request = parse_appbar(&message).unwrap();
+        assert_eq!(request, AppbarRequest { message: 2, hwnd: 0x0009_001a, callback: 0x8001, edge: 1, rect: [-10, 0, 1920, 30], param: -1 });
+        assert_eq!(parse_appbar(&message[..63]), None);
+
+        let mut shared = message[..APPBAR_SHARED_SIZE].to_vec();
+        write_appbar_answer(&mut shared, 3, [-5, 44, 1900, 74]);
+        let answer = parse_appbar_data(&shared);
+        assert_eq!((answer.hwnd, answer.edge, answer.rect, answer.param), (0x0009_001a, 3, [-5, 44, 1900, 74], -1));
+        write_appbar_answer(&mut shared[..10], 0, [0; 4]);
     }
 
     #[test]

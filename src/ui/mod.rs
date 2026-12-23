@@ -12,6 +12,7 @@ pub mod optimize;
 pub mod quick_panel;
 pub mod shortcuts;
 pub mod settings;
+pub mod shell_settings;
 pub mod solid;
 pub mod switcher;
 pub mod thumb;

@@ -75,7 +75,7 @@ pub fn tray_icons() -> Vec<TrayIcon> {
     host.model
         .entries()
         .iter()
-        .filter(|e| !e.hidden)
+        .filter(|e| !e.hidden && !(crate::platform::is_shell() && wire::shown_by_the_bar(&e.guid)))
         .map(|e| TrayIcon { id: e.id, tip: e.tip.clone(), image: host.images.get(&e.id).map_or(0, |(gen, _)| *gen) })
         .collect()
 }
@@ -275,6 +275,10 @@ unsafe fn run_host() {
     }
     // Pide a todos los programas que vuelvan a registrar sus iconos.
     announce_taskbar();
+    // Con LowEnd se ahorran: expulsar un USB está también en Director › Dispositivo.
+    if crate::platform::is_shell() && !crate::theme::low_end() {
+        session::start_tray_services();
+    }
 
     let mut msg = MSG::default();
     while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -390,7 +394,11 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                             }
                         }
                         // Barras acopladas (la nuestra incluida): eso lo sigue llevando Explorer.
+                        // Sin él, nosotros.
                         wire::COPYDATA_APPBAR => {
+                            if crate::platform::is_shell() {
+                                return appbars::answer(hwnd, bytes).unwrap_or_default();
+                            }
                             if let Some(result) = forward_own_appbar(wparam, data.dwData, bytes) {
                                 return result;
                             }
@@ -400,6 +408,17 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                 }
             }
             forward(hwnd, msg, wparam, lparam)
+        }
+        appbars::WM_APPLY_DOCKED => {
+            appbars::apply(wparam.0 as u32);
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE => {
+            if crate::platform::is_shell() {
+                appbars::display_changed();
+                changed();
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_TIMER => {
             if wparam.0 == TIMER_KEEP_ON_TOP {
@@ -674,6 +693,9 @@ fn send_events(id: u64, events: impl FnOnce(u32) -> Vec<u32>) {
 
 /// Retira los iconos cuyos programas ya no existen. Barato: se puede llamar cada pocos segundos.
 pub fn tray_prune() {
+    if crate::platform::is_shell() {
+        unsafe { appbars::prune() };
+    }
     let entries: Vec<(u64, u32)> = HOST.lock().as_ref().map_or_else(Vec::new, |h| h.model.entries().iter().map(|e| (e.id, e.hwnd)).collect());
     let dead: Vec<u64> = entries
         .into_iter()

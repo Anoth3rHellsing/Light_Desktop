@@ -32,6 +32,15 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// Una cuenta más vieja que esto es de otra ocasión (otro inicio de sesión) y no se suma.
 const STALE: Duration = Duration::from_secs(600);
 
+/// Opción que acompaña a `--shell` cuando solo se está probando desde Ajustes: al volver a
+/// Explorer, LightDesktop se abre otra vez encima, como estaba.
+pub const TRIAL: &str = "--trial";
+/// Lo que se espera a que Explorer se cierre solo al ir a probar. No se le mata: si no quiere,
+/// no hay prueba.
+const EXPLORER_LEAVES: Duration = Duration::from_secs(12);
+/// Lo que se le da a LightDesktop para ocupar el sitio antes de devolvérselo a Explorer.
+const TRIAL_STARTS: Duration = Duration::from_secs(45);
+
 const INTENT_EXPLORER: &str = "explorer";
 /// Otro proceso ya ha devuelto el mando a Explorer: al guardián no le queda nada por hacer.
 const INTENT_HANDLED: &str = "handled";
@@ -118,7 +127,7 @@ pub fn status_json() -> serde_json::Value {
 /// Arranque en modo shell: apunta el intento y pone en marcha al guardián. Devuelve `false` si
 /// los arranques anteriores no aguantaron: entonces ya ha devuelto el mando a Explorer y este
 /// proceso solo tiene que terminar (con `EXIT_CODE`).
-pub fn begin() -> bool {
+pub fn begin(trial: bool) -> bool {
     let _ = std::fs::remove_file(intent_path());
     let (start, early) = on_start(read_early());
     write_early(early);
@@ -126,8 +135,8 @@ pub fn begin() -> bool {
         fall_back("arranque");
         return false;
     }
-    log(&format!("arranque: intento {early}"));
-    spawn_guard();
+    log(&format!("arranque: intento {early}{}", if trial { " (de prueba)" } else { "" }));
+    spawn_guard(trial);
     // Pasado el primer minuto, el arranque se da por bueno.
     let _ = std::thread::Builder::new().name("shell-settled".into()).stack_size(64 * 1024).spawn(|| {
         std::thread::sleep(EARLY);
@@ -136,9 +145,72 @@ pub fn begin() -> bool {
     true
 }
 
-fn spawn_guard() -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
-    platform::spawn_detached(&exe, &["--shell-guard", &std::process::id().to_string()])
+fn spawn_guard(trial: bool) -> bool {
+    let pid = std::process::id().to_string();
+    let mut args = vec!["--shell-guard", pid.as_str()];
+    if trial {
+        args.push(TRIAL);
+    }
+    spawn_self(&args)
+}
+
+fn spawn_self(args: &[&str]) -> bool {
+    std::env::current_exe().map_or(false, |exe| platform::spawn_detached(&exe, args))
+}
+
+/// Ajustes › Modo shell › probar: cierra esta instancia y deja a otro proceso el relevo (cerrar
+/// Explorer y arrancar en su sitio). No se apunta nada en el registro.
+pub fn try_now(shared: &crate::state::Shared) -> Result<(), String> {
+    if !spawn_self(&["--shell-try", &std::process::id().to_string()]) {
+        return Err("no se pudo abrir LightDesktop otra vez".into());
+    }
+    log("prueba: pedida desde Ajustes");
+    shared.close_launcher();
+    shared.request_quit();
+    // Igual que al reiniciar tras una actualización: si la interfaz no cierra a tiempo, se cierra.
+    let _ = std::thread::Builder::new().name("ld-try".into()).spawn(|| {
+        std::thread::sleep(Duration::from_secs(4));
+        platform::release_bar();
+        platform::restore_native_taskbar();
+        std::process::exit(0);
+    });
+    Ok(())
+}
+
+/// `--shell-try [pid]`: espera a que se cierre la instancia normal, pide a Explorer que se vaya y
+/// arranca LightDesktop en su sitio. Se queda mirando hasta que hay algo en pantalla: a partir
+/// de ahí responde el guardián.
+pub fn run_try(pid: Option<u32>) -> i32 {
+    if let Some(pid) = pid {
+        platform::wait_for_exit(pid, Duration::from_secs(20));
+    }
+    if platform::instance_running() {
+        log("prueba: LightDesktop sigue abierto; no se cambia nada");
+        return 1;
+    }
+    if platform::shell_window_exists() && !platform::close_explorer(EXPLORER_LEAVES) {
+        log("prueba: Explorer no se ha cerrado; no se cambia nada");
+        spawn_self(&[]);
+        platform::show_info("Explorer no se ha querido cerrar, así que no se ha cambiado nada. Suele pasar con una copia de archivos en marcha.");
+        return 1;
+    }
+    log("prueba: Explorer cerrado; arranca LightDesktop en su lugar");
+    write_early(0);
+    let started = std::time::Instant::now();
+    if spawn_self(&["--shell", TRIAL]) {
+        while started.elapsed() < TRIAL_STARTS {
+            std::thread::sleep(Duration::from_millis(500));
+            if platform::shell_window_exists() {
+                return 0;
+            }
+        }
+        if platform::instance_running() {
+            return 0;
+        }
+    }
+    let back = platform::start_explorer();
+    log(&format!("prueba: LightDesktop no ha arrancado; Explorer arrancado: {back}"));
+    1
 }
 
 /// Deja dicho que la salida es voluntaria y que Explorer debe tomar el relevo. Después hay que
@@ -166,6 +238,23 @@ pub fn before_restart() {
 pub fn on_exit() {
     if platform::session_ending() {
         write_early(0);
+    }
+}
+
+/// Windows cierra la sesión o se apaga. El proceso muere en cuanto esto vuelve: guarda lo que
+/// solo está en memoria y deja dicho que no ha sido una caída.
+pub fn on_session_end(shared: &crate::state::Shared) {
+    let started = std::time::Instant::now();
+    // La interfaz podría tener cogido el candado y no soltarlo: apagar no espera por eso.
+    if let Some(mut usage) = shared.usage.try_lock_for(Duration::from_millis(500)) {
+        usage.save_if_dirty();
+    }
+    if let Some(cfg) = shared.config.try_read_for(Duration::from_millis(500)) {
+        cfg.save();
+    }
+    if platform::is_shell() {
+        write_early(0);
+        log(&format!("fin de la sesión: todo guardado en {} ms", started.elapsed().as_millis()));
     }
 }
 
@@ -215,9 +304,27 @@ fn fall_back(who: &str) {
     platform::show_info(&message);
 }
 
+/// Espera a que haya un shell en marcha.
+fn wait_for_shell(limit: Duration) -> bool {
+    let started = std::time::Instant::now();
+    while !platform::shell_window_exists() {
+        if started.elapsed() >= limit {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    true
+}
+
+/// Se acabó la prueba: todo como estaba, con LightDesktop encima de Explorer.
+fn end_trial() {
+    wait_for_shell(Duration::from_secs(30));
+    log(&format!("guardián: fin de la prueba; LightDesktop abierto encima: {}", spawn_self(&[])));
+}
+
 /// `--shell-guard <pid>`: espera sin gastar nada a que el proceso principal termine y actúa.
 /// No abre ventanas, ni hilos, ni toca la gráfica: es este mismo ejecutable, casi sin cargar.
-pub fn run_guard(pid: u32) -> i32 {
+pub fn run_guard(pid: u32, trial: bool) -> i32 {
     platform::wait_process_exit(pid);
     // Cerrar sesión o apagar también mata al principal: ahí no hay nada que rescatar.
     if platform::session_ending() {
@@ -238,6 +345,19 @@ pub fn run_guard(pid: u32) -> i32 {
     let intent = intent.as_deref();
     let shell_present = platform::instance_running() || platform::shell_window_exists();
     let action = decide(intent, shell_present, read_early());
+    if trial && action != GuardAction::StartExplorer && !platform::instance_running() {
+        // Una caída durante la prueba la termina: el registro sigue diciendo Explorer, así que
+        // Windows lo suele levantar él mismo. Se le espera, y si no viene se arranca.
+        write_early(0);
+        let _ = std::fs::remove_file(intent_path());
+        let came = wait_for_shell(Duration::from_secs(10));
+        log(&format!("guardián: caída durante la prueba; Explorer de vuelta por Windows: {came}"));
+        if !came {
+            platform::start_explorer();
+        }
+        end_trial();
+        return 0;
+    }
     if action != GuardAction::Leave {
         let _ = std::fs::remove_file(intent_path());
     }
@@ -246,10 +366,13 @@ pub fn run_guard(pid: u32) -> i32 {
             write_early(0);
             let started = !shell_present && platform::start_explorer();
             log(&format!("guardián: salida voluntaria; Explorer arrancado: {started}"));
+            if trial && started {
+                end_trial();
+            }
         }
         GuardAction::Leave => log("guardián: caída; ya se ha ocupado otro (Windows ha relanzado el shell)"),
         GuardAction::Relaunch => {
-            let relaunched = std::env::current_exe().map_or(false, |exe| platform::spawn_detached(&exe, &["--shell"]));
+            let relaunched = if trial { spawn_self(&["--shell", TRIAL]) } else { spawn_self(&["--shell"]) };
             log(&format!("guardián: caída; relanzado: {relaunched}"));
             if !relaunched {
                 platform::start_explorer();

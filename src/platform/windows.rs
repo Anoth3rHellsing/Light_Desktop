@@ -29,6 +29,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 mod admin;
+mod appbars;
 mod capture;
 mod clipboard;
 mod drag;
@@ -40,10 +41,12 @@ mod keyboard;
 mod net;
 mod panel;
 mod quick;
+mod session;
 mod shellmode;
 mod taskband;
 mod tray;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
+pub use appbars::{docked_bars, docked_fullscreen};
 pub use capture::capture_area;
 pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_watch, paste_into, typing_at};
 pub use drag::{drag_over, watch_drags};
@@ -56,6 +59,7 @@ use keyboard::send_chord;
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use panel::*;
 pub use quick::*;
+pub use session::{close_explorer, watch_session_end};
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
@@ -523,20 +527,16 @@ unsafe fn set_work_area(monitor: RECT, mut area: RECT) -> bool {
 unsafe fn reserve_work_area(placement: &BarPlacement) {
     let (left, top, right, bottom) = placement.monitor;
     let monitor = RECT { left, top, right, bottom };
-    let mut area = monitor;
-    if placement.edge == ABE_TOP {
-        area.top += placement.height;
-    } else {
-        area.bottom -= placement.height;
-    }
+    let area = appbars::set_own(&monitor, Some((placement.edge, placement.height)));
     set_work_area(monitor, area);
 }
 
-/// Devuelve al monitor su pantalla entera (la barra se va o LightDesktop se cierra).
+/// Devuelve al monitor el sitio de nuestra barra (se va o LightDesktop se cierra).
 unsafe fn free_work_area(placement: &BarPlacement) {
     let (left, top, right, bottom) = placement.monitor;
     let monitor = RECT { left, top, right, bottom };
-    set_work_area(monitor, monitor);
+    let area = appbars::set_own(&monitor, None);
+    set_work_area(monitor, area);
 }
 
 /// Cede el equipo al juego: este proceso pasa a prioridad baja de CPU y de memoria y a los
@@ -1518,9 +1518,10 @@ pub fn launch(launch: &Launch) -> bool {
     unsafe {
         // Como shell, `explorer.exe` a secas no abre una carpeta: intenta ser el shell.
         if super::is_shell() && shellmode::is_bare_explorer(launch) {
-            return open_files();
+            return shellmode::open_explorer();
         }
         match launch {
+            Launch::AppsFolder(id) if super::is_shell() && id.to_ascii_lowercase().starts_with(crate::apps::WINDOWS_SETTINGS) => open_windows_settings(),
             Launch::AppsFolder(id) if super::is_shell() && id.contains('!') => shellmode::activate_app(id),
             Launch::AppsFolder(id) => {
                 // `shell:AppsFolder` lo abre Explorer: sin él, lo mismo que tiene apuntado.
@@ -1530,7 +1531,7 @@ pub fn launch(launch: &Launch) -> bool {
                 let target = format!("shell:AppsFolder\\{id}");
                 shell_open(&target, None) || shell_open("explorer.exe", Some(&target))
             }
-            Launch::Path(path) => shell_open(path, None),
+            Launch::Path(path) => shellmode::open_with_manager(Some(path)) || shell_open(path, None),
             Launch::Url(url) => shell_open(url, None),
             // Pide permiso y puede tardar: lo abre `Shared::open_toolkit` en un hilo aparte.
             Launch::Toolkit => false,
@@ -1626,6 +1627,15 @@ unsafe fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
     }
 }
 
+/// ¿Es una app de la Store de las de verdad (no un programa clásico empaquetado, como Terminal)?
+/// Su marco lo pone Explorer; Windows lo apunta en «HostEnvironment» (1) de cada elemento.
+unsafe fn drawn_by_explorer(item: &IShellItem) -> bool {
+    use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
+    let mut key = Default::default();
+    PSGetPropertyKeyFromName(w!("System.AppUserModel.HostEnvironment"), &mut key).is_ok()
+        && item.cast::<IShellItem2>().and_then(|item| item.GetUInt32(&key)).map_or(false, |host| host == 1)
+}
+
 /// Todo lo que Windows lista en "Todas las aplicaciones" (clásicas y de la Store).
 unsafe fn scan_apps_folder(out: &mut Vec<RawApp>) {
     let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(w!("shell:AppsFolder"), None) else { return };
@@ -1643,6 +1653,7 @@ unsafe fn scan_apps_folder(out: &mut Vec<RawApp>) {
             continue;
         }
         let packaged = id.contains('!');
+        let native_id = if packaged && drawn_by_explorer(&item) { crate::apps::DRAWN_BY_EXPLORER.to_string() } else { String::new() };
         out.push(RawApp {
             name,
             icon_key: format!("shell:AppsFolder\\{id}"),
@@ -1650,7 +1661,7 @@ unsafe fn scan_apps_folder(out: &mut Vec<RawApp>) {
             target: String::new(),
             folder: String::new(),
             source: if packaged { Source::Store } else { Source::StartMenu },
-            native_id: String::new(),
+            native_id,
         });
     }
 }

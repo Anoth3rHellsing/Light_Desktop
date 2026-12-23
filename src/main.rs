@@ -45,6 +45,8 @@ Uso: LightDesktop.exe [opción]
   --install        Copia el programa a tu perfil, crea el acceso directo y lo inicia con Windows
   --uninstall      Quita el inicio automático y el acceso directo
   --startup-list   Lista los programas de inicio de Windows y cuáles lanzaría (JSON)
+  --startup-on <nombre>, --startup-off <nombre>
+                   Enciende o apaga uno, con la misma marca que el Administrador de tareas
   --scan           Lista las aplicaciones detectadas y su categoría (JSON)
   --selftest       Comprueba la integración con este equipo e imprime un informe (JSON)
   --update-check   Mira si hay una versión más nueva publicada (JSON), sin instalarla
@@ -74,9 +76,11 @@ fn main() {
         Some("hook") => std::process::exit(mcp::client::run_hook()),
         // El guardián del modo shell: solo espera. Va antes de cargar nada más.
         Some("--shell-guard") => {
-            let code = args.get(1).and_then(|pid| pid.parse().ok()).map_or(2, shell::run_guard);
+            let code = args.get(1).and_then(|pid| pid.parse().ok()).map_or(2, |pid| shell::run_guard(pid, has(shell::TRIAL)));
             std::process::exit(code);
         }
+        // El relevo de Explorer a LightDesktop al probar el modo shell desde Ajustes.
+        Some("--shell-try") => std::process::exit(shell::run_try(args.get(1).and_then(|pid| pid.parse().ok()))),
         _ => {}
     }
 
@@ -141,6 +145,16 @@ fn main() {
         println!("{}", serde_json::to_string_pretty(&toolkit::status_json()).unwrap_or_default());
         if let Err(err) = &result {
             eprintln!("{err}");
+        }
+        std::process::exit(result.is_err() as i32);
+    }
+
+    if let Some(at) = args.iter().position(|a| a == "--startup-on" || a == "--startup-off") {
+        platform::attach_console();
+        let result = startup::switch(args.get(at + 1).map_or("", |s| s), args[at] == "--startup-on");
+        match &result {
+            Ok(text) => println!("{text}"),
+            Err(err) => eprintln!("No se ha cambiado nada: {err}"),
         }
         std::process::exit(result.is_err() as i32);
     }
@@ -248,7 +262,8 @@ fn main() {
     // vale si la sesión no tiene ya uno: con Explorer en marcha se sigue como siempre, encima.
     let shell_mode = has("--shell") && touch_shell && !platform::shell_window_exists();
     platform::set_shell_mode(shell_mode);
-    if shell_mode && !shell::begin() {
+    let trial = shell_mode && has(shell::TRIAL);
+    if shell_mode && !shell::begin(trial) {
         // Los arranques anteriores no aguantaron: Explorer ya tiene el mando.
         std::process::exit(shell::EXIT_CODE);
     }
@@ -273,6 +288,7 @@ fn main() {
 
     let cfg = config::Config::load();
     theme::set_low_end(cfg.performance.low_end);
+    platform::set_file_manager(&cfg.shell.file_manager);
     let bar_height = cfg.bar.height;
     let bar_bottom = cfg.bar.position == config::BarPosition::Bottom;
     let shared = Arc::new(state::Shared::new(cfg, demo));
@@ -280,6 +296,11 @@ fn main() {
         workers::seed_demo(&shared);
     }
     workers::spawn_all(&shared);
+    if trial {
+        shared.toast("LightDesktop hace ahora de Windows Explorer", "Es solo una prueba. Para volver: Ctrl+Alt+Mayús+E.", widgets::ToastLevel::Info, 20, None);
+    }
+    let ending = shared.clone();
+    platform::watch_session_end(move || shell::on_session_end(&ending));
     // `--open <pestaña>`: arranca con el Director abierto (capturas y accesos directos).
     if let Some(name) = args.iter().position(|a| a == "--open").and_then(|i| args.get(i + 1)) {
         let tab = state::Tab::parse(&name.to_lowercase()).unwrap_or(state::Tab::Director);

@@ -583,6 +583,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                 });
             }
             state["shell"]["work_areas"] = json!(crate::platform::work_areas());
+            state["shell"]["docked"] = crate::platform::docked_bars().iter().map(|(edge, rect)| json!({ "edge": edge, "rect": rect })).collect();
             state["shell"]["power"] = crate::platform::power_available().iter().map(|action| action.id()).collect();
             {
                 let quick = *shared.quick.read();

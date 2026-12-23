@@ -449,11 +449,13 @@ pub struct ShellConfig {
     pub startup_apps: bool,
     /// La tecla Windows y sus combinaciones (Win+R, Win+E, Win+D…).
     pub win_keys: bool,
+    /// El programa que abre las carpetas (ruta del .exe). Vacío: el Explorador de archivos.
+    pub file_manager: String,
 }
 
 impl Default for ShellConfig {
     fn default() -> Self {
-        Self { startup_apps: true, win_keys: true }
+        Self { startup_apps: true, win_keys: true, file_manager: String::new() }
     }
 }
 

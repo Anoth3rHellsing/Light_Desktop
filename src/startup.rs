@@ -51,6 +51,17 @@ pub fn is_disabled(approved: &[u8]) -> bool {
     approved.first().map_or(false, |first| first % 2 == 1)
 }
 
+/// El bloque que escribe el Administrador de tareas al encender o apagar una entrada. Apagada
+/// lleva además cuándo se apagó (`FILETIME`).
+pub fn approval(on: bool, now: u64) -> [u8; 12] {
+    let mut value = [0u8; 12];
+    value[0] = if on { 2 } else { 3 };
+    if !on {
+        value[4..].copy_from_slice(&now.to_le_bytes());
+    }
+    value
+}
+
 /// Sustituye `%NOMBRE%` por su valor. Lo que no existe se deja como está, igual que Windows.
 pub fn expand_env(text: &str, var: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(text.len());
@@ -110,6 +121,21 @@ pub fn split_command(command: &str) -> (String, String) {
     }
     let cut = cut.or_else(|| command.find(char::is_whitespace)).unwrap_or(command.len());
     (command[..cut].to_string(), command[cut..].trim().to_string())
+}
+
+/// Una ruta como argumento, entre comillas. La barra del final se dobla: delante de una comilla
+/// significa «comilla de verdad», y `"D:\"` llegaría al programa como `D:"`.
+pub fn quoted(path: &str) -> String {
+    let slash = if path.ends_with('\\') { "\\" } else { "" };
+    format!("\"{path}{slash}\"")
+}
+
+/// `--startup-on` y `--startup-off`: enciende o apaga una entrada de este usuario por su nombre.
+pub fn switch(name: &str, on: bool) -> Result<String, String> {
+    let entries = crate::platform::startup_entries();
+    let entry = entries.iter().find(|e| e.can_switch() && e.name.eq_ignore_ascii_case(name)).ok_or("no hay ninguna entrada de este usuario con ese nombre")?;
+    crate::platform::startup_set(entry, on)?;
+    Ok(format!("{}: {}", entry.title(), if on { "se abrirá al iniciar sesión" } else { "apagado" }))
 }
 
 /// ¿La orden arranca el propio LightDesktop? Se mira el programa, no la ruta entera: una app
@@ -186,7 +212,58 @@ pub struct Report {
     pub disabled: usize,
 }
 
+/// Lo que se cuenta de una entrada en Ajustes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Opened,
+    Failed,
+    Queued,
+    /// Desactivada: no se abre.
+    Off,
+    /// Se abrirá en el próximo inicio de sesión (en este no tocaba o ya lo hizo Explorer).
+    NextTime,
+}
+
+impl Entry {
+    /// ¿Es el propio LightDesktop? Tiene su casilla aparte.
+    pub fn is_own(&self) -> bool {
+        launches_us(&self.command)
+    }
+
+    /// Solo lo de este usuario: lo de todo el equipo pide administrador, y las directivas y lo de
+    /// una sola vez no tienen interruptor en Windows.
+    pub fn can_switch(&self) -> bool {
+        !self.machine && matches!(self.origin, Origin::Run | Origin::Folder)
+    }
+
+    /// El nombre para enseñar: sin la extensión del acceso directo.
+    pub fn title(&self) -> &str {
+        let name = self.name.trim_start_matches('!');
+        match name.char_indices().rev().nth(3) {
+            Some((at, _)) if self.origin == Origin::Folder && name[at..].eq_ignore_ascii_case(".lnk") => &name[..at],
+            _ => name,
+        }
+    }
+}
+
 impl Report {
+    pub fn outcome(&self, entry: &Entry) -> Outcome {
+        if let Some(launched) = self.launched.iter().find(|l| l.command == entry.command) {
+            return if launched.ok { Outcome::Opened } else { Outcome::Failed };
+        }
+        if entry.disabled {
+            Outcome::Off
+        } else if self.verdict == Some(Verdict::Run) && self.pending > 0 {
+            Outcome::Queued
+        } else {
+            Outcome::NextTime
+        }
+    }
+
+    pub fn failed(&self) -> Vec<&str> {
+        self.launched.iter().filter(|l| !l.ok).map(|l| l.name.as_str()).collect()
+    }
+
     pub fn summary(&self) -> String {
         match self.verdict {
             None => "Pendiente".into(),
@@ -280,6 +357,11 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_reaches_the_program_whole() {
+        assert_eq!((quoted(r"C:\Mis cosas"), quoted(r"D:\")), (r#""C:\Mis cosas""#.to_string(), r#""D:\\""#.to_string()));
+    }
+
+    #[test]
     fn expands_variables_like_windows() {
         let var = |name: &str| match name.to_ascii_lowercase().as_str() {
             "windir" => Some(r"C:\Windows".to_string()),
@@ -300,6 +382,36 @@ mod tests {
         assert!(is_disabled(&[3, 0, 0, 0, 0x5a, 0x11]));
         assert!(is_disabled(&[7]));
         assert!(!is_disabled(&[]));
+    }
+
+    #[test]
+    fn switching_writes_what_task_manager_would() {
+        assert_eq!(approval(true, 77), [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let off = approval(false, 0x01DC_0000_1234_5678);
+        assert_eq!(off, [3, 0, 0, 0, 0x78, 0x56, 0x34, 0x12, 0, 0, 0xDC, 0x01]);
+        assert!(is_disabled(&off) && !is_disabled(&approval(true, 0)));
+    }
+
+    #[test]
+    fn each_entry_says_what_became_of_it() {
+        let mut report = Report { verdict: Some(Verdict::Run), pending: 1, ..Default::default() };
+        report.launched.push(Launched { name: "A".into(), command: "a.exe".into(), ok: true });
+        report.launched.push(Launched { name: "B".into(), command: "b.exe".into(), ok: false });
+        let off = Entry { disabled: true, ..entry("D", "d.exe") };
+        let seen: Vec<Outcome> = [entry("A", "a.exe"), entry("B", "b.exe"), entry("C", "c.exe"), off.clone()].iter().map(|e| report.outcome(e)).collect();
+        assert_eq!(seen, [Outcome::Opened, Outcome::Failed, Outcome::Queued, Outcome::Off]);
+        assert_eq!(report.failed(), ["B"]);
+        assert_eq!(Report { verdict: Some(Verdict::AlreadyRun), ..Default::default() }.outcome(&off), Outcome::Off);
+        assert_eq!(Report::default().outcome(&entry("A", "a.exe")), Outcome::NextTime);
+    }
+
+    #[test]
+    fn only_what_belongs_to_the_user_can_be_switched() {
+        assert!(entry("A", "a").can_switch());
+        assert!(!Entry { machine: true, ..entry("A", "a") }.can_switch());
+        assert!(!Entry { origin: Origin::RunOnce, ..entry("A", "a") }.can_switch());
+        let link = |name: &str| Entry { origin: Origin::Folder, ..entry(name, "x") };
+        assert_eq!((link("Mi app.LNK").title(), link("ñu").title(), link("x.bat").title(), entry("Raro.lnk", "x").title()), ("Mi app", "ñu", "x.bat", "Raro.lnk"));
     }
 
     #[test]

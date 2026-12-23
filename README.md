@@ -58,7 +58,10 @@ LightDesktop.exe                 Inicia LightDesktop
   --restore                      Devuelve la barra de tareas de Windows
   --install / --uninstall        Instala o desinstala en tu perfil
   --shell                        Arranca como shell de Windows si Explorer no está en marcha (experimental)
+  --shell-try                    Lo prueba como shell sin dejar nada cambiado
   --shell-install / --shell-uninstall   Apunta o quita LightDesktop como shell de este usuario
+  --startup-list                 Enseña los programas de inicio y cuáles lanzaría, sin lanzar nada
+  --startup-on / --startup-off <nombre>   Enciende o apaga un programa de inicio
   --scan                         Lista en JSON las apps detectadas y su categoría
   --selftest                     Comprueba la integración con el equipo (JSON)
   --bench                        Mide cuánto cuesta la medición en segundo plano en este equipo (JSON)
@@ -331,12 +334,15 @@ Lo que no hace:
 
 LightDesktop puede arrancar **en lugar de Explorer**, como shell de Windows. Están la base y la red de seguridad (fase 0 del [plan](https://github.com/Anoth3rHellsing/Light_Desktop/issues/1)) y parte de la fase 1, lo que hacía Explorer sin que se notara. Sirve para probar, todavía no para el día a día.
 
-**Pruébalo en otro usuario de Windows, no en el tuyo.** El cambio es por usuario y no pide administrador.
+**Probarlo sin dejar nada cambiado.** En *Ajustes › Modo shell*, «Mantener pulsado para probarlo ahora» cierra Explorer y pone LightDesktop en su sitio sin tocar el registro. Se vuelve con `Ctrl+Alt+Mayús+E`; si algo falla durante la prueba, vuelve Explorer solo.
+
+**Para dejarlo puesto, mejor en otro usuario de Windows, no en el tuyo.** El cambio es por usuario y no pide administrador. Se hace desde el mismo sitio o con estas órdenes:
 
 | Orden | Qué hace |
 | --- | --- |
 | `LightDesktop.exe --shell-install` | Copia el programa a tu perfil y lo apunta como shell de este usuario. Se aplica al iniciar sesión. |
 | `LightDesktop.exe --shell-uninstall` | Lo deshace: el siguiente inicio de sesión vuelve a ser con Explorer (o con el shell que tuvieras antes). |
+| `LightDesktop.exe --shell-try` | Lo prueba ahora, como el botón. Con LightDesktop cerrado. |
 | `LightDesktop.exe --shell` | Arranca como shell. Si Explorer ya está en marcha no le quita el sitio: se comporta como siempre. |
 
 El cambio es un valor del registro, `Shell`, en `HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon`.
@@ -357,9 +363,10 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 - **Las ventanas minimizadas desaparecen** de la pantalla (se recuperan desde la barra) en vez de quedarse como un rótulo en la esquina.
 - **La tecla Windows abre el Director**, igual que `Ctrl+Esc`. `Win+R` abre Ejecutar, `Win+E` el Explorador de archivos, `Win+D` enseña el escritorio (y repetido, devuelve las ventanas), `Win+M` minimiza todo, `Win+flechas` acopla la ventana a una mitad o a un cuarto (también arrastrándola hasta un borde), `Alt+Tab` y `Win+Tab` enseñan las ventanas abiertas con su imagen en vivo (con `Alt+Tab` se elige al soltar; con `Win+Tab`, con el ratón, las flechas o Intro), `Win+1…9` abre o trae la aplicación de esa posición de la barra, `Win+V` enseña lo último copiado (si lo enciendes), `Win+Espacio` cambia el idioma del teclado, `Win+Mayús+S` captura una zona de la pantalla, `Win+I` abre el Panel de control (la Configuración moderna no funciona sin Explorer) y `Win+Pausa` el estado del equipo. `Win+L` sigue bloqueando: eso es de Windows. No hay gancho de teclado: son atajos registrados y avisos del propio Windows, que no cuestan nada mientras no se pulsan. Se apagan uno a uno en *Ajustes › Teclado*.
 - **Sesión y energía:** el botón de encendido del Director (arriba a la derecha) bloquea, suspende, hiberna, cierra sesión, reinicia y apaga. Lo que cierra programas pide mantener pulsado.
-- **Lanza los programas de inicio** (`Run`, `RunOnce` del usuario, directivas y la carpeta Inicio), una sola vez por sesión, poco a poco y respetando lo que esté desactivado en el Administrador de tareas. Deja la misma marca que Explorer, así que si luego vuelves a Explorer en la misma sesión él tampoco los repite. `LightDesktop.exe --startup-list` enseña qué hay apuntado y qué lanzaría, sin lanzar nada.
-- **El Explorador de archivos sigue disponible** como aplicación: las carpetas se abren en sus ventanas de siempre sin que Explorer vuelva a quedarse con el escritorio.
-- **La bandeja del sistema es la de LightDesktop**, siempre encendida (sin Explorer no hay otra). Los globos de aviso de los programas salen como avisos de LightDesktop.
+- **Lanza los programas de inicio** (`Run`, `RunOnce` del usuario, directivas y la carpeta Inicio), una sola vez por sesión, poco a poco y respetando lo que esté desactivado en el Administrador de tareas. Deja la misma marca que Explorer, así que si luego vuelves a Explorer en la misma sesión él tampoco los repite. `LightDesktop.exe --startup-list` enseña qué hay apuntado y qué lanzaría, sin lanzar nada. En *Ajustes › Modo shell* está la lista, con lo que se abrió y lo que falló, y se encienden y apagan uno a uno.
+- **El Explorador de archivos sigue disponible** como aplicación: las carpetas se abren en sus ventanas de siempre sin que Explorer vuelva a quedarse con el escritorio. Si prefieres otro gestor de archivos, se elige en *Ajustes › Modo shell*.
+- **Hace sitio a las barras acopladas de otros programas** y les avisa cuando algo se pone a pantalla completa. Si uno se cierra de golpe, recupera su hueco.
+- **La bandeja del sistema es la de LightDesktop**, siempre encendida (sin Explorer no hay otra). Los globos de aviso de los programas salen como avisos de LightDesktop. Arranca también los iconos del propio Windows, como «Quitar hardware con seguridad» (salvo con LowEnd).
 - **Volumen y red en la barra**, junto al reloj: la rueda sube y baja el volumen, un clic silencia y el botón derecho abre los ajustes de sonido; el icono de red dice si hay internet, solo red local o nada, y abre los ajustes de red.
 - **El reloj abre un panel propio** en la pantalla donde se pulsa: calendario, volumen, brillo, red, Bluetooth y batería. Lo que el equipo no tiene no sale. La salida de sonido se ve, pero se cambia en los ajustes de sonido: Windows no da una forma documentada de hacerlo.
 - **Las ventanas que piden atención** (un mensaje nuevo, una descarga terminada) laten en ámbar en la barra hasta que las miras.
@@ -373,7 +380,7 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 - **La Configuración moderna no se abre sin Explorer.** LightDesktop abre el panel clásico de cada cosa cuando lo hay; pantalla e impresoras no tienen.
 - **Panel de emojis** (`Win+.`): es de Explorer y sin él no se abre.
 - **Escritorios virtuales:** los lleva Explorer y no hay una forma documentada de sustituirlo.
-- **Apps de la Store:** se abren, pero Game Bar y las de Xbox están sin probar.
+- **Muchas aplicaciones de la Microsoft Store no se ven sin Explorer,** porque es él quien dibuja su ventana. La Biblioteca las marca y, si abres una y no aparece, explica por qué. Otras, como Terminal, funcionan. Game Bar y las de Xbox están sin probar.
 
 Si necesitas algo de esto, usa LightDesktop encima de Explorer, que es como viene.
 

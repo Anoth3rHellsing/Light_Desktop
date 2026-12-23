@@ -569,9 +569,34 @@ pub fn run_dialog() {
 
 const THIS_PC: &str = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
 
-/// Abre el Explorador de archivos en "Este equipo". Siempre con una carpeta: sin argumentos y
-/// sin otro shell en la sesión, `explorer.exe` intentaría convertirse en el shell.
+/// El gestor de archivos elegido en Ajustes; vacío, el de Windows.
+static FILE_MANAGER: Mutex<String> = Mutex::new(String::new());
+
+pub fn set_file_manager(program: &str) {
+    *FILE_MANAGER.lock() = program.trim().to_string();
+}
+
+/// Abre `folder` (o el programa sin más) con el gestor elegido. Falso si no hay ninguno, si ya no
+/// está instalado o si no arranca: entonces lo hace el de Windows.
+pub(super) fn open_with_manager(folder: Option<&str>) -> bool {
+    let program = FILE_MANAGER.lock().clone();
+    if program.is_empty() || !crate::platform::is_shell() || !Path::new(&program).is_file() {
+        return false;
+    }
+    if folder.map_or(false, |folder| !Path::new(folder).is_dir()) {
+        return false;
+    }
+    unsafe { shell_open(&program, folder.map(startup::quoted).as_deref()) }
+}
+
+/// Abre el gestor de archivos: el elegido o el Explorador.
 pub fn open_files() -> bool {
+    open_with_manager(None) || open_explorer()
+}
+
+/// El Explorador de archivos en "Este equipo". Siempre con una carpeta: sin argumentos y sin otro
+/// shell en la sesión, `explorer.exe` intentaría convertirse en el shell.
+pub(super) fn open_explorer() -> bool {
     unsafe { shell_open("explorer.exe", Some(THIS_PC)) }
 }
 
@@ -1006,6 +1031,23 @@ pub fn startup_entries() -> Vec<Entry> {
         read_startup_folder(false, &mut out);
     }
     out
+}
+
+/// Enciende o apaga una entrada del usuario con la misma marca que el Administrador de tareas:
+/// la entrada sigue apuntada y lo ven igual los dos, él y Explorer.
+pub fn startup_set(entry: &Entry, on: bool) -> Result<(), String> {
+    if !entry.can_switch() {
+        return Err("solo se puede cambiar lo de este usuario".into());
+    }
+    let list = match (entry.origin, entry.wow64) {
+        (Origin::Folder, _) => "StartupFolder",
+        (_, true) => "Run32",
+        _ => "Run",
+    };
+    let now = unsafe { windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime() };
+    let bytes = startup::approval(on, (now.dwHighDateTime as u64) << 32 | now.dwLowDateTime as u64);
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(format!("{APPROVED}\\{list}")).map_err(|e| e.to_string())?;
+    key.set_raw_value(&entry.name, &winreg::RegValue { bytes: bytes.to_vec().into(), vtype: winreg::enums::REG_BINARY }).map_err(|e| e.to_string())
 }
 
 const STARTUP_ATOM: PCWSTR = w!("LightDesktop.StartupHasBeenRun");
