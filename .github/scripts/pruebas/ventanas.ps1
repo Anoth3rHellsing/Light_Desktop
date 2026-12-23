@@ -68,6 +68,9 @@ public static class V {
     [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr h, int index);
+    [DllImport("user32.dll")] static extern int SetWindowLongW(IntPtr h, int index, int value);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
     static BlockingCollection<Action> orders; 
     static void Start() {
@@ -84,6 +87,15 @@ public static class V {
     public static void Show(IntPtr h, int how) { Do(() => ShowWindow(h, how)); }
     public static void Title(IntPtr h, string t) { Do(() => SetWindowTextW(h, t)); }
     public static void Place(IntPtr h, int after, int x, int y, int w, int t, uint flags) { Do(() => SetWindowPos(h, new IntPtr(after), x, y, w, t, flags)); }
+    // Cambia los estilos sin SetWindowPos detrás: Windows no avisa a nadie.
+    public static void Styles(IntPtr h, int ex) { Do(() => SetWindowLongW(h, -20, ex)); }
+    // Una aplicación que mueve el ratón ella misma, como hacen muchos juegos.
+    public static void Cursor(int ms, int each) { Do(() => { var c = Stopwatch.StartNew(); int i = 0; while (c.ElapsedMilliseconds < ms) { i++; SetCursorPos(900 + i % 9, 600 + i % 7); MSG m; while (PeekMessageW(out m, IntPtr.Zero, 0, 0, 1)) DispatchMessageW(ref m); Thread.Sleep(each); } }); }
+    public static bool Visible(IntPtr h) { return IsWindowVisible(h); }
+    public static void Push(int x, int y) { SetCursorPos(x, y); }
+    // Milisegundos hasta que la ventana se ve.
+    public static double Until(string title, int limit) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < limit) { IntPtr h = FindWindowW(null, title); if (h != IntPtr.Zero && IsWindowVisible(h)) return c.Elapsed.TotalMilliseconds; Thread.Sleep(1); } return -1; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
     public static bool Topmost(IntPtr h) { return (GetWindowLongW(h, -20) & 8) != 0; }
     // ¿Está `a` por encima de `b`?
     public static bool Above(IntPtr a, IntPtr b) { for (IntPtr h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero; h = GetWindow(h, 2)) { if (h == a) return true; if (h == b) return false; } return false; }
@@ -130,6 +142,10 @@ function Start-Timed([hashtable]$config, [string]$name) {
     [void](WaitFor { try { (State).ui.frames -gt 2 } catch { $false } } 20); [T]::Move(960, 700); Start-Sleep -Seconds 12
 }
 
+# --- Lo que cuesta cada repaso ---
+$file = Join-Path $Out 'coste.json'; Start-Process $Exe -ArgumentList '--bench' -RedirectStandardOutput $file -Wait -WindowStyle Hidden
+try { $cost = (Get-Content $file -Raw | ConvertFrom-Json); Dato 'coste de cada repaso (ms)' ([ordered]@{ ventanas = $cost.windows_open; repaso = $cost.each.window_snapshot; barra = $cost.each.bar_on_top_check; raton = $cost.each.bar_reveal_check; cifras = $cost.each.cpu_and_memory; red = $cost.each.network }) } catch { Write-Host "sin --bench: $_" }
+
 # --- Normal ---
 Start-Timed @{} 'normal'
 Dato 'dibujo por software' "$((State).ui.software_drawing)"
@@ -147,6 +163,10 @@ foreach ($i in 1..10) {
     [V]::Show($win, 4); [void](WaitFor { (Count) -ge $n } 4); Start-Sleep -Milliseconds (300 + 29 * $i)
     $n = Count; $closed += Took { [V]::Close($win) } { (Count) -lt $n }; Start-Sleep -Milliseconds 200
 }
+# Una que cambia de estilo sin que Windows avise a nadie: la recoge el repaso de respaldo.
+$win = [V]::Open('Mudable', 0, 300, 300, 500, 300, 1); Start-Sleep -Seconds 2; $n = Count
+$clock = [Diagnostics.Stopwatch]::StartNew(); [V]::Styles($win, 0x80); $told = WaitFor { (Count) -lt $n } 8
+Check 'cambio de estilo sin aviso' ($told -and $clock.ElapsedMilliseconds -lt 6000) "$($clock.ElapsedMilliseconds) ms"; [V]::Close($win)
 Dato 'ventana nueva' (Figures $opened); Dato 'ventana escondida' (Figures $hidden); Dato 'ventana cerrada' (Figures $closed)
 
 # --- Una avalancha de títulos: 60 por segundo ---
@@ -156,7 +176,44 @@ while ($clock.ElapsedMilliseconds -lt 10000) { [V]::Title($win, "Título $sent")
 $b = [Hilos]::Read($p.Id); $after = State; $threads = [Hilos]::Between($a, $b)
 $shellMs = ($threads | Where-Object Name -eq 'ld-shell').Ms / 10
 Dato 'avalancha de títulos' ("{0} títulos en 10 s: hilo de ventanas {1:n1} despertares/s y {2:n2} ms/s; barra {3} dibujos" -f $sent, (($threads | Where-Object Name -eq 'ld-shell').Wakes / 10), $shellMs, ($after.ui.frames - $before.ui.frames))
+Check 'los títulos no cuestan un repaso cada uno' ($shellMs -lt 20 -and ($threads | Where-Object Name -eq 'ld-shell').Wakes / 10 -le 12 -and $after.ui.frames - $before.ui.frames -le 80)
+
+# --- Una aplicación que mueve el ratón sin parar ---
+$a = [Hilos]::Read($p.Id); $n = (State).shell.watch; [V]::Cursor(5000, 4); $b = [Hilos]::Read($p.Id); $m = (State).shell.watch
+$t = [Hilos]::Between($a, $b) | Where-Object Name -eq 'ld-shell'
+Dato 'ratón movido por la aplicación de delante' ("hilo de ventanas {0:n1} despertares/s y {1:n2} ms/s; {2} repasos; avisos {3}" -f ($t.Wakes / 5), ($t.Ms / 5), ($m.passes - $n.passes), ($m.notices[2] - $n.notices[2]))
 [V]::Close($win)
+
+# --- Un juego se reconoce en cuanto sale ---
+$game = BuildApp 'VALORANT-Win64-Shipping' 'using System.Windows.Forms; using System.Drawing; static class P { [System.STAThread] static void Main() { var f = new Form { Text = "Juego de prueba", FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen.Bounds, BackColor = Color.DarkSlateBlue }; f.Shown += (s, e) => f.Activate(); Application.Run(f); } }'
+$found = @(); $gone = @()
+foreach ($i in 1..4) {
+    $g = Start-Process $game -PassThru; [void][V]::Until('Juego de prueba', 15000)
+    $found += Took {} { (State).system.game.foreground -eq $true }; Start-Sleep -Milliseconds (900 + 57 * $i)
+    $gone += Took { Stop-Process -Id $g.Id -Force } { $null -eq (State).system.game }; Start-Sleep -Milliseconds (700 + 41 * $i)
+}
+Dato 'juego reconocido' (Figures $found); Dato 'juego cerrado' (Figures $gone)
+Check 'el juego se reconoce al momento' (@($found | Where-Object { $_ -gt 500 }).Count -eq 0) (Figures $found)
+
+# --- La barra que aparece con el ratón ---
+$bar = [T]::ByTitle('LightDesktop Bar'); $cover = Cover; $shown = @(); $left = @()
+foreach ($i in 1..5) {
+    [T]::Move(960, 700); [void](WaitFor { -not [V]::Above($bar, $cover) } 5); Start-Sleep -Milliseconds (600 + 43 * $i)
+    $shown += Took { [V]::Push(960, 0) } { [V]::Above($bar, $cover) }
+    $left += Took { [V]::Push(960, 700) } { -not [V]::Above($bar, $cover) }
+}
+Dato 'barra al tocar el borde' (Figures $shown); Dato 'barra recogida' (Figures $left)
+Check 'la barra sale al tocar el borde' (@($shown | Where-Object { $_ -gt 900 }).Count -eq 0) (Figures $shown)
+[V]::Close($cover); [T]::Move(960, 700)
+
+# --- Explorer se reinicia: su barra vuelve a esconderse y la nuestra a su sitio ---
+Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force; $clock = [Diagnostics.Stopwatch]::StartNew()
+if (-not (WaitFor { [T]::ByClass('Shell_TrayWnd') -ne [IntPtr]::Zero } 6)) { Start-Process (Join-Path $env:WINDIR 'explorer.exe') }
+$native = { $h = [T]::ByClass('Shell_TrayWnd'); $h -ne [IntPtr]::Zero -and [V]::Visible($h) }
+[void](WaitFor $native 20); $clock.Restart(); $hiddenAgain = WaitFor { -not (& $native) -and [T]::ByClass('Shell_TrayWnd') -ne [IntPtr]::Zero } 20
+Check 'Explorer reiniciado: su barra se esconde' $hiddenAgain "$($clock.ElapsedMilliseconds) ms"
+Start-Sleep -Seconds 6; $area = (State).shell.work_areas[0]
+Check 'Explorer reiniciado: el hueco de la barra sigue' ($area[1] -gt 0 -and $area[1] -lt 80) ($area -join ', ')
 
 # --- La barra, siempre encima ---
 Start-Timed @{ bar = @{ on_fullscreen = 'on_top' } } 'siempre encima'
@@ -186,5 +243,12 @@ $cover = Cover; $lowCovered = Idle 'lowend, tapado'; [V]::Close($cover)
 # --- Como shell ---
 $shellStart = StartLightDesktop -Shell; Start-Sleep -Seconds 8
 $cover = Cover; $shell = Idle 'shell, tapado'; [V]::Close($cover)
+# --- Lo prometido: en reposo nadie despierta para mirar si hay algo que hacer ---
+foreach ($r in $rows) {
+    foreach ($limit in @(@('ld-apps', 0.2), @('ld-mcp', 0.4), @('ld-health', 0.2), @('ld-shell', 2.5))) {
+        $w = WakesOf $r $limit[0]; Check "$($r.caso): $($limit[0]) duerme" ($w -le $limit[1]) "$w despertares/s"
+    }
+}
+Check 'LowEnd tapado, casi parado' ($lowCovered.despertares -le 4 -and $lowCovered.barra -le 1) "$($lowCovered.despertares) despertares/s"
 $rows | Select-Object caso, despertares, cpu, barra, fondo, mb, reservado | Format-Table -AutoSize | Out-String | Write-Host
 Finish
