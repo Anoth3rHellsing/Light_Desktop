@@ -84,6 +84,7 @@ fn shell_watcher(shared: Arc<Shared>) {
     let mut last = start; // el repaso anterior, para el uso
     let (mut last_save, mut last_beat, mut last_reveal, mut last_marks) = (start, start, start, start);
     let (mut last_items, mut last_network) = (None::<Instant>, None::<Instant>);
+    let mut last_output = platform::output_turn();
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
     let (mut playing, mut yielded) = (false, false);
@@ -169,6 +170,10 @@ fn shell_watcher(shared: Arc<Shared>) {
             if network || pass || bits & notice::SOUND != 0 {
                 let mut quick = *shared.quick.read();
                 quick.volume = platform::volume();
+                let output = platform::output_turn();
+                if std::mem::replace(&mut last_output, output) != output {
+                    shared.look_panel(); // el nombre de la salida y lo que suena por ella
+                }
                 if network {
                     quick.network = platform::network();
                     last_network = Some(now);

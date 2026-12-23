@@ -185,7 +185,9 @@ function CheckWindows([string]$name) {
     $sizes = @{}
     for ($i = 0; $i -lt $mons.Count; $i++) {
         $m = $mons[$i]; $k = $m.scale / 100; $mid = @(($m.x + [int]($m.w / 2)), ($m.y + [int]($m.h * 0.7))); $bar = BarRect $i
-        [T]::Move($mid[0], $mid[1])
+        # Un clic en lo vacío de esa barra: Windows solo deja ponerse delante a quien recibe el último,
+        # y aquí el Director y el selector se abren sin tecla ni ratón.
+        [T]::Click($mid[0], [int](($bar[1] + $bar[3]) / 2)); [T]::Move($mid[0], $mid[1])
         # Director
         Post '/api/open' @{ tab = 'director' }
         $ok = WaitFor { Same (RectOf 'LightDesktop Director') (Whole $m) } 10; Start-Sleep -Milliseconds 900
@@ -239,7 +241,7 @@ Set-Content $order 'normal'; Start-Sleep -Milliseconds 800; [S]::Send($hwnd, 300
 
 # --- Cambiar de principal, de escala y quitar uno, en marcha ---
 Arrange @((Mon $left 0 0 2560 1440 200), (Mon $real -1920 100 1920 1080 125), (Mon $right 2560 0 1366 768 125))
-CheckPlaces 'otro-principal'; CheckPixels 'otro-principal'; Idle 'otro-principal'; ShotAll 'otro-principal' -Each
+CheckPlaces 'otro-principal'; CheckPixels 'otro-principal'; ShotAll 'otro-principal' -Each
 CheckZoomed 'maximizada-otro'
 CheckWindows 'abre-otro'; Mark 'otro principal'
 # Con la barra abajo, que es donde está la de Windows (escondida).

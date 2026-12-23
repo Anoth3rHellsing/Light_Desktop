@@ -598,6 +598,10 @@ pub fn toggle_show_desktop() {
 // Volumen y red de mentira: el volumen se guarda en memoria para poder probar la rueda.
 static PREVIEW_VOLUME: std::sync::Mutex<(f32, bool)> = std::sync::Mutex::new((0.62, false));
 
+pub fn output_turn() -> u32 {
+    0
+}
+
 pub fn volume() -> Option<super::Volume> {
     if std::env::var("LD_PREVIEW_NO_AUDIO").is_ok() {
         return None;

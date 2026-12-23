@@ -60,6 +60,8 @@ enum Order {
     Brightness(f32),
     Bluetooth(bool),
     App { exe: String, level: f32, muted: bool },
+    /// Algo ha cambiado: volver a mirarlo sin esperar al repaso.
+    Look,
 }
 
 /// Lo que solo se lee con el panel abierto. Se guarda de una vez para otra: así se abre ya completo.
@@ -132,6 +134,11 @@ impl Shared {
         self.repaint_panel();
     }
 
+    /// Ha cambiado la salida de sonido.
+    pub fn look_panel(&self) {
+        self.order(Order::Look);
+    }
+
     fn order(&self, order: Order) {
         if let Some(panel) = &*self.panel.lock() {
             let _ = panel.orders.send(order);
@@ -198,11 +205,12 @@ fn attend(shared: &Shared, monitor: usize, opened: Instant, orders: Receiver<Ord
         match orders.recv_timeout(REFRESH) {
             Ok(first) => {
                 // Arrastrar la barra manda decenas de órdenes: solo cuenta la última.
-                let (mut level, mut radio, mut apps) = (None, None, Vec::<(String, f32, bool)>::new());
+                let (mut level, mut radio, mut look, mut apps) = (None, None, false, Vec::<(String, f32, bool)>::new());
                 for order in std::iter::once(first).chain(orders.try_iter()) {
                     match order {
                         Order::Brightness(to) => level = Some(to),
                         Order::Bluetooth(on) => radio = Some(on),
+                        Order::Look => look = true,
                         Order::App { exe, level, muted } => {
                             apps.retain(|(other, ..)| *other != exe);
                             apps.push((exe, level, muted));
@@ -213,6 +221,11 @@ fn attend(shared: &Shared, monitor: usize, opened: Instant, orders: Receiver<Ord
                     for (exe, level, muted) in &apps {
                         platform::set_app_volume(exe, *level, *muted);
                     }
+                }
+                if look {
+                    quick();
+                }
+                if look || !apps.is_empty() {
                     volumes();
                 }
                 if let (Some(level), Some(light)) = (level, &light) {

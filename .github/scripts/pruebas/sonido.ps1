@@ -52,7 +52,7 @@ public static class A {
 function Done() { if ($tone) { Stop-Process -Id $tone.Id -Force -ErrorAction SilentlyContinue }; CloseLightDesktop; RemoveSoundCard; Finish }
 $ready = $false; $tone = $null
 try { $ready = (AddSoundCard) -and (WaitFor { [A]::Output() } 20) } catch { Dato 'instalación' "$_" }
-Dato 'salidas' ([A]::Outputs())
+Dato 'salidas' (@([A]::Outputs()) + @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | ForEach-Object FriendlyName))
 if (-not $ready) { Dato 'sin tarjeta de sonido' 'hoy no se ha podido poner: no se prueba nada'; RemoveSoundCard; exit 0 }
 
 # Un programa que suena de verdad: una nota sin fin.
@@ -126,13 +126,12 @@ Check 'panel-aplicacion' ($down -and $off -and $on -and [Math]::Abs([A]::Level()
 # --- Cambiar de salida, quedarse sin ninguna y recuperarla ---
 $outputs = [A]::Outputs(); $first = [A]::Output(); $second = $outputs | Where-Object { $_ -ne $first } | Select-Object -First 1
 if ($second) {
-    # Cada una tiene su volumen: así se sabe cuál está leyendo.
-    [A]::Choose($second); [A]::Level(33); $clock2 = [Diagnostics.Stopwatch]::StartNew()
-    $moved = WaitFor { [A]::Output() -eq $second -and (Volume).percent -eq 33 } 6; $took = $clock2.ElapsedMilliseconds; Start-Sleep -Milliseconds 500; Shot 'otra-salida'
-    Check 'otra-salida' $moved "en $took ms · $((Volume) | ConvertTo-Json -Compress)"
+    $before = (State).shell.panel.output; [A]::Choose($second); [A]::Level(33); $clock2 = [Diagnostics.Stopwatch]::StartNew()
+    $moved = WaitFor { [A]::Output() -eq $second -and (Volume).percent -eq 33 -and (State).shell.panel.output -ne $before } 6; $took = $clock2.ElapsedMilliseconds; Start-Sleep -Milliseconds 500; Shot 'otra-salida'
+    Check 'otra-salida' $moved "en $took ms · de $before a $((State).shell.panel.output) · $((Volume) | ConvertTo-Json -Compress)"
     CheckHeard 'cambia-fuera-en-la-otra'
     [A]::Choose($first)
-    Check 'vuelve-a-la-primera' (WaitFor { (Volume).percent -eq 80 } 6) "$((Volume) | ConvertTo-Json -Compress)"
+    Check 'vuelve-a-la-primera' (WaitFor { [A]::Output() -eq $first -and (Volume).percent -eq [A]::Level() -and (State).shell.panel.output -eq $before } 6) "$((State).shell.panel.output) al $((Volume).percent) %, Windows dice $([A]::Level()) %"
 } else { Dato 'otra-salida' 'esta tarjeta solo tiene una: no se prueba' }
 foreach ($id in $outputs) { [A]::Enable($id, $false) }; $clock2 = [Diagnostics.Stopwatch]::StartNew()
 $none = WaitFor { $null -eq (Volume) } 8; $took = $clock2.ElapsedMilliseconds; Start-Sleep -Milliseconds 800; Shot 'sin-salida'

@@ -283,6 +283,15 @@ unsafe fn ensure_ex_style(hwnd: HWND, wanted: WINDOW_EX_STYLE) {
     }
 }
 
+/// Todo es interior: la biblioteca de ventanas deja fuera la fila de arriba, para que haya sombra, y
+/// Windows la pinta clara.
+unsafe extern "system" fn bare_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    if msg == WM_NCCALCSIZE && wparam.0 != 0 {
+        return LRESULT(0);
+    }
+    DefSubclassProc(hwnd, msg, wparam, lparam)
+}
+
 /// La biblioteca de ventanas deja a todas el estilo de las que tienen título, y Windows les dibuja un
 /// borde (de un píxel, o de dos con la pantalla al 150 %): en lo que llega hasta el canto del monitor
 /// se veía un marco alrededor. Lo repone al cambiar la ventana, así que se mira cada vez.
@@ -291,6 +300,7 @@ unsafe fn bare(hwnd: HWND) {
     let plain = style & !(WS_CAPTION.0 as isize);
     if style != plain {
         // Sin título y del tamaño del monitor, Explorer la tomaría por una aplicación a pantalla completa.
+        let _ = SetWindowSubclass(hwnd, Some(bare_proc), 0x4C46, 0);
         let _ = SetPropW(hwnd, w!("NonRudeHWND"), Some(HANDLE(1 as *mut c_void)));
         SetWindowLongPtrW(hwnd, GWL_STYLE, plain);
         let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
