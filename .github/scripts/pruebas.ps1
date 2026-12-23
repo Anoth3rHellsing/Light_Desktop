@@ -9,6 +9,9 @@ if ($Solo -and -not $scripts) { throw "No existe la prueba '$Solo'" }
 # Entre varias máquinas (-Part 2/4): a cada una, una de cada tantas.
 $turn, $of = $Part -split '/' | ForEach-Object { [int]$_ }
 $scripts = @(for ($i = $turn - 1; $i -lt $scripts.Count; $i += $of) { $scripts[$i] })
+# En una máquina recién hecha puede no existir hasta que algún programa se apunta, y las pruebas se apuntan.
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path $run)) { $null = New-Item $run -Force }
 $failed = @()
 foreach ($script in $scripts) {
     $name = $script.BaseName
