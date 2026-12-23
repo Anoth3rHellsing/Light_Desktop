@@ -10,7 +10,7 @@ function Mcp([string]$method, $params) { (Post '/mcp' @{ jsonrpc = '2.0'; id = 1
 function Mine() { Get-Process LightDesktop -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 1 }
 # Brillo de una rejilla de puntos de toda la pantalla menos la barra.
 function Look([string]$name) {
-    Shot $name; $bmp = New-Object System.Drawing.Bitmap (Join-Path $Out "$name.png")
+    Clear-Screen; Shot $name; $bmp = New-Object System.Drawing.Bitmap (Join-Path $Out "$name.png")
     $dots = @()
     for ($y = 0; $y -lt 36; $y++) { for ($x = 0; $x -lt 64; $x++) { $c = $bmp.GetPixel([int]($bmp.Width * ($x + 0.5) / 64), [int]($bmp.Height * (0.08 + 0.025 * $y))); $dots += [int](($c.R + $c.G + $c.B) / 3) } }
     $bmp.Dispose(); , $dots
@@ -19,8 +19,39 @@ function Look([string]$name) {
 function Sketch($dots) {
     for ($y = 0; $y -lt 36; $y += 2) { $line = ''; for ($x = 0; $x -lt 64; $x++) { $line += ' .:-=+*#%@'[[math]::Min(9, [int][math]::Floor($dots[$y * 64 + $x] / 14))] }; Write-Host "    |$line|" }
 }
-# Sin otras ventanas delante: la consola del ejecutor sale en medio de la pantalla.
-function Clear-Screen() { (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Seconds 2 }
+# Sin otras ventanas delante: en el ejecutor salen la consola y, a veces, algún aviso de Windows.
+Add-Type @"
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class Others {
+    delegate bool Each(IntPtr h, IntPtr p);
+    struct R { public int L, T, Rt, B; }
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr p);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int what, out int value, int size);
+    // Las minimiza y dice cuáles eran. De LightDesktop solo valen las suyas de siempre.
+    public static List<string> Minimize() {
+        var found = new List<string>();
+        EnumWindows((h, p) => {
+            R r; int cloaked = 0; if (!IsWindowVisible(h) || IsIconic(h) || !GetWindowRect(h, out r) || r.Rt - r.L < 40 || r.B - r.T < 40) return true;
+            DwmGetWindowAttribute(h, 14, out cloaked, 4); if (cloaked != 0) return true;
+            var title = new StringBuilder(200); var cls = new StringBuilder(200); GetWindowTextW(h, title, 200); GetClassNameW(h, cls, 200);
+            if (title.ToString().StartsWith("LightDesktop ") || cls.ToString() == "Progman" || cls.ToString() == "WorkerW" || cls.ToString().StartsWith("Shell_")) return true;
+            int pid; GetWindowThreadProcessId(h, out pid); string who = "?"; try { who = System.Diagnostics.Process.GetProcessById(pid).ProcessName; } catch {}
+            found.Add(who + " «" + title + "» " + cls + " " + (r.Rt - r.L) + "x" + (r.B - r.T) + " en " + r.L + "," + r.T);
+            ShowWindowAsync(h, 6); return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+"@
+$script:strangers = @()
+function Clear-Screen() { $seen = @([Others]::Minimize()); if ($seen) { $script:strangers += $seen; Dato 'ventanas ajenas' ($seen -join ' | '); Start-Sleep -Seconds 2 } }
 function Apart($a, $b) { $sum = 0; for ($i = 0; $i -lt $a.Count; $i++) { $sum += [math]::Abs($a[$i] - $b[$i]) }; $sum / $a.Count }
 
 # Sin widgets ni iconos: en medio de la pantalla solo hay fondo.
@@ -67,7 +98,7 @@ foreach ($style in 'solstice', 'planets', 'city', 'fold') {
 # --- Ciudad enciende un faro ámbar si un agente espera respuesta ---
 # Solo el centro: un aviso en la esquina también puede ser ámbar.
 function Amber([string]$name) {
-    Shot $name; $bmp = New-Object System.Drawing.Bitmap (Join-Path $Out "$name.png"); $n = 0
+    Clear-Screen; Shot $name; $bmp = New-Object System.Drawing.Bitmap (Join-Path $Out "$name.png"); $n = 0
     for ($y = [int]($bmp.Height * 0.08); $y -lt $bmp.Height * 0.9; $y += 2) { for ($x = [int]($bmp.Width * 0.3); $x -lt $bmp.Width * 0.6; $x += 2) { $c = $bmp.GetPixel($x, $y); if ($c.R -gt 110 -and $c.R -gt $c.G * 1.3 -and $c.G -gt $c.B * 1.3) { $n++ } } }
     $bmp.Dispose(); $n
 }
@@ -97,4 +128,5 @@ $null = Post '/api/open' @{ tab = 'agentes' }; Start-Sleep -Seconds 4; $other = 
 Dato 'Director abierto, 6 s' ([pscustomobject]@{ ajustes = $with; agentes = $other })
 Check 'las miniaturas no hacen dibujar más' ($with.dibujos -le $other.dibujos * 1.5 + 6) "$($with.dibujos) dibujos en Ajustes, $($other.dibujos) en Agentes"
 Check 'el Director sigue abierto' ([T]::Seen('LightDesktop Director'))
+Check 'LightDesktop no abre ventanas de más' (-not ($script:strangers -match '^(LightDesktop|WerFault)')) ($script:strangers -match '^(LightDesktop|WerFault)' -join ' | ')
 Finish
