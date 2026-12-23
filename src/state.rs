@@ -1,6 +1,7 @@
 //! Estado compartido entre la interfaz y los hilos de fondo.
 
 use crate::apps::{Catalog, Launch};
+use crate::bell::Bell;
 use crate::config::Config;
 use crate::system::health::Probe;
 use crate::system::usage::UsageStore;
@@ -99,7 +100,7 @@ pub enum ProgressKind {
     Error,
 }
 
-/// Foto del escritorio de Windows que toma el hilo de sondeo.
+/// Foto del escritorio de Windows que toma el hilo de ventanas.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShellSnapshot {
     pub windows: Vec<WinInfo>,
@@ -130,10 +131,14 @@ impl ShellSnapshot {
             && self.covered == other.covered
     }
 
-    /// Mismo progreso y mismas insignias.
     pub fn same_marks(&self, other: &ShellSnapshot) -> bool {
-        self.windows.iter().map(WinInfo::marks).eq(other.windows.iter().map(WinInfo::marks))
+        same_marks(&self.windows, &other.windows)
     }
+}
+
+/// Mismo progreso y mismas insignias.
+pub fn same_marks(a: &[WinInfo], b: &[WinInfo]) -> bool {
+    a.iter().map(WinInfo::marks).eq(b.iter().map(WinInfo::marks))
 }
 
 /// Juego de la categoría Juegos que está abierto ahora mismo.
@@ -224,6 +229,8 @@ impl IconCache {
 
 /// Con LowEnd, segundos entre medidas de CPU y memoria si nadie las está mirando.
 pub const LOW_END_SECS: u32 = 15;
+/// Sin LowEnd, cuando algo a pantalla completa tapa todo lo que las enseña.
+const UNSEEN_SECS: u32 = 10;
 
 /// Peticiones de la interfaz que cruzan ventanas (barra -> lanzador, etc.).
 pub struct UiState {
@@ -247,6 +254,14 @@ pub struct Quick {
     pub network: crate::platform::Network,
 }
 
+/// Los timbres de los hilos de fondo. El de ventanas tiene el suyo en `platform::notice`.
+#[derive(Default)]
+pub struct Bells {
+    pub apps: Bell,
+    pub metrics: Bell,
+    pub health: Bell,
+}
+
 pub struct Shared {
     pub config: RwLock<Config>,
     pub catalog: RwLock<Catalog>,
@@ -256,7 +271,7 @@ pub struct Shared {
     pub widgets: RwLock<WidgetStore>,
     pub shell: RwLock<ShellSnapshot>,
     pub desktop_items: RwLock<Vec<DesktopItem>>,
-    /// Lo mantiene el hilo de sondeo comparando las ventanas abiertas con el catálogo.
+    /// Lo mantiene el hilo de ventanas comparando las ventanas abiertas con el catálogo.
     pub game: RwLock<Option<GameState>>,
     /// Volumen y red, para la barra (solo se miden en modo shell: con Explorer son cosa suya).
     pub quick: RwLock<Quick>,
@@ -293,6 +308,13 @@ pub struct Shared {
     update_tx: Mutex<Option<std::sync::mpsc::Sender<crate::update::Command>>>,
     /// Cambia con cada ajuste guardado (para rehacer lo que dependa de la configuración).
     pub config_rev: AtomicU64,
+    /// Cambia cuando las ventanas o los monitores se han movido y la barra tiene que comprobar su sitio.
+    pub layout_rev: AtomicU64,
+    /// Repasos de ventanas desde el arranque (diagnóstico).
+    pub passes: AtomicU64,
+    pub bells: Bells,
+    /// Lo que hay que despertar para poder cerrar.
+    on_quit: Mutex<Vec<Box<dyn Fn() + Send>>>,
     pub icons: IconCache,
     pub ui: Mutex<UiState>,
     ctx: OnceLock<egui::Context>,
@@ -300,7 +322,7 @@ pub struct Shared {
     /// Copia del número de monitores para no tomar el candado de `shell` al repintar.
     pub monitor_count: AtomicUsize,
     detail_until: Mutex<Instant>,
-    pub rescan: AtomicBool,
+    rescan: AtomicBool,
     quit: AtomicBool,
     pub demo: bool,
     pub started: Instant,
@@ -430,6 +452,10 @@ impl Shared {
             update: RwLock::new(crate::update::Status::default()),
             update_tx: Mutex::new(None),
             config_rev: AtomicU64::new(0),
+            layout_rev: AtomicU64::new(0),
+            passes: AtomicU64::new(0),
+            bells: Bells::default(),
+            on_quit: Mutex::default(),
             icons: IconCache::default(),
             ui: Mutex::new(UiState {
                 launcher_open: onboarding,
@@ -542,13 +568,53 @@ impl Shared {
     }
 
     pub fn request_quit(&self) {
-        self.quit.store(true, Ordering::Relaxed);
+        self.quit.store(true, Ordering::SeqCst);
+        self.wake_workers();
+        for wake in self.on_quit.lock().iter() {
+            wake();
+        }
         self.repaint_bar();
+    }
+
+    /// `wake` despierta a un hilo que espera por su cuenta, para que vea que hay que salir.
+    pub fn on_quit(&self, wake: impl Fn() + Send + 'static) {
+        self.on_quit.lock().push(Box::new(wake));
+    }
+
+    /// Ha cambiado algo de lo que depende lo que hacen los hilos de fondo: que vuelvan a mirar.
+    pub fn wake_workers(&self) {
+        self.bells.apps.ring();
+        self.bells.metrics.ring();
+        self.bells.health.ring();
+        crate::platform::notice(crate::platform::notice::WINDOWS);
+    }
+
+    /// Pide volver a buscar las aplicaciones instaladas.
+    pub fn request_scan(&self) {
+        self.rescan.store(true, Ordering::SeqCst);
+        self.bells.apps.ring();
+    }
+
+    /// ¿Se ha pedido? Contestar es darlo por atendido.
+    pub fn take_scan_request(&self) -> bool {
+        self.rescan.swap(false, Ordering::SeqCst)
+    }
+
+    /// La barra de Windows se enseña hasta `until`; el hilo de ventanas la vuelve a esconder.
+    pub fn set_native_peek(&self, until: Option<Instant>) {
+        self.ui.lock().peek_until = until;
+        crate::platform::peek_native_taskbar(until.is_some());
+        crate::platform::notice(crate::platform::notice::PLANS);
     }
 
     /// La interfaz está mostrando procesos: el muestreo detallado sigue activo unos segundos.
     pub fn want_detail(&self) {
-        *self.detail_until.lock() = Instant::now() + Duration::from_secs(8);
+        let now = Instant::now();
+        let before = std::mem::replace(&mut *self.detail_until.lock(), now + Duration::from_secs(8));
+        if before <= now {
+            self.bells.metrics.ring();
+            self.bells.health.ring();
+        }
     }
 
     pub fn detail_wanted(&self) -> bool {
@@ -579,6 +645,17 @@ impl Shared {
         (self.config.read().performance.game_mode != crate::config::GameMode::Off).then_some(game)
     }
 
+    /// ¿Hay algo a pantalla completa que tape las cifras de la barra y las del escritorio?
+    fn figures_unseen(&self) -> bool {
+        let screens = {
+            let shell = self.shell.read();
+            let Some(full) = shell.fullscreen_monitor else { return false };
+            // La barra de otro monitor sigue a la vista.
+            shell.covered.iter().all(|covered| *covered) && (shell.monitors.len() == 1 || (full == 0 && !self.config.read().bar.all_monitors))
+        };
+        screens && !self.detail_wanted() && !crate::platform::bars_insist() && self.panel_monitor().is_none() && !self.ui.lock().launcher_open
+    }
+
     /// Ritmo de medición que toca: normal, o el del modo juego mientras haya un juego abierto.
     pub fn sampling(&self) -> Sampling {
         if self.low_end() {
@@ -590,7 +667,7 @@ impl Shared {
             };
         }
         if self.game.read().is_none() {
-            return Sampling::Live;
+            return if self.figures_unseen() { Sampling::Spaced(UNSEEN_SECS) } else { Sampling::Live };
         }
         let cfg = self.config.read();
         match cfg.performance.game_mode {
@@ -623,6 +700,7 @@ impl Shared {
         }
         self.config_rev.fetch_add(1, Ordering::Relaxed);
         self.save_config();
+        self.wake_workers();
         self.repaint_all();
     }
 

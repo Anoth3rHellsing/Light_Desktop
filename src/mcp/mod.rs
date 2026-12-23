@@ -287,7 +287,7 @@ pub fn system_status_json(shared: &Arc<Shared>) -> Value {
             crate::system::Sampling::Live => json!({ "mode": "live", "every_secs": 1 }),
             crate::system::Sampling::Slow(secs) => json!({ "mode": "slow", "every_secs": secs }),
             crate::system::Sampling::Paused => json!({ "mode": "paused" }),
-            crate::system::Sampling::Spaced(secs) => json!({ "mode": "low_end", "every_secs": secs }),
+            crate::system::Sampling::Spaced(secs) => json!({ "mode": if shared.low_end() { "low_end" } else { "unseen" }, "every_secs": secs }),
         },
         "game": shared.game.read().as_ref().map(|g| json!({ "name": g.name, "foreground": g.foreground })),
         "disks": m.disks.iter().map(|d| json!({
@@ -637,6 +637,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                     "cards": bar.cards.iter().map(|(hwnd, rect)| json!({ "window": hwnd, "rect": rect })).collect::<Vec<_>>(),
                 });
             }
+            state["shell"]["watch"] = json!({ "passes": shared.passes.load(Ordering::Relaxed), "notices": crate::platform::notice_counts() });
             state["update"] = shared.update.read().to_json();
             state["tray"] = json!({
                 "active": crate::platform::tray_active(),
@@ -679,16 +680,17 @@ pub fn spawn_server(shared: Arc<Shared>) {
         shared.mcp_port.store(port, Ordering::Relaxed);
         let _ = write_atomic(&runtime_file(), json!({ "port": port, "pid": std::process::id() }).to_string().as_bytes());
 
-        loop {
-            match server.recv_timeout(std::time::Duration::from_millis(500)) {
-                Ok(Some(request)) => serve(&shared, request),
-                Ok(None) => {
-                    if shared.quitting() {
-                        break;
-                    }
-                }
-                Err(_) => break,
+        let server = Arc::new(server);
+        let waiting = Arc::downgrade(&server);
+        shared.on_quit(move || {
+            if let Some(server) = waiting.upgrade() {
+                server.unblock();
             }
+        });
+        while !shared.quitting() {
+            // Da error también cuando se le despierta para cerrar.
+            let Ok(request) = server.recv() else { break };
+            serve(&shared, request);
         }
         let _ = std::fs::remove_file(runtime_file());
     });

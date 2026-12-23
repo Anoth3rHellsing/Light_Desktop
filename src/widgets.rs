@@ -446,6 +446,14 @@ impl WidgetStore {
         self.toasts.retain(|t| !t.remaining(now).is_zero() && !t.is_stale(now));
     }
 
+    /// Cuánto falta para que caduque lo primero, si algo tiene la hora puesta.
+    pub fn next_expiry(&self, now: Instant) -> Option<Duration> {
+        let widgets = self.widgets.iter().filter_map(|w| w.expires).map(|at| at.saturating_duration_since(now));
+        let toasts = self.toasts.iter().filter(|t| t.since.is_some()).map(|t| t.remaining(now));
+        let sessions = self.sessions.iter().filter(|s| s.status == AgentStatus::Ended).map(|s| ENDED_TTL.saturating_sub(now.saturating_duration_since(s.updated)));
+        widgets.chain(toasts).chain(sessions).min()
+    }
+
     /// Elimina lo caducado. Devuelve true si cambió algo (hay que repintar).
     pub fn prune(&mut self) -> bool {
         let now = Instant::now();
@@ -758,7 +766,10 @@ mod tests {
         let mut store = WidgetStore::default();
         store.upsert_from_json(&json!({"id": "a", "text": "x", "ttl_seconds": 3600})).unwrap();
         assert!(!store.prune());
+        let left = store.next_expiry(Instant::now()).unwrap();
+        assert!(left > Duration::ZERO && left <= Duration::from_secs(3600), "{left:?}");
         store.widgets[0].expires = Some(Instant::now() - Duration::from_secs(1));
+        assert_eq!(store.next_expiry(Instant::now()), Some(Duration::ZERO));
         assert!(store.prune());
         assert!(store.widgets.is_empty());
     }

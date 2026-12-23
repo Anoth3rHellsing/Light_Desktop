@@ -5,6 +5,7 @@
 
 mod app;
 mod apps;
+mod bell;
 mod boots;
 mod brakes;
 mod config;

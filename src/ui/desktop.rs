@@ -448,7 +448,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         }
         ui.separator();
         if ui.button("Volver a escanear aplicaciones").clicked() {
-            shared.rescan.store(true, std::sync::atomic::Ordering::Relaxed);
+            shared.request_scan();
             ui.close();
         }
     });
@@ -463,10 +463,13 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         }
     }
 
+    // ¿Hay aquí algo que cambie cada segundo? Los demás widgets avisan o aguantan un minuto.
+    let mut ticking = false;
     // Iconos y widgets viven en un solo monitor; los demás solo llevan el fondo.
     if monitor == cfg.desktop.content_monitor.min(monitor_count - 1) {
         // --- Widgets: columnas desde la derecha ----------------------------------------------
         let toggles = &cfg.desktop.widgets;
+        ticking = (toggles.clock && !theme::still()) || toggles.system || (toggles.agents && !shared.widgets.read().sessions.is_empty());
         let widgets: Vec<(&str, WidgetFn, Option<Tab>)> = [
             (toggles.clock, "clock", w_clock as WidgetFn, None),
             (toggles.agents, "agents", w_agents as WidgetFn, Some(Tab::Agents)),
@@ -544,13 +547,15 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         Duration::from_secs_f32(1.0 / cfg.desktop.fps.max(1) as f32)
     } else if covered {
         // Nadie lo ve, ni siquiera la hora: ni una vez por minuto, que sin gráfica cada dibujo a
-        // pantalla completa cuesta más de un segundo de procesador. Al destaparse lo despierta el sondeo.
+        // pantalla completa cuesta más de un segundo de procesador. Al destaparse lo despierta el hilo de ventanas.
         return ctx.request_repaint_after(Duration::from_secs(600));
+    } else if !ticking {
+        Duration::MAX
     } else if shared.playing() {
         Duration::from_secs(5)
     } else {
         Duration::from_secs(if theme::still() { 5 } else { 1 })
     };
-    // Los avisos los retira el hilo de sondeo, que ya pide repintar.
+    // Los avisos los retira el hilo de ventanas, que ya pide repintar.
     ctx.request_repaint_after(super::rest(wait, wait.max(Duration::from_secs(60))));
 }

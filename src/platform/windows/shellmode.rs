@@ -154,7 +154,6 @@ unsafe extern "system" fn hook_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         const HSHELL_FLASH: u32 = HSHELL_REDRAW | HSHELL_HIGHBIT;
         const HSHELL_RUDEAPPACTIVATED: u32 = HSHELL_WINDOWACTIVATED | HSHELL_HIGHBIT;
         let window = lparam.0;
-        // La barra lo recoge en su siguiente repaso de ventanas (cuatro por segundo).
         let mut list = ATTENTION.lock();
         match wparam.0 as u32 {
             HSHELL_FLASH => {
@@ -167,7 +166,13 @@ unsafe extern "system" fn hook_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED | HSHELL_WINDOWDESTROYED => list.retain(|other| *other != window),
             _ => {}
         }
+        drop(list);
+        watch::from_shell(code);
         return LRESULT(0);
+    }
+    // Pantallas que se enchufan, cambian de tamaño o de escala.
+    if msg == WM_DISPLAYCHANGE || (msg == WM_SETTINGCHANGE && wparam.0 as u32 == SPI_SETWORKAREA.0) {
+        notice(crate::platform::notice::WINDOWS);
     }
     // Como gestor de tareas del sistema, la orden "abre el menú de inicio" puede llegar aquí
     // en lugar de a la ventana de shell.

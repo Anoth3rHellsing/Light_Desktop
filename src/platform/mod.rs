@@ -33,6 +33,22 @@ pub struct IconImage {
     pub rgba: Vec<u8>,
 }
 
+/// De qué se puede avisar al hilo de ventanas (ver `notice`). Se suman.
+pub mod notice {
+    /// Ha cambiado algo en las ventanas, los monitores o los ajustes: repasar ya.
+    pub const WINDOWS: u32 = 1;
+    /// Títulos: sin prisa, que los hay que cambian sesenta veces por segundo.
+    pub const TITLES: u32 = 2;
+    /// Progreso e insignias de los botones.
+    pub const MARKS: u32 = 4;
+    /// Qué ventana está encima de cuál.
+    pub const ORDER: u32 = 8;
+    pub const SOUND: u32 = 16;
+    pub const NETWORK: u32 = 32;
+    /// Solo despertar: ha cambiado cuándo toca lo siguiente.
+    pub const PLANS: u32 = 64;
+}
+
 pub mod jump_files;
 pub mod taskband_wire;
 pub mod tray_wire;

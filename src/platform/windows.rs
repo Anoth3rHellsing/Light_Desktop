@@ -40,6 +40,7 @@ mod quick;
 mod shellmode;
 mod taskband;
 mod tray;
+mod watch;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
 pub use drag::{drag_over, watch_drags};
 pub use facts::*;
@@ -52,6 +53,7 @@ pub use quick::*;
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
+pub use watch::{notice, notice_counts, notices, take_notices, wait_notice, watch_order, watch_windows};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const APPBAR_CALLBACK: u32 = WM_APP + 77;
@@ -712,6 +714,8 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
 
         let reveal = layer == BarLayer::Reveal;
         if bar.reveal != reveal {
+            // El hilo de ventanas tiene otro plan: mirar el ratón, o dejar de mirarlo.
+            notice(super::notice::PLANS);
             bar.reveal = reveal;
             bar.shown = false;
             bar.edge_since = None;
@@ -723,7 +727,10 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             BarLayer::Reveal => bar.shown,
         };
         // Mientras está a la vista sobre una pantalla completa tampoco se deja tapar.
-        bar.insist = layer == BarLayer::Insist || (reveal && bar.shown);
+        let insist = layer == BarLayer::Insist || (reveal && bar.shown);
+        if std::mem::replace(&mut bar.insist, insist) != insist {
+            notice(super::notice::PLANS);
+        }
         let rect = bar.rect;
         let current = window_rect(hwnd);
         let moved = current.left != rect.left
@@ -766,16 +773,47 @@ unsafe fn raise_if_buried(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) -> bool {
     true
 }
 
-/// Lo llama el hilo de sondeo varias veces por segundo: así la barra vuelve arriba enseguida
+/// La disputa con otra ventana que insiste tanto como la barra en estar encima.
+struct Fight {
+    since: Option<Instant>,
+    last: Instant,
+    times: u32,
+}
+
+impl Fight {
+    /// ¿Toca mirar? Las primeras veces, siempre; si la cosa sigue, cuatro por segundo, y si no hay
+    /// manera, solo de vez en cuando: no se entra en una pelea sin fin.
+    fn may(&self, now: Instant) -> bool {
+        let Some(since) = self.since else { return true };
+        let gap = match self.last.duration_since(since) {
+            long if long > Duration::from_millis(2500) => 5000,
+            _ if self.times < 4 => 0,
+            _ => 250,
+        };
+        now.duration_since(self.last) >= Duration::from_millis(gap)
+    }
+
+    fn looked(&mut self, now: Instant, raised: bool) {
+        if raised {
+            self.since.get_or_insert(now);
+            self.last = now;
+            self.times += 1;
+        } else if now.duration_since(self.last) >= Duration::from_millis(600) {
+            (self.since, self.times) = (None, 0);
+        }
+    }
+}
+
+static FIGHT: Mutex<Option<Fight>> = Mutex::new(None);
+
+/// Lo llama el hilo de ventanas en cuanto cambia el orden: así la barra vuelve arriba enseguida
 /// aunque la interfaz esté dibujando despacio. Devuelve cuántas barras tuvo que subir.
 pub fn keep_bars_on_top() -> usize {
     keep_toasts_above_director();
-    // Si otra ventana insiste tanto como la barra, no se entra en una pelea a cuatro golpes por
-    // segundo: tras unos cuantos intentos seguidos solo se prueba de vez en cuando.
-    static STREAK: AtomicU32 = AtomicU32::new(0);
-    static CALLS: AtomicU32 = AtomicU32::new(0);
-    let call = CALLS.fetch_add(1, Ordering::Relaxed);
-    if STREAK.load(Ordering::Relaxed) > 8 && call % 20 != 0 {
+    let now = Instant::now();
+    let mut fight = FIGHT.lock();
+    let fight = fight.get_or_insert(Fight { since: None, last: now, times: 0 });
+    if !fight.may(now) {
         return 0;
     }
     let raised = unsafe {
@@ -793,17 +831,57 @@ pub fn keep_bars_on_top() -> usize {
         }
         raised
     };
-    if raised > 0 {
-        STREAK.fetch_add(1, Ordering::Relaxed);
-    } else {
-        STREAK.store(0, Ordering::Relaxed);
-    }
+    fight.looked(now, raised > 0);
     raised
+}
+
+/// ¿Hay alguna barra que no se deja tapar?
+pub fn bars_insist() -> bool {
+    BARS.lock().values().any(|bar| bar.insist)
+}
+
+/// ¿Hay avisos a la vista a la vez que el Director? Los dos quieren estar encima de todo.
+pub fn toasts_over_director() -> bool {
+    TOASTS_HWND.load(Ordering::Relaxed) != 0 && unsafe { own_window(LAUNCHER_TITLE) }.is_some()
+}
+
+/// ¿Se ha salido algo de su sitio sin avisar? Explorer se reinicia, vuelve a enseñar su barra o
+/// alguien mueve la nuestra. Solo mira: lo arregla `place_bar` desde la interfaz, que así no tiene
+/// que redibujarse cada poco por si acaso.
+pub fn bars_astray() -> bool {
+    unsafe {
+        let shell = tray_window();
+        let (hidden, peeking) = {
+            let native = NATIVE.lock();
+            (native.hidden, native.peeking)
+        };
+        if hidden && native_taskbars().into_iter().any(|taskbar| !(peeking && Some(taskbar) == shell) && IsWindowVisible(taskbar).as_bool()) {
+            return true;
+        }
+        BARS.lock().values().any(|bar| {
+            let (Some(id), Some(place)) = (bar.registered, bar.placement) else { return true };
+            let hwnd = hwnd_of(id);
+            let restarted = shell.is_some() && bar.shell != shell.map(id_of);
+            let unreserved = || {
+                let (left, top, right, bottom) = place.monitor;
+                let area = work_area_of(RECT { left, top, right, bottom });
+                super::is_shell() && if place.edge == ABE_TOP { area.top != top + place.height } else { area.bottom != bottom - place.height }
+            };
+            restarted || !IsWindowVisible(hwnd).as_bool() || window_rect(hwnd) != bar.rect || unreserved()
+        })
+    }
 }
 
 /// ¿Hay alguna barra escondida (o recién aparecida) pendiente del ratón?
 pub fn reveal_active() -> bool {
     BARS.lock().values().any(|bar| bar.reveal)
+}
+
+/// Cuánto esperar hasta la próxima vez que se mire el ratón (ver `reveal_tick`).
+static REVEAL_WAIT_MS: AtomicU32 = AtomicU32::new(50);
+
+pub fn reveal_wait() -> Duration {
+    Duration::from_millis(REVEAL_WAIT_MS.load(Ordering::Relaxed) as u64)
 }
 
 /// Lleva las barras en modo "aparecer con el ratón": la que está escondida sale cuando el cursor
@@ -824,11 +902,17 @@ pub fn reveal_tick(delay: Duration) -> bool {
         let pressed = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0;
         let now = Instant::now();
         let mut moves: Vec<(isize, RECT, u32, bool)> = Vec::new();
+        // Lejos del borde se mira menos; con el ratón capturado por el juego, casi nada.
+        let mut wait = if visible { 100 } else { 250 };
         {
             let mut bars = BARS.lock();
             for bar in bars.values_mut().filter(|bar| bar.reveal) {
                 let (Some(id), Some(place)) = (bar.registered, bar.placement) else { continue };
                 let (left, top, right, bottom) = place.monitor;
+                let far = if place.edge == ABE_TOP { point.y - top } else { bottom - point.y };
+                if bar.shown || (visible && far < (bottom - top) / 3) {
+                    wait = 50;
+                }
                 if !bar.shown {
                     let at_edge = point.x >= left
                         && point.x < right
@@ -861,6 +945,7 @@ pub fn reveal_tick(delay: Duration) -> bool {
                 }
             }
         }
+        REVEAL_WAIT_MS.store(wait, Ordering::Relaxed);
         // Sin el candado: estas llamadas esperan a que la ventana (otro hilo) las atienda.
         for (id, rect, edge, show) in &moves {
             slide_bar(hwnd_of(*id), *rect, *edge, *show);
@@ -1199,7 +1284,7 @@ pub fn snapshot() -> ShellSnapshot {
             let attention = hwnd != foreground && shellmode::wants_attention(id_of(hwnd));
             snap.windows.push(WinInfo { hwnd: id_of(hwnd), title, exe: exe_of(pid), minimized, attention, monitor, ..Default::default() });
         }
-        taskband::complete(&mut snap.windows);
+        refresh_marks(&mut snap.windows);
 
         let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
         if GetLastInputInfo(&mut last).as_bool() {
@@ -1207,6 +1292,11 @@ pub fn snapshot() -> ShellSnapshot {
         }
         snap
     }
+}
+
+/// Pone al día el progreso y las insignias de esas ventanas, sin volver a recorrerlas todas.
+pub fn refresh_marks(windows: &mut [WinInfo]) {
+    unsafe { taskband::complete(windows) }
 }
 
 /// Clic en una ventana de la barra: la trae al frente, o la minimiza si ya era la activa.
@@ -2025,7 +2115,32 @@ pub fn load_ui_fonts() -> Vec<(String, Vec<u8>)> {
 
 #[cfg(test)]
 mod tests {
-    use super::split_bar_span;
+    use super::{split_bar_span, Fight};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_bar_does_not_fight_forever() {
+        // Otra ventana se sube cada 10 ms: la barra contesta al momento y luego afloja.
+        let start = Instant::now();
+        let mut fight = Fight { since: None, last: start, times: 0 };
+        let mut raises = Vec::new();
+        for ms in (0..20_000).step_by(10) {
+            let now = start + Duration::from_millis(ms);
+            if fight.may(now) {
+                fight.looked(now, true);
+                raises.push(ms);
+            }
+        }
+        assert_eq!(raises[..4], [0, 10, 20, 30]);
+        assert!(raises.iter().filter(|ms| **ms < 3000).count() <= 16, "{raises:?}");
+        assert!(raises.iter().filter(|ms| **ms > 4000).count() <= 4, "{raises:?}");
+        // La otra se cansa: la próxima vez se vuelve a contestar en el acto.
+        let later = start + Duration::from_secs(30);
+        assert!(fight.may(later));
+        fight.looked(later, false);
+        assert!(fight.may(later + Duration::from_millis(1)));
+        assert_eq!(fight.times, 0);
+    }
 
     #[test]
     fn bar_takes_the_place_of_the_hidden_taskbar() {

@@ -19,7 +19,7 @@ use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVE
 const TIMER_KEEP_ON_TOP: usize = 1;
 const TIMER_REANNOUNCE: usize = 2;
 /// Solo por si se escapa algún aviso de `watch_explorer`.
-const KEEP_ON_TOP_MS: u32 = 1000;
+const KEEP_ON_TOP_MS: u32 = 5000;
 /// Mensaje interno de la bandeja de Explorer que hay que reenviar sin esperar respuesta.
 const WM_TRAY_POSTED: u32 = WM_USER + 372;
 

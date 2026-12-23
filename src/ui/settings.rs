@@ -6,7 +6,6 @@ use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, SameAp
 use crate::state::Shared;
 use crate::theme;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, UiBuilder};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -453,7 +452,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     });
                 }
                 if ui.button("Volver a escanear apps").clicked() {
-                    shared.rescan.store(true, Ordering::Relaxed);
+                    shared.request_scan();
                 }
             });
             let (count, ms, scanning) = {

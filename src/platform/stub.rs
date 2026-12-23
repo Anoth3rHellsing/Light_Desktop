@@ -52,6 +52,30 @@ pub fn cursor_monitor() -> usize {
     std::env::var("LD_PREVIEW_CURSOR").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
 }
 
+static NOTICES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static NOTICE_BELL: std::sync::LazyLock<crate::bell::Bell> = std::sync::LazyLock::new(Default::default);
+
+pub fn watch_windows() {}
+pub fn watch_order(_on: bool) {}
+pub fn notice(bits: u32) {
+    if NOTICES.fetch_or(bits, std::sync::atomic::Ordering::SeqCst) & bits != bits {
+        NOTICE_BELL.ring();
+    }
+}
+pub fn notices() -> u32 {
+    NOTICES.load(std::sync::atomic::Ordering::SeqCst)
+}
+pub fn take_notices(bits: u32) -> u32 {
+    NOTICES.fetch_and(!bits, std::sync::atomic::Ordering::SeqCst) & bits
+}
+pub fn wait_notice(limit: std::time::Duration) {
+    NOTICE_BELL.wait(Some(limit));
+}
+pub fn notice_counts() -> [u32; 4] {
+    [0; 4]
+}
+pub fn refresh_marks(_windows: &mut [WinInfo]) {}
+
 pub fn snapshot() -> ShellSnapshot {
     let monitors = monitors();
     let second = monitors.len().min(2) - 1;
@@ -227,8 +251,20 @@ pub fn place_bar(_index: usize, _monitor: &Monitor, _position: BarPosition, _hei
 pub fn keep_bars_on_top() -> usize {
     0
 }
+pub fn bars_insist() -> bool {
+    false
+}
+pub fn bars_astray() -> bool {
+    false
+}
+pub fn toasts_over_director() -> bool {
+    false
+}
 pub fn reveal_active() -> bool {
     false
+}
+pub fn reveal_wait() -> std::time::Duration {
+    std::time::Duration::from_millis(50)
 }
 pub fn reveal_tick(_delay: std::time::Duration) -> bool {
     false
