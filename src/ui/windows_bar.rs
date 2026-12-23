@@ -415,6 +415,8 @@ struct Drag {
     grab: f32,
     from: Pos2,
     moved: bool,
+    /// Mayús al pulsar: si dibujar tarda, al soltar puede que ya no lo esté.
+    shift: bool,
 }
 
 #[derive(Default)]
@@ -539,16 +541,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         let (mut press, mut release) = (None, false);
         for event in &i.events {
             match event {
-                egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. } => (press, release) = (Some(*pos), false),
+                egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers } => (press, release) = (Some((*pos, modifiers.shift)), false),
                 egui::Event::PointerButton { button: PointerButton::Primary, pressed: false, .. } => release = true,
                 _ => {}
             }
         }
         (i.pointer.latest_pos(), i.pointer.primary_down(), press, release)
     });
-    if let Some(from) = press {
+    if let Some((from, shift)) = press {
         let under = button_at(from.x - left, row.width, row.shown).filter(|_| bar.contains(from));
-        state.drag = under.map(|i| Drag { key: row.buttons[i].key(), grab: from.x - at_slot(i).center().x, from, moved: false });
+        state.drag = under.map(|i| Drag { key: row.buttons[i].key(), grab: from.x - at_slot(i).center().x, from, moved: false, shift });
     } else if !down && !release {
         state.drag = None;
     }
@@ -686,7 +688,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
             // El segundo clic solo cierra el menú que abrió el primero.
         } else if resp.secondary_clicked() {
             shared.open_menu(monitor, r.center().x, target, &first.exe);
-        } else if clicked && ui.input(|i| i.modifiers.shift) {
+        } else if clicked && state.drag.as_ref().is_some_and(|d| d.key == key && d.shift) {
             state.hover.muted = Some(key);
             shared.open_another(key, &first.exe);
         } else if clicked {
