@@ -127,7 +127,8 @@ pub(super) fn tab_director(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut 
         components::text_block(&p, pos2(main.left(), y + 6.0), main.width(), 2, text, theme::body(14.0), theme::text_dim(), Align::Min);
     } else if fresh && y + 20.0 < main.bottom() {
         let text = "Con clic derecho sobre una app puedes marcarla como favorita, fijarla en la barra o cambiarla de categoría.";
-        components::text_block(&p, pos2(main.left(), y), main.width(), 2, text, theme::body(12.5), theme::text_faint(), Align::Min);
+        // «Ahora», en una pantalla de pie, va debajo.
+        y += components::text_block(&p, pos2(main.left(), y), main.width(), 2, text, theme::body(12.5), theme::text_faint(), Align::Min) + 8.0;
     }
 
     // "Ahora": lo mismo que en el escritorio, a mano mientras el lanzador lo tapa. A la derecha si hay
