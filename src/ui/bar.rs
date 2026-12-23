@@ -188,9 +188,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         let screen_h = shared.shell.read().monitors.get(monitor).map_or(rect.height(), |m| m.logical_size()[1]).max(rect.height());
         let top = if top_bar { rect.top() } else { rect.bottom() - screen_h };
         let screen = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), screen_h));
-        // Mientras se juega no se anima: el trozo de fondo se queda quieto.
-        let time = if playing { 0.0 } else { shared.started.elapsed().as_secs_f64() };
-        wallpaper::paint(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy: 0.0, dim: 0.0, image });
+        // El mismo instante que se ve debajo, que también se para mientras se juega.
+        let (time, energy) = wallpaper::shown();
+        wallpaper::paint(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy, dim: 0.0, image, facts: wallpaper::facts(shared, &cfg) });
     });
 
     let cy = rect.center().y;

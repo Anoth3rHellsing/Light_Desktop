@@ -415,7 +415,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         state.image = None;
         None
     };
-    wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image });
+    wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image, facts: wallpaper::facts(shared, &cfg) });
+    wallpaper::set_shown(state.time, state.energy);
 
     // --- Menú contextual del fondo (se declara antes que los elementos para quedar debajo) ---
     let background = ui.interact(full, ui.scope_id().with("desktop-bg"), Sense::click());

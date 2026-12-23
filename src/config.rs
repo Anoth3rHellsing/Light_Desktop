@@ -43,25 +43,32 @@ pub enum BarPosition {
     Bottom,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WallpaperStyle {
     Aurora,
     Constellation,
     Waves,
     Grid,
     Terrain,
+    Solstice,
+    Planets,
+    City,
+    Fold,
     Static,
     Image,
 }
 
 impl WallpaperStyle {
-    pub const ALL: [WallpaperStyle; 7] = [
+    pub const ALL: [WallpaperStyle; 11] = [
         WallpaperStyle::Aurora,
         WallpaperStyle::Constellation,
         WallpaperStyle::Waves,
         WallpaperStyle::Grid,
         WallpaperStyle::Terrain,
+        WallpaperStyle::Solstice,
+        WallpaperStyle::Planets,
+        WallpaperStyle::City,
+        WallpaperStyle::Fold,
         WallpaperStyle::Static,
         WallpaperStyle::Image,
     ];
@@ -73,6 +80,10 @@ impl WallpaperStyle {
             WallpaperStyle::Waves => "Mareas",
             WallpaperStyle::Grid => "Retícula",
             WallpaperStyle::Terrain => "Relieve",
+            WallpaperStyle::Solstice => "Solsticio",
+            WallpaperStyle::Planets => "Planetario",
+            WallpaperStyle::City => "Ciudad",
+            WallpaperStyle::Fold => "Pliegue",
             WallpaperStyle::Static => "Estático",
             WallpaperStyle::Image => "Imagen",
         }
@@ -85,13 +96,73 @@ impl WallpaperStyle {
             WallpaperStyle::Waves => "waves",
             WallpaperStyle::Grid => "grid",
             WallpaperStyle::Terrain => "terrain",
+            WallpaperStyle::Solstice => "solstice",
+            WallpaperStyle::Planets => "planets",
+            WallpaperStyle::City => "city",
+            WallpaperStyle::Fold => "fold",
             WallpaperStyle::Static => "static",
             WallpaperStyle::Image => "image",
         }
     }
 
+    /// Qué se ve en él, para quien lo elige.
+    pub fn about(self) -> &'static str {
+        match self {
+            WallpaperStyle::Aurora => "Tres luces que derivan despacio.",
+            WallpaperStyle::Constellation => "Puntos que se unen al pasar cerca.",
+            WallpaperStyle::Waves => "Olas lentas, una detrás de otra.",
+            WallpaperStyle::Grid => "Una trama de puntos que ondula.",
+            WallpaperStyle::Terrain => "Un paisaje de facetas que se recorre sin prisa.",
+            WallpaperStyle::Solstice => "Un reloj de sol con la hora de verdad: la piedra encendida es la hora, con las doce al fondo, y el aro cuenta los minutos.",
+            WallpaperStyle::Planets => "Un cuerpo por cada categoría de aplicaciones: crece la que más usas hoy y brilla la que tienes abierta.",
+            WallpaperStyle::City => "Cuanto más trabaja el equipo, más ventanas encendidas. Un faro blanco es un agente trabajando; uno ámbar, un agente que te necesita.",
+            WallpaperStyle::Fold => "Una hoja plegada que respira bajo una luz rasante.",
+            WallpaperStyle::Static => "Un horizonte quieto: lo que menos gasta.",
+            WallpaperStyle::Image => "Una imagen tuya.",
+        }
+    }
+
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.id() == id.trim().to_lowercase())
+    }
+
+    /// Los que había cuando un fondo desconocido hacía ilegible la configuración entera.
+    fn known_since_the_start(self) -> bool {
+        use WallpaperStyle::*;
+        matches!(self, Aurora | Constellation | Waves | Grid | Terrain | Static | Image)
+    }
+}
+
+/// El fondo se guarda de forma que una versión anterior pueda leerlo: en `wallpaper`, siempre uno
+/// que ya conocía, y el de verdad, si es más nuevo, al lado, en `wallpaper_new`.
+mod wallpaper_format {
+    use super::WallpaperStyle;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize, Default)]
+    #[serde(default)]
+    struct Stored {
+        wallpaper: serde_json::Value,
+        #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+        wallpaper_new: serde_json::Value,
+    }
+
+    /// Lo que ve en su lugar una versión que no conoce el nuevo.
+    const STAND_IN: WallpaperStyle = WallpaperStyle::Terrain;
+
+    pub fn serialize<S: Serializer>(style: &WallpaperStyle, to: S) -> Result<S::Ok, S::Error> {
+        let old = style.known_since_the_start();
+        let wallpaper = if old { *style } else { STAND_IN };
+        Stored { wallpaper: wallpaper.id().into(), wallpaper_new: if old { Default::default() } else { style.id().into() } }.serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<WallpaperStyle, D::Error> {
+        let stored = Stored::deserialize(from)?;
+        let read = |v: &serde_json::Value| v.as_str().and_then(WallpaperStyle::from_id);
+        let base = read(&stored.wallpaper);
+        // Si alguien ha cambiado después `wallpaper` a mano, manda eso.
+        let new = read(&stored.wallpaper_new).filter(|_| base == Some(STAND_IN));
+        Ok(new.or(base).unwrap_or(super::DesktopConfig::default().wallpaper))
     }
 }
 
@@ -301,6 +372,7 @@ impl Default for WidgetToggles {
 #[serde(default)]
 pub struct DesktopConfig {
     pub enabled: bool,
+    #[serde(flatten, with = "wallpaper_format")]
     pub wallpaper: WallpaperStyle,
     pub image_path: String,
     /// Fotogramas por segundo del fondo animado.
@@ -479,13 +551,41 @@ impl Config {
                 }
                 Err(err) => {
                     // No pisamos un fichero que no entendemos: lo apartamos para que se pueda recuperar.
-                    eprintln!("config.json ilegible ({err}); se usa la configuración por defecto");
+                    eprintln!("config.json no se entiende entero ({err}); se conserva lo que sí");
                     let _ = std::fs::rename(Self::path(), data_dir().join("config.broken.json"));
-                    Config::default()
+                    let mut cfg = Self::salvage(&bytes);
+                    cfg.sanitize();
+                    cfg
                 }
             },
             Err(_) => Config::default(),
         }
+    }
+
+    /// Lo que se entienda de un fichero con algún valor que esta versión no conoce (de una más
+    /// nueva, o mal escrito a mano): cada ajuste por separado, y el que no vale se queda de fábrica.
+    fn salvage(bytes: &[u8]) -> Config {
+        use serde_json::Value;
+        let mut best = serde_json::to_value(Config::default()).unwrap_or_default();
+        let Ok(Value::Object(sections)) = serde_json::from_slice::<Value>(bytes) else { return Config::default() };
+        let mut keep = |section: &str, key: Option<&str>, value: Value| {
+            let mut next = best.clone();
+            match key {
+                Some(key) if next[section].is_object() => next[section][key] = value,
+                Some(_) => return,
+                None => next[section] = value,
+            }
+            if Config::deserialize(&next).is_ok() {
+                best = next;
+            }
+        };
+        for (section, value) in sections {
+            match value {
+                Value::Object(fields) => fields.into_iter().for_each(|(key, value)| keep(&section, Some(&key), value)),
+                value => keep(&section, None, value),
+            }
+        }
+        serde_json::from_value(best).unwrap_or_default()
     }
 
     pub fn save(&self) {
@@ -584,6 +684,41 @@ mod tests {
         cfg.bar.on_fullscreen = FullscreenBar::OnTop;
         assert_eq!(cfg.effective().bar.on_fullscreen, FullscreenBar::OnTop);
         assert!(!serde_json::from_str::<Config>(r#"{"performance":{"gpu":false}}"#).unwrap().performance.low_end);
+    }
+
+    #[test]
+    fn a_new_wallpaper_survives_an_older_version() {
+        for style in WallpaperStyle::ALL {
+            let mut cfg = Config::default();
+            cfg.desktop.wallpaper = style;
+            let json = serde_json::to_value(&cfg).unwrap();
+            let back: Config = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(back.desktop.wallpaper, style);
+            // Lo que lee una versión anterior es siempre un fondo que conocía.
+            let seen = WallpaperStyle::from_id(json["desktop"]["wallpaper"].as_str().unwrap()).unwrap();
+            assert!(seen.known_since_the_start());
+            assert_eq!(json["desktop"].get("wallpaper_new").is_some(), seen != style);
+        }
+        let read = |desktop: &str| serde_json::from_str::<Config>(&format!(r#"{{"desktop":{desktop}}}"#)).unwrap().desktop;
+        assert_eq!(read(r#"{"wallpaper":"waves"}"#).wallpaper, WallpaperStyle::Waves);
+        assert_eq!(read(r#"{"wallpaper":"city"}"#).wallpaper, WallpaperStyle::City);
+        assert_eq!(read(r#"{"wallpaper":"waves","wallpaper_new":"city"}"#).wallpaper, WallpaperStyle::Waves);
+        // Uno que todavía no existe no se lleva por delante lo demás.
+        let later = read(r#"{"wallpaper":"terrain","wallpaper_new":"del futuro","fps":24}"#);
+        assert_eq!((later.wallpaper, later.fps), (WallpaperStyle::Terrain, 24));
+        assert_eq!(read(r#"{"wallpaper":"del futuro","fps":24}"#).wallpaper, WallpaperStyle::Aurora);
+    }
+
+    #[test]
+    fn an_unknown_value_only_loses_itself() {
+        let text = r#"{"accent":"turquesa","style":"glass","bar":{"position":"bottom","same_app":"de otra manera","always_on_top":false},"apps":{"favorites":["a"]},"otra":{"cosa":1}}"#;
+        assert!(serde_json::from_str::<Config>(text).is_err());
+        let mut cfg = Config::salvage(text.as_bytes());
+        cfg.sanitize();
+        assert_eq!((cfg.accent, cfg.style), (Accent::Lumen, UiStyle::Glass));
+        assert_eq!((cfg.bar.position, cfg.bar.same_app, cfg.bar.on_fullscreen), (BarPosition::Bottom, SameApp::WhenFull, FullscreenBar::Yield));
+        assert_eq!(cfg.apps.favorites, ["a"]);
+        assert!(Config::salvage(b"{ roto").same_as(&Config::default()));
     }
 
     #[test]

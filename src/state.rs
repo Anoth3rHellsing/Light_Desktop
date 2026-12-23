@@ -303,7 +303,6 @@ pub struct Shared {
     pub rescan: AtomicBool,
     quit: AtomicBool,
     pub demo: bool,
-    pub started: Instant,
 }
 
 /// La barra del monitor principal es la ventana raíz; las demás, ventanas secundarias.
@@ -455,7 +454,6 @@ impl Shared {
             rescan: AtomicBool::new(false),
             quit: AtomicBool::new(false),
             demo,
-            started: now,
         }
     }
 

@@ -147,6 +147,22 @@ impl Catalog {
             .or_else(|| self.apps.iter().find(|a| !key.is_empty() && a.search_key.contains(&key)))
     }
 
+    /// La aplicación a la que pertenece un programa ("Code.exe", "Code"), si está en el catálogo.
+    pub fn by_program(&self, exe: &str) -> Option<&AppEntry> {
+        let name = crate::system::usage::pretty_exe(exe);
+        if name.is_empty() {
+            return None;
+        }
+        let key = normalize(&name);
+        self.apps
+            .iter()
+            .find(|a| {
+                let file = a.target.rsplit(['\\', '/']).next().unwrap_or_default();
+                file.get(..name.len()).is_some_and(|stem| stem.eq_ignore_ascii_case(&name)) && matches!(file.get(name.len()..), Some("" | ".exe" | ".EXE"))
+            })
+            .or_else(|| self.apps.iter().find(|a| !key.is_empty() && a.search_key == key))
+    }
+
     pub fn replace(&mut self, apps: Vec<AppEntry>) {
         self.index = apps.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
         self.apps = apps;

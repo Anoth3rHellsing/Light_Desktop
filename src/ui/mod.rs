@@ -11,9 +11,11 @@ pub mod quick_panel;
 pub mod settings;
 pub mod solid;
 pub mod switcher;
+pub mod thumb;
 pub mod toasts;
 pub mod wallpaper;
 pub mod windows_bar;
+pub mod worlds;
 
 use std::time::Duration;
 
@@ -22,6 +24,12 @@ const MONTHS: [&str; 12] = [
     "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
     "noviembre", "diciembre",
 ];
+
+/// Cuánto ha pasado del día, de 0 a 1.
+pub fn day_fraction(now: &chrono::DateTime<chrono::Local>) -> f32 {
+    use chrono::Timelike;
+    now.num_seconds_from_midnight() as f32 / 86_400.0
+}
 
 /// "martes, 16 de diciembre"
 pub fn long_date(now: &chrono::DateTime<chrono::Local>) -> String {

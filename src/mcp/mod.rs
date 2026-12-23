@@ -168,11 +168,11 @@ pub fn tool_definitions() -> Value {
         {
             "name": "wallpaper_set",
             "title": "Cambiar el fondo",
-            "description": "Cambia el estilo del fondo dinámico y/o el color de acento.",
+            "description": "Cambia el estilo del fondo dinámico y/o el color de acento. 'solstice' es un reloj de sol con la hora, 'planets' un planetario con lo que más se usa hoy, 'city' una ciudad que se enciende con la carga y los agentes, 'fold' papel plegado y 'terrain' un relieve.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "style": { "type": "string", "enum": ["aurora", "constellation", "waves", "grid", "terrain", "static", "image"] },
+                    "style": { "type": "string", "enum": WallpaperStyle::ALL.map(WallpaperStyle::id) },
                     "accent": { "type": "string", "enum": ["lumen", "amber", "violet", "coral", "ice"] }
                 }
             }
@@ -787,6 +787,14 @@ mod tests {
         assert_eq!(call(&s, "wallpaper_set", json!({ "style": "waves", "accent": "amber" }))["isError"], false);
         assert_eq!(s.config.read().desktop.wallpaper, WallpaperStyle::Waves);
         assert_eq!(s.config.read().accent, Accent::Amber);
+        // Lo que se anuncia es justo lo que se acepta.
+        let tools = tool_definitions();
+        let listed = tools.as_array().unwrap().iter().find(|t| t["name"] == "wallpaper_set").unwrap()["inputSchema"]["properties"]["style"]["enum"].clone();
+        assert_eq!(listed.as_array().unwrap().len(), WallpaperStyle::ALL.len());
+        for style in listed.as_array().unwrap() {
+            assert_eq!(call(&s, "wallpaper_set", json!({ "style": style }))["isError"], false, "{style}");
+            assert_eq!(s.config.read().desktop.wallpaper.id(), style);
+        }
         assert_eq!(call(&s, "wallpaper_set", json!({ "style": "plasma" }))["isError"], true);
         assert_eq!(call(&s, "wallpaper_set", json!({}))["isError"], true);
 
