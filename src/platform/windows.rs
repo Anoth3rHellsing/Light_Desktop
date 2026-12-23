@@ -1515,6 +1515,10 @@ pub fn launch(launch: &Launch) -> bool {
         match launch {
             Launch::AppsFolder(id) if super::is_shell() && id.contains('!') => shellmode::activate_app(id),
             Launch::AppsFolder(id) => {
+                // `shell:AppsFolder` lo abre Explorer: sin él, lo mismo que tiene apuntado.
+                if let Some((program, arguments)) = super::is_shell().then(|| jumplist::classic_app(id)).flatten() {
+                    return shell_open(&program, (!arguments.is_empty()).then_some(arguments.as_str()));
+                }
                 let target = format!("shell:AppsFolder\\{id}");
                 shell_open(&target, None) || shell_open("explorer.exe", Some(&target))
             }

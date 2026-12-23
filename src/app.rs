@@ -3,7 +3,7 @@
 
 use crate::config::FullscreenBar;
 use crate::platform::{self, BarLayer, Monitor};
-use crate::state::{bar_viewport, desktop_viewport, clipboard_viewport, launcher_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
+use crate::state::{bar_viewport, clipboard_viewport, desktop_viewport, launcher_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
 use crate::theme;
 use crate::ui::{bar, clipboard, desktop, launcher, quick_panel, switcher, toasts};
 use crate::widgets::{ToastLevel, ToastLink};

@@ -500,6 +500,8 @@ unsafe fn language_while_win_is_down() {
     if layout() == before {
         for _ in 0..times {
             fire(Hotkey::Language);
+            // A la ventana le tiene que dar tiempo a cambiar antes de pedirle el siguiente.
+            std::thread::sleep(Duration::from_millis(60));
         }
     }
 }

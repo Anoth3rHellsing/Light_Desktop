@@ -35,6 +35,13 @@ public static class K {
     public static void Clear(IntPtr top) { SetText(Edit(top), 0x0C, IntPtr.Zero, ""); }
 }
 "@
+# Quien ha copiado tiene que atender a Windows cuando otro pide el portapapeles: esperando a secas, esta
+# prueba lo dejaría cogido, cosa que una aplicación normal no hace.
+function WaitFor([scriptblock]$condition, [int]$seconds = 20) {
+    for ($i = 0; $i -lt $seconds * 20; $i++) { [System.Windows.Forms.Application]::DoEvents(); if ($i % 5 -eq 0 -and (& $condition)) { return $true }; Start-Sleep -Milliseconds 50 }
+    return $false
+}
+function Rest([int]$ms) { for ($i = 0; $i -lt $ms / 50; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 } }
 $clips = [System.Windows.Forms.Clipboard]
 $text = 'Texto de prueba'; $director = 'LightDesktop Director'; $history = 'LightDesktop Portapapeles'; $capture = 'LightDesktop Captura'
 $WIN = 0x5B; $SHIFT = 0x10
@@ -48,7 +55,7 @@ function StartMenu() { [K]::FrontExe() -match 'SearchHost|StartMenuExperienceHos
 function Key([string]$id) { @((State).shell.hotkeys | Where-Object { $_.id -eq $id })[0] }
 function Clips() { (State).clipboard }
 # Copia y espera a que el historial llegue a tener eso.
-function Copied([scriptblock]$copy, [int]$items) { & $copy; $ok = WaitFor { (Clips).items -eq $items } 5; Start-Sleep -Milliseconds 300; return ($ok -and (Clips).items -eq $items) }
+function Copied([scriptblock]$copy, [int]$items) { & $copy; $ok = WaitFor { (Clips).items -eq $items } 5; Rest 300; return ($ok -and (Clips).items -eq $items) }
 function OpenHistory() { ToFront $text; Press $WIN, 0x56; $ok = (WaitFor { [T]::Seen($history) } 8) -and (Front $history); Start-Sleep -Milliseconds 500; return $ok }
 
 $app = BuildApp 'TextoLD' 'using System.Windows.Forms; static class V { [System.STAThread] static void Main(string[] a) { var f = new Form { Text = a.Length > 0 ? a[0] : "Texto de prueba", StartPosition = FormStartPosition.Manual, Left = a.Length > 0 ? 500 : 300, Top = 200, Width = 800, Height = 500 }; f.Controls.Add(new TextBox { Multiline = true, Dock = DockStyle.Fill }); Application.Run(f); } }'
@@ -105,18 +112,18 @@ $keys = @((State).shell.hotkeys); $missing = @($keys | Where-Object { -not $_.re
 Check 'shell-atajos' ($keys.Count -ge 17 -and $missing.Count -eq 0) "$($keys.Count) atajos · cogidos por otro: $($missing -join ', ')"
 
 # Win+número: el primero es la fijada; después, los botones de ventana.
-Press $WIN, 0x31; $opened = Front $text 15
-Check 'win-1-abre' $opened 'la aplicación fijada'
+$clock = [Diagnostics.Stopwatch]::StartNew(); Press $WIN, 0x31; $opened = Front $text 15
+Check 'win-1-abre' $opened "la aplicación fijada, en $($clock.ElapsedMilliseconds) ms · procesos: $(@(Get-Process TextoLD -ErrorAction SilentlyContinue).Count) · delante: $([K]::FrontExe())"
 Start-Sleep -Seconds 1
 Press $WIN, 0x31; $min = WaitFor { [K]::IsIconic((Win $text)) } 4; Start-Sleep -Milliseconds 700
 Press $WIN, 0x31; $back = (Front $text) -and -not [K]::IsIconic((Win $text))
 Check 'win-1-minimiza-y-trae' ($min -and $back) "minimizada: $min · de vuelta: $back"
 $two = Start-Process $app -ArgumentList 'TextoDos' -PassThru; [void](Front 'TextoDos' 10); $o = Start-Process $other -ArgumentList 'OtraVentana' -PassThru; [void](Front 'OtraVentana' 10); Start-Sleep -Seconds 2
-$seen = @(); foreach ($n in 1..3) { Press $WIN, 0x31; Start-Sleep -Milliseconds 900; $seen += $(if (IsFront $text) { 'uno' } elseif (IsFront 'TextoDos') { 'dos' } else { 'otra' }) }
+$seen = @(); foreach ($n in 1..3) { Press $WIN, 0x31; Start-Sleep -Milliseconds 900; $seen += $(if (IsFront $text) { 'uno' } elseif (IsFront 'TextoDos') { 'dos' } else { [K]::FrontExe() }) }
 Check 'win-1-pasa-por-sus-ventanas' (($seen -join ' ') -eq 'dos uno dos') ($seen -join ' ')
 $buttons = @((State).shell.taskbar.buttons); $at = 0; for ($i = 0; $i -lt $buttons.Count; $i++) { if ($buttons[$i].exe -eq 'OtraLD.exe') { $at = $i + 2 } }
 Press $WIN, (0x30 + $at); $ok = Front 'OtraVentana'
-Check 'win-numero-de-un-boton' ($at -gt 0 -and $ok) "Win+$at, de $($buttons.Count) botones"
+Check 'win-numero-de-un-boton' ($at -gt 0 -and $ok) "Win+$at, de $($buttons.Count) botones: $(@($buttons | ForEach-Object exe) -join ' ')"
 Stop-Process -Id $two.Id, $o.Id -Force; Start-Sleep -Seconds 1
 
 # Idioma: sin Explorer, Win+Espacio no lo atendía nadie.
@@ -147,7 +154,7 @@ Check 'nada-sale-por-la-api' (-not ((State | ConvertTo-Json -Depth 12) -match "$
 # Ventana: el orden es permitido, imagen, uno, secreto, dos. Con el teclado se elige y se pega en la de antes.
 [K]::Clear((Win $text))
 $open = OpenHistory; $r = [K]::Rect((Win $history)); $t = [K]::Rect((Win $text)); Shot 'teclado-portapapeles'
-Check 'win-v-abre' $open "a $($r -join ',') · la ventana de texto, a $($t -join ',')"
+Check 'win-v-abre' $open "a $($r -join ',') · delante $([K]::FrontExe()) · $((Clips).closed) · la ventana de texto, a $($t -join ',')"
 Check 'win-v-junto-al-cursor' ([math]::Abs($r[0] - $t[0]) -lt 40 -and $r[1] -gt $t[1] -and $r[1] -lt $t[1] + 90) 'debajo de donde se escribe'
 [T]::Tap(0x28); [T]::Tap(0x28); [T]::Tap(0x0D)
 $pasted = WaitFor { [K]::Read((Win $text)) -ceq 'uno' } 5
@@ -158,7 +165,7 @@ $pasted = WaitFor { [K]::Read((Win $text)) -ceq 'permitido' } 5
 Check 'pega-con-el-raton' ($open -and $pasted -and (IsFront $text)) "largo $([K]::Read((Win $text)).Length)"
 # La imagen (tercera) vuelve al portapapeles como era.
 $open = OpenHistory; [T]::Tap(0x28); [T]::Tap(0x28); [T]::Tap(0x0D)
-$same = WaitFor { $clips::ContainsImage() } 5; $img = $clips::GetImage()
+Rest 1500; $same = $clips::ContainsImage(); $img = $clips::GetImage()
 Check 'devuelve-la-imagen' ($open -and $same -and $img.Width -eq 320 -and $img.Height -eq 200 -and $img.GetPixel(100, 100).ToArgb() -eq [System.Drawing.Color]::Teal.ToArgb()) "$($img.Width)x$($img.Height)"
 # Cerrar sin pegar: Esc, otra vez Win+V y un clic fuera. Después, borrar uno y todo.
 $open = OpenHistory; [T]::Tap(0x1B); $esc = (Gone $history) -and (Front $text)
@@ -178,7 +185,7 @@ ToFront $text; Press $WIN, $SHIFT, 0x53; $up = WaitFor { [T]::Seen($capture) } 6
 Check 'captura-esc' ($up -and $cancel -and $files.Count -eq 0 -and (Front $text)) "sale: $up · se cancela: $cancel"
 $clips::Clear(); Press $WIN, $SHIFT, 0x53; [void](WaitFor { [T]::Seen($capture) } 6); Start-Sleep -Milliseconds 500
 [T]::Press(400, 300); [T]::Glide(400, 300, 700, 500); Start-Sleep -Milliseconds 200; Shot 'teclado-captura-zona'; [T]::Release()
-$done = (Gone $capture) -and (WaitFor { $clips::ContainsImage() } 6); $img = $clips::GetImage(); Start-Sleep -Milliseconds 800
+$done = Gone $capture; Rest 1500; $done = $done -and $clips::ContainsImage(); $img = $clips::GetImage()
 $files = @(Get-ChildItem $shots -ErrorAction SilentlyContinue | Where-Object { $shotsBefore -notcontains $_.FullName })
 $size = ''; if ($files.Count) { $f = [System.Drawing.Image]::FromFile($files[0].FullName); $size = "$($f.Width)x$($f.Height)"; $f.Dispose() }
 Check 'captura-zona' ($done -and $img.Width -eq 300 -and $img.Height -eq 200 -and $files.Count -eq 1 -and $size -eq '300x200') "portapapeles $($img.Width)x$($img.Height) · fichero $size"
@@ -193,6 +200,6 @@ Check 'apagar-un-atajo' ($off -and $still -and (Key 'desktop').registered) "Win+
 
 # --- Como estaba ---
 Get-Process TextoLD, OtraLD -ErrorAction SilentlyContinue | Stop-Process -Force
-Remove-Item $link -ErrorAction SilentlyContinue; $files | ForEach-Object { Remove-Item $_.FullName }; if (-not $shotsWas) { Remove-Item $shots -ErrorAction SilentlyContinue }
+Remove-Item $link -ErrorAction SilentlyContinue; @(Get-ChildItem $shots -ErrorAction SilentlyContinue | Where-Object { $shotsBefore -notcontains $_.FullName }) | ForEach-Object { Remove-Item $_.FullName }; if (-not $shotsWas) { Remove-Item $shots -ErrorAction SilentlyContinue }
 $clips::Clear(); [void][K]::UnloadKeyboardLayout($es)
 Finish

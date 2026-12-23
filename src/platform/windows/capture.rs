@@ -180,8 +180,8 @@ pub fn capture_area() -> Option<Option<PathBuf>> {
 
 /// En la carpeta de capturas de Windows, donde también deja las suyas Win+ImpPant.
 fn save(png: &[u8]) -> Option<PathBuf> {
-    let folder = unsafe { known_folder(&FOLDERID_Screenshots) }?;
-    std::fs::create_dir_all(&folder).ok()?;
+    // No existe hasta la primera captura.
+    let folder = PathBuf::from(unsafe { pwstr_take(SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None).ok()?) });
     let path = folder.join(chrono::Local::now().format("Captura %Y-%m-%d %H%M%S.png").to_string());
     std::fs::write(&path, png).ok().map(|_| path)
 }

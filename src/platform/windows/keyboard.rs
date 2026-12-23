@@ -61,14 +61,19 @@ fn describe(layouts: &[isize]) -> Vec<(isize, Language)> {
     layouts.iter().copied().zip(names).collect()
 }
 
+/// El de la ventana de delante, o el último que se supo.
+fn active() -> isize {
+    let layout = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)).0 as isize };
+    if layout != 0 { layout } else { LAST.load(Ordering::Relaxed) }
+}
+
 /// El idioma con el que escribe la ventana de delante. `None` si solo hay uno instalado.
 pub fn language() -> Option<Language> {
     let layouts = installed();
     if layouts.len() < 2 {
         return None;
     }
-    let active = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None)).0 as isize };
-    let active = if active != 0 { active } else { LAST.load(Ordering::Relaxed) };
+    let active = active();
     let mut known = KNOWN.lock();
     if !known.iter().map(|(layout, _)| *layout).eq(layouts.iter().copied()) {
         *known = describe(&layouts);
@@ -84,7 +89,8 @@ pub fn next_language() {
     if layouts.len() < 2 {
         return;
     }
-    let now = layouts.iter().position(|layout| *layout == LAST.load(Ordering::Relaxed)).unwrap_or(0);
+    let active = active();
+    let now = layouts.iter().position(|layout| *layout == active).unwrap_or(0);
     let next = layouts[(now + 1) % layouts.len()];
     unsafe {
         let front = GetForegroundWindow();
