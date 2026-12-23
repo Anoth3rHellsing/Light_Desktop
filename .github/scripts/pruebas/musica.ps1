@@ -4,6 +4,7 @@
 # máquina de pruebas no tiene ninguna.
 param([string]$Exe, [string]$Out)
 . (Join-Path $PSScriptRoot 'comun.ps1')
+$env:LD_MEDIA_LOG = Join-Path $Out 'traza.log'
 Add-Type @"
 using System; using System.Diagnostics; using System.Runtime.InteropServices;
 public static class P {
@@ -179,13 +180,26 @@ Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
 Stop-Process -Id $song.Id -Force
 Check 'musica-se-va' ((WaitFor { -not (Sounding) } 10) -and (WaitFor { (Hue @cover) -eq 'ninguna' } 10)) "$(Hue @cover)"
 Shot 'musica-cerrada'
-# Varias veces: Windows puede avisar de que se va antes de quitarlo de su lista.
+# Diagnóstico temporal.
 $stuck = 0
-foreach ($i in 1..5) {
-    StartPlayer; $on = WaitFor { Sounding } 20; Stop-Process -Id $song.Id -Force
-    if (-not ($on -and (WaitFor { -not (Sounding) } 10))) { $stuck++; Dato 'no se va' "vez $i, sonaba: $on" }
+foreach ($i in 1..40) {
+    StartPlayer; $on = WaitFor { Sounding } 20
+    $how = $i % 4
+    if ($how -eq 1) { $null = OpenPanel; $r = [P]::Rect([T]::ByTitle($panel)); [T]::Click($r[0] + 150, $r[3] - 16 - 24); $null = Closed; Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force }
+    if ($how -eq 2) { $null = OpenPanel; [T]::Tap(0x1B); $null = Closed }
+    if ($how -eq 3) { Start-Sleep -Seconds 6 }
+    Add-Content $env:LD_MEDIA_LOG "--- matar $i ($how)"
+    Stop-Process -Id $song.Id -Force
+    if (-not ($on -and (WaitFor { -not (Sounding) } 12))) {
+        $stuck++; Dato 'no se va' "vez $i ($how), sonaba: $on"
+        $lines = Get-Content $env:LD_MEDIA_LOG; $lines | Select-Object -Last 40 | ForEach-Object { Write-Host "[TRAZA $i] $_" }
+        Set-Content ([IO.Path]::ChangeExtension($env:LD_MEDIA_LOG, 'ask')) 'x'; Start-Sleep -Seconds 16
+        Get-Content $env:LD_MEDIA_LOG | Select-Object -Skip $lines.Count | ForEach-Object { Write-Host "[TESTIGO $i] $_" }
+        Dato 'al cabo' "sigue sonando: $(Sounding)"
+    }
 }
-Check 'musica-se-va-siempre' ($stuck -eq 0) "$stuck de 5 se quedan"
+Check 'musica-se-va-siempre' ($stuck -eq 0) "$stuck de 40 se quedan"
+Finish; exit
 
 # --- Como shell, con LowEnd, y el reproductor abierto de antes ---
 StartPlayer

@@ -23,6 +23,39 @@ const VANISH: Duration = Duration::from_millis(1200);
 /// pasado esto, se mira otra vez.
 const SECOND_LOOK: Duration = Duration::from_millis(2500);
 
+// --- Diagnóstico temporal ---
+fn trace(what: String) {
+    use std::io::Write;
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let Some(path) = std::env::var_os("LD_MEDIA_LOG") else { return };
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{:.3} {what}", START.get_or_init(Instant::now).elapsed().as_secs_f64());
+    }
+}
+fn describe(manager: &Manager) -> String {
+    let Ok(all) = manager.GetSessions() else { return "GetSessions falla".into() };
+    let list: Vec<String> = all.into_iter().map(|s| format!("{:?} {:?}", s.SourceAppUserModelId().map(|i| i.to_string()), s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).map(|s| s.0))).collect();
+    format!("{} [{}] actual {:?}", list.len(), list.join("; "), manager.GetCurrentSession().and_then(|s| s.SourceAppUserModelId()).map(|i| i.to_string()))
+}
+fn witness(manager: Manager) {
+    let Some(path) = std::env::var_os("LD_MEDIA_LOG") else { return };
+    let ask = std::path::PathBuf::from(path).with_extension("ask");
+    std::thread::spawn(move || {
+        com_ready();
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            if ask.is_file() {
+                let _ = std::fs::remove_file(&ask);
+                for _ in 0..10 {
+                    trace(format!("TESTIGO de siempre: {}", describe(&manager)));
+                    trace(format!("TESTIGO recién pedido: {}", answer!(Manager::RequestAsync()).map_or("no contesta".into(), |m| describe(&m))));
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+        }
+    });
+}
+
 /// Un reproductor, y los avisos que se le han pedido.
 struct Wired {
     session: Session,
@@ -102,12 +135,15 @@ pub fn follow_media(news: &Receiver<MediaNews>, send: &Sender<MediaNews>, quiet:
 /// Vuelve con `Ok` si Windows deja de contestar, y con `Err` si ya no hay nadie escuchando.
 fn follow(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<MediaNews>, quiet: &dyn Fn() -> bool, publish: &dyn Fn(Option<Playing>)) -> Result<(), ()> {
     let (a, b) = (send.clone(), send.clone());
+    witness(manager.clone());
     let tokens = (
         manager.SessionsChanged(&TypedEventHandler::new(move |_, _| {
+            trace("aviso SessionsChanged".into());
             let _ = a.send(MediaNews::Sessions);
             Ok(())
         })),
         manager.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+            trace("aviso CurrentSessionChanged".into());
             let _ = b.send(MediaNews::Sessions);
             Ok(())
         })),
@@ -126,17 +162,20 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
     let (mut vanishing, mut settled, mut second_look): (Option<Instant>, Option<Instant>, Option<Instant>) = (None, None, None);
     let due = |at: Option<Instant>| at.is_some_and(|at| at <= Instant::now());
     loop {
+        trace(format!("vuelta sesiones {sessions} pista {track}"));
         if sessions {
             wired.clear();
+            trace("soltadas".into());
             let Ok(found) = manager.GetSessions() else { return Ok(()) };
             wired = found.into_iter().filter_map(|session| Wired::new(session, send)).collect();
         }
-        // Quién se enseña, y qué dice.
+        trace(describe(manager));
         let main = manager.GetCurrentSession().and_then(|session| session.SourceAppUserModelId()).map(|id| id.to_string()).ok();
         let before = |id: &str| shown.as_ref().is_some_and(|s| s.playing.player.id == id && s.playing.on);
         let live: Vec<(usize, bool)> = wired.iter().enumerate().filter_map(|(i, w)| Some((i, w.on(before(&w.id))?))).collect();
         let chosen = choose(&live.iter().map(|(i, on)| (*on, main.as_ref() == Some(&wired[*i].id))).collect::<Vec<_>>()).map(|at| live[at].0);
         let now = chosen.and_then(|i| read(&wired[i], shown.as_ref(), track));
+        trace(format!("vivas {} · leída {} · enseñada {} · segundo vistazo {:?}", live.len(), now.is_some(), shown.is_some(), second_look.map(|at| at.saturating_duration_since(Instant::now()))));
         // Se ha ido: por si vuelve enseguida, se espera un poco antes de decirlo.
         if now.is_none() && shown.is_some() && !due(vanishing) {
             vanishing.get_or_insert_with(|| Instant::now() + VANISH);
