@@ -1139,9 +1139,15 @@ impl Shared {
         // Windows puede tardar en volver, o esperar a que se conteste un aviso: que no congele la barra.
         let (shared, title, id) = (self.clone(), name.clone(), id.to_string());
         let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(move || {
-            let seen = |shared: &Self| shared.shell.read().windows.iter().map(|w| w.hwnd).collect::<Vec<_>>();
+            // Las de otras aplicaciones no cuentan: que se abra algo a la vez no quiere decir que sea esta.
+            let seen = |shared: &Self| shared.shell.read().windows.iter().filter(|w| w.app.id.as_deref().is_none_or(|app| app == id)).map(|w| w.hwnd).collect::<Vec<_>>();
             let before = seen(&shared);
-            if !crate::platform::launch(&launch) {
+            let hidden = hidden.filter(|_| crate::platform::is_shell());
+            if hidden.is_some() {
+                // Sin Explorer Windows puede tardar mucho en contestar, o decir que no: en los dos casos
+                // lo que hay que contar es el motivo, y a su hora.
+                let _ = std::thread::Builder::new().name("ld-activate".into()).spawn(move || crate::platform::launch(&launch));
+            } else if !crate::platform::launch(&launch) {
                 shared.toast("No se pudo abrir", &title, crate::widgets::ToastLevel::Error, 5, None);
                 return;
             }
@@ -1149,7 +1155,7 @@ impl Shared {
             shared.save_config();
             // Windows dice que la ha abierto aunque su ventana no vaya a verse nunca: se mira, y si
             // no sale nada se cuenta el motivo.
-            let Some(why) = hidden.filter(|_| crate::platform::is_shell()) else { return };
+            let Some(why) = hidden else { return };
             let started = Instant::now();
             while started.elapsed() < Duration::from_secs(8) {
                 std::thread::sleep(Duration::from_millis(500));

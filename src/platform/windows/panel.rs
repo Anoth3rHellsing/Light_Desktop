@@ -299,6 +299,14 @@ unsafe fn is_backstage(hwnd: HWND) -> bool {
     pid_of(hwnd) == GetCurrentProcessId() && ex_style(hwnd).contains(WS_EX_NOACTIVATE)
 }
 
+/// ¿Está el ratón encima de la ventana que tiene el teclado?
+pub fn cursor_over_front() -> bool {
+    unsafe {
+        let (front, mut at) = (GetForegroundWindow(), POINT::default());
+        !front.is_invalid() && GetCursorPos(&mut at).is_ok() && GetAncestor(WindowFromPoint(at), GA_ROOT) == front
+    }
+}
+
 /// Quién tiene el teclado, visto desde esa ventana.
 pub fn panel_focus(title: &str) -> PanelFocus {
     unsafe {

@@ -891,6 +891,10 @@ pub fn place_panel(_title: &str, _at: [i32; 4], _focus: bool) -> bool {
 pub fn panel_shown(_title: &str) -> bool {
     true
 }
+pub fn cursor_over_front() -> bool {
+    false
+}
+
 pub fn panel_focus(_title: &str) -> super::PanelFocus {
     super::PanelFocus::Own
 }

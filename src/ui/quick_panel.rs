@@ -350,6 +350,8 @@ pub struct Popup {
     had_focus: bool,
     /// Se ha pulsado el ratón desde que se abrió.
     pressed: bool,
+    /// Dónde estaba el ratón al abrirse.
+    cursor: Option<[i32; 2]>,
     /// Desde cuándo está delante otra ventana.
     away: Option<Instant>,
     /// Fotogramas esperando a que la ventana exista de verdad.
@@ -371,7 +373,7 @@ impl Popup {
     /// Coloca la ventana y vigila si se ha ido a otra cosa: entonces devuelve por qué cerrarla.
     pub fn settle(&mut self, ctx: &egui::Context, title: &str, opened: Instant, at: [i32; 4]) -> Option<&'static str> {
         if !self.is(opened) {
-            *self = Popup { opened: Some(opened), ..Default::default() };
+            *self = Popup { opened: Some(opened), cursor: platform::cursor_at(), ..Default::default() };
             platform::mouse_pressed(); // solo cuentan los clics de ahora en adelante
         }
         if self.placed != Some(at) {
@@ -399,12 +401,17 @@ impl Popup {
             // por su cuenta.
             PanelFocus::Lost => {
                 self.away.get_or_insert_with(Instant::now);
-                if !platform::mouse_pressed() {
+                // Al pinchar en otra ventana, el foco a veces pasa un momento por aquí: preguntar por el
+                // clic lo borra, así que se apunta, o al llegar a la otra ventana parecería que no lo hubo.
+                let clicked = platform::mouse_pressed();
+                self.pressed |= clicked;
+                if !clicked {
                     platform::place_panel(title, at, true);
                 }
             }
             PanelFocus::Other => {
-                self.pressed |= platform::mouse_pressed();
+                // Windows no siempre cuenta el clic. Un ratón que se ha movido hasta esa ventana dice lo mismo.
+                self.pressed |= platform::mouse_pressed() || (platform::cursor_at() != self.cursor && platform::cursor_over_front());
                 // Recién abierto y sin que nadie haya pulsado nada, tampoco es que se haya ido a otra cosa.
                 // Si aún no lo ha tenido, sin prisa: en un equipo lento, varias peticiones seguidas se
                 // gastan antes de que Windows acabe de traer delante la ventana anterior.
