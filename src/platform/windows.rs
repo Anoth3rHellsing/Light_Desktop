@@ -441,14 +441,17 @@ pub fn set_native_taskbar_hidden(hidden: bool) {
                 set_taskbar_autohide(true);
             }
             native.hidden = true;
+            let peeking = native.peeking;
+            drop(native);
             let primary = tray_window();
             for taskbar in native_taskbars() {
                 // Durante el vistazo a la bandeja la principal se queda visible.
-                if native.peeking && Some(taskbar) == primary {
+                if peeking && Some(taskbar) == primary {
                     continue;
                 }
+                // Sin esperar a Explorer, que al cambiar los monitores tarda en contestar.
                 if IsWindowVisible(taskbar).as_bool() {
-                    let _ = ShowWindow(taskbar, SW_HIDE);
+                    let _ = ShowWindowAsync(taskbar, SW_HIDE);
                 }
             }
         } else if native.hidden || native.original_autohide.is_some() {
