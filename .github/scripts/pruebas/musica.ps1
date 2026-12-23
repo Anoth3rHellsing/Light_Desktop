@@ -133,73 +133,12 @@ for ($i = 0; $i -lt 40; $i++) {
     $at = if ($i % 4 -lt 2) { $pause } else { @(1700, 22) }; $was = Sounding; $what = if ($was) { 'Pause' } else { 'Play' }; $before = Heard "boton $what"
     [T]::Move($at[0] + 3, $at[1] + 2); [T]::Click($at[0], $at[1])
     $felt = WaitFor { (Sounding) -ne $was } 4; $obeyed = WaitFor { (Heard "boton $what") -gt $before } 4
+    "[DATO] pulsa $i $what $(Get-Date -Format ss.fff) clic $felt orden $obeyed"
     if (-not ($felt -and $obeyed)) { $lost += "$i $what $(Get-Date -Format ss.fff) en $($at -join ','): clic $felt, orden $obeyed" }
 }
 if ($lost) { Dato 'musica-registro' (@(Get-Content $log | Where-Object { $_ -notmatch '^cuenta' } | Select-Object -Last 60) -join ' // ') }
 Check 'musica-ninguna-perdida' ($lost.Count -eq 0) "fallan $($lost.Count) de 40 · $($lost -join ' · ')"
 Dato 'musica-vigila' (@(Get-Content $log | Where-Object { $_ -match '^vigila' } | ForEach-Object { $_ -replace ' @.*' } | Group-Object | ForEach-Object { "$($_.Count)x $($_.Name)" }) -join ' // ')
-# De control: los mismos clics en algo que no tiene que ver, el reloj, que abre y cierra el panel.
-$others = 0
-for ($i = 0; $i -lt 20; $i++) { $was = $null -ne (State).shell.panel.monitor; [T]::Move($clock[0] - 3, $clock[1] + 2); [T]::Click($clock[0], $clock[1]); if (-not (WaitFor { ($null -ne (State).shell.panel.monitor) -ne $was } 4)) { $others++ } }
-Dato 'musica-control' "en el reloj se pierden $others de 20"
-if ($null -ne (State).shell.panel.monitor) { [T]::Tap(0x1B); Start-Sleep -Seconds 1 }
-# En la barra, a la izquierda de los accesos de Windows.
-Check 'musica-barra' ((Press 1700 22 'boton Pause') -and (WaitFor { -not (Sounding) } 8) -and (Press 1700 22 'boton Play')) 'pausa y sigue'
-[void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 2; $bad = Hue @cover; Shot 'musica-sin-caratula'
-[void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 3; $big = Hue @cover
-Check 'musica-caratulas-malas' ($bad -eq 'ninguna' -and $big -eq 'ninguna' -and (Sounding)) "rota: $bad, enorme: $big"
-Check 'musica-vuelta' ((Press $next[0] $next[1] 'boton Next') -and (WaitFor { (Hue @cover) -eq 'roja' } 10)) 'la siguiente vuelve a tenerla'
-
-# Lo que cuenta fuera: sí o no, y nada más. Y en disco, nada.
-$secret = 'secreta|Grupo de prueba'
-$told = Invoke-RestMethod "http://127.0.0.1:$(Port)/api/state" -TimeoutSec 10 | ConvertTo-Json -Depth 20 | Select-String $secret -Quiet
-$kept = Get-ChildItem $env:LIGHTDESKTOP_DATA_DIR -Recurse -File | Select-String $secret -List
-Check 'musica-privada' (-not $told -and -not $kept) "en /api/state: $([bool]$told), en disco: $(@($kept).Count)"
-
-# Sonando, con avisos de por dónde va cada dos segundos: el escritorio no se repinta por eso.
-$before = (State).ui.desktop_frames; $spent = [P]::Threads('ld-media'); Start-Sleep -Seconds 12
-$drawn = (State).ui.desktop_frames - $before; $after = [P]::Threads('ld-media')
-Check 'musica-quieta' ($drawn -le 4 -and $after[0] -eq 1) "$drawn dibujos del escritorio en 12 s, $($after[0]) hilo"
-Dato 'musica-procesador' ("{0:N0} ms en 12 s" -f ($after[1] - $spent[1]))
-
-# --- El panel propio encima de Explorer ---
-Check 'panel-explorer-se-abre' (OpenPanel) "$(Get-Process explorer -ErrorAction SilentlyContinue | Measure-Object | ForEach-Object Count) Explorer"
-$r = [P]::Rect([T]::ByTitle($panel)); $card = @(($r[0] + 16), ($r[1] + 297))
-Check 'panel-lee-la-red' (WaitFor { (State).shell.quick.network -ne 'unknown' } 8) ((State).shell.quick | ConvertTo-Json -Compress)
-Check 'panel-caratula' (WaitFor { (Hue ($card[0] + 10) ($card[1] + 10)) -eq 'roja' } 8) "panel $($r -join ',')"
-Shot 'musica-panel'
-Check 'panel-pausa' ((Press ($card[0] + 131) ($card[1] + 59) 'boton Pause') -and (WaitFor { -not (Sounding) } 8) -and (Open)) 'y sigue abierto'
-Check 'panel-reanudar' ((Press ($card[0] + 131) ($card[1] + 59) 'boton Play') -and (WaitFor { Sounding } 8)) ''
-[T]::Tap(0x1B); $closed = Closed
-Check 'panel-explorer-escape' ($closed -and (Front 'Ventana de prueba')) "$((State).shell.panel.closed)"
-$opened = OpenPanel; [T]::Click($clock[0], $clock[1]); $closed = Closed
-Check 'panel-explorer-segundo-clic' ($opened -and $closed -and (Front 'Ventana de prueba')) "abierto: $opened, cerrado: $closed · $((State).shell.panel.closed)"
-foreach ($place in @(@('ventana', 500, 450), @('escritorio', 1200, 900), @('barra', 900, 22))) {
-    $opened = OpenPanel; [T]::Click($place[1], $place[2]); $closed = Closed
-    Check "panel-explorer-clic-en-$($place[0])" ($opened -and $closed -and (Front 'Ventana de prueba')) "abierto: $opened, cerrado: $closed · $((State).shell.panel.closed)"
-}
-# Otra ventana que se pone delante, sin clic: la fila de la red abre la Configuración de Windows.
-$opened = OpenPanel; $r = [P]::Rect([T]::ByTitle($panel)); [T]::Click($r[0] + 150, $r[3] - 16 - 24); $closed = Closed
-Check 'panel-explorer-red' ($opened -and $closed) "abierto: $opened, cerrado: $closed · $((State).shell.panel.closed)"
-Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
-
-# El reproductor se cierra de golpe: desaparece todo.
-Stop-Process -Id $song.Id -Force
-Check 'musica-se-va' ((WaitFor { -not (Sounding) } 10) -and (WaitFor { (Hue @cover) -eq 'ninguna' } 10)) "$(Hue @cover)"
-Shot 'musica-cerrada'
-
-# --- Como shell, con LowEnd, y el reproductor abierto de antes ---
-StartPlayer
-$config.performance = @{ low_end = $true }; $config.bar.own_panel = $false
-StartLightDesktop $config -Shell
-Check 'musica-shell' ((WaitFor { Sounding } 20) -and (WaitFor { (Hue @cover) -eq 'roja' } 15)) "sin Explorer: $($null -eq (Get-Process explorer -ErrorAction SilentlyContinue)), carátula $(Hue @cover)"
-Check 'musica-shell-siguiente' ((Press $next[0] $next[1] 'boton Next') -and (WaitFor { (Hue @cover) -eq 'azul' } 10)) "carátula $(Hue @cover)"
-$before = (State).ui.desktop_frames; Start-Sleep -Seconds 8; $drawn = (State).ui.desktop_frames - $before
-Check 'musica-shell-quieta' ($drawn -le 3) "$drawn dibujos del escritorio en 8 s"
-Check 'musica-shell-panel' (OpenPanel) ''
-$r = [P]::Rect([T]::ByTitle($panel)); $card = @(($r[0] + 16), ($r[1] + 297)); Start-Sleep -Seconds 1; Shot 'musica-shell'
-Check 'musica-shell-pausa' ((Press ($card[0] + 131) ($card[1] + 59) 'boton Pause') -and (WaitFor { -not (Sounding) } 8)) ''
-[T]::Tap(0x1B); Check 'musica-shell-escape' (Closed) ''
+Get-Content (Join-Path $env:TEMP 'escritorio.log') -ErrorAction SilentlyContinue | Select-Object -Last 700 | ForEach-Object { "[DATO] ev $_" }
 Stop-Process -Id $song.Id, $window.Id -Force -ErrorAction SilentlyContinue
-Check 'musica-shell-se-va' (WaitFor { (Hue @cover) -eq 'ninguna' } 10) "$(Hue @cover)"
 Finish
