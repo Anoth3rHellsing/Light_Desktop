@@ -227,7 +227,7 @@ function Blank([string]$title) {
         $white = { param($x, $y) $c = $bmp.GetPixel([int]$x, [int]$y); [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 200 }
         $all = 0; $top = 0
         foreach ($x in 1..12) { if (& $white ($w * $x / 13) 5) { $top++ }; foreach ($y in 1..12) { if (& $white ($w * $x / 13) ($h * $y / 13)) { $all++ } } }
-        if ($all -gt 72 -or $top -ge 9) { $script:blank += "$title ($all de 144 puntos, $top de 12 arriba)"; $bmp.Save((Join-Path $Out "blanco-$(@($script:blank).Count)-$($title -replace '\W', '-').png")) }
+        if ($all -ge 40 -or $top -ge 5) { $script:blank += "$title ($all de 144 puntos, $top de 12 arriba)"; $bmp.Save((Join-Path $Out "blanco-$(@($script:blank).Count)-$($title -replace '\W', '-').png")) }
     } catch { } finally { $g.Dispose(); $bmp.Dispose() }
 }
 function CheckWindows([string]$name) {
