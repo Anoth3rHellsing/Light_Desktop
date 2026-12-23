@@ -283,13 +283,29 @@ unsafe fn ensure_ex_style(hwnd: HWND, wanted: WINDOW_EX_STYLE) {
     }
 }
 
-/// Windows 11 redondea las esquinas de las ventanas y les dibuja un borde (de un píxel, o de dos con
-/// la pantalla al 150 %): en lo que llega hasta el canto del monitor se vería un marco alrededor.
-unsafe fn square_corners(hwnd: HWND) {
-    let (corners, border) = (1u32, DWMWA_COLOR_NONE); // DWMWCP_DONOTROUND
-    for (attribute, value) in [(DWMWA_WINDOW_CORNER_PREFERENCE, &corners), (DWMWA_BORDER_COLOR, &border)] {
-        let _ = DwmSetWindowAttribute(hwnd, attribute, value as *const u32 as *const c_void, std::mem::size_of::<u32>() as u32);
+/// La biblioteca de ventanas deja a todas el estilo de las que tienen título, y Windows les dibuja un
+/// borde (de un píxel, o de dos con la pantalla al 150 %): en lo que llega hasta el canto del monitor
+/// se veía un marco alrededor. Lo repone al cambiar la ventana, así que se mira cada vez.
+unsafe fn bare(hwnd: HWND) {
+    let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    let plain = style & !(WS_CAPTION.0 as isize);
+    if style != plain {
+        // Sin título y del tamaño del monitor, Explorer la tomaría por una aplicación a pantalla completa.
+        let _ = SetPropW(hwnd, w!("NonRudeHWND"), Some(HANDLE(1 as *mut c_void)));
+        SetWindowLongPtrW(hwnd, GWL_STYLE, plain);
+        let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
+}
+
+/// Windows 11 redondea las esquinas de las ventanas: para barra y fondo no lo queremos.
+unsafe fn square_corners(hwnd: HWND) {
+    let preference: i32 = 1; // DWMWCP_DONOTROUND
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        &preference as *const i32 as *const c_void,
+        std::mem::size_of::<i32>() as u32,
+    );
 }
 
 unsafe fn window_rect(hwnd: HWND) -> RECT {
@@ -662,6 +678,7 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
     unsafe {
         let Some(hwnd) = own_window(&bar_title(index)) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        bare(hwnd);
 
         let bounds = rect_of(monitor);
         let height = (height_pts * monitor.scale).round() as i32;
@@ -1101,6 +1118,7 @@ pub fn place_desktop(desktop_index: usize, monitor: &Monitor) -> bool {
     unsafe {
         let Some(hwnd) = own_window(&desktop_title(desktop_index)) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        bare(hwnd);
 
         let monitor = rect_of(monitor);
         let current = window_rect(hwnd);
@@ -1180,6 +1198,7 @@ pub fn place_launcher(monitor: &Monitor) -> bool {
         let Some(hwnd) = own_window(LAUNCHER_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         square_corners(hwnd);
+        bare(hwnd);
         let monitor = rect_of(monitor);
         put(hwnd, HWND_TOPMOST, [monitor.left, monitor.top, monitor.right, monitor.bottom], SWP_SHOWWINDOW);
         if GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {

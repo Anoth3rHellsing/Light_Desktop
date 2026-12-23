@@ -22,7 +22,7 @@ public static class A {
     [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISession { void GetState(out int s); void a(IntPtr p); void b(IntPtr p, IntPtr q); void c(IntPtr p); void d(IntPtr p, IntPtr q); void e(IntPtr p); void f(IntPtr p, IntPtr q); void g(IntPtr p); void h(IntPtr p); void i(IntPtr p); void j(IntPtr p); void GetProcessId(out uint pid); }
     [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISimple { void Set(float v, IntPtr ctx); void Get(out float v); void SetMute([MarshalAs(UnmanagedType.Bool)] bool on, IntPtr ctx); void GetMute([MarshalAs(UnmanagedType.Bool)] out bool on); }
     [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")] class Policy { }
-    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPolicy { void a(); void b(); void c(); void d(); void e(); void f(); void g(); void h(); void i(); void j(); void SetDefault([MarshalAs(UnmanagedType.LPWStr)] string id, int role); }
+    [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IPolicy { void a(); void b(); void c(); void d(); void e(); void f(); void g(); void h(); void i(); void j(); void SetDefault([MarshalAs(UnmanagedType.LPWStr)] string id, int role); void SetVisible([MarshalAs(UnmanagedType.LPWStr)] string id, int on); }
     static T Open<T>(IDevice d) { object o; var id = typeof(T).GUID; d.Activate(ref id, 23, IntPtr.Zero, out o); return (T)o; }
     static IDevice Default() { IDevice d; ((IEnumerator)new Enumerator()).GetDefaultAudioEndpoint(0, 1, out d); return d; }
     static string Id(IDevice d) { string id; d.GetId(out id); return id; }
@@ -30,6 +30,8 @@ public static class A {
     public static string Output() { try { return Id(Default()); } catch { return ""; } }
     public static string[] Outputs() { ICollection all; ((IEnumerator)new Enumerator()).EnumAudioEndpoints(0, 1, out all); uint n; all.GetCount(out n); var list = new List<string>(); for (uint i = 0; i < n; i++) { IDevice d; all.Item(i, out d); list.Add(Id(d)); } return list.ToArray(); }
     public static void Choose(string id) { var p = (IPolicy)new Policy(); for (int role = 0; role < 3; role++) p.SetDefault(id, role); }
+    // Lo que hace «Deshabilitar» en el panel de sonido de Windows.
+    public static void Enable(string id, bool on) { ((IPolicy)new Policy()).SetVisible(id, on ? 1 : 0); }
     // Como lo haría otro programa.
     public static int Level() { float v; Open<IVolume>(Default()).GetScalar(out v); return (int)Math.Round(v * 100); }
     public static void Level(int percent) { Open<IVolume>(Default()).SetScalar(percent / 100f, IntPtr.Zero); }
@@ -121,12 +123,21 @@ $row = $sound + 58 + 30
 Check 'panel-aplicacion' ($down -and $off -and $on -and [Math]::Abs([A]::Level() - 80) -le 1) "baja a $level · silencia: $off · vuelve: $on · el general sigue al $([A]::Level()) %"
 [A]::App($tone.Id, 90); Start-Sleep -Milliseconds 3600; Shot 'panel-aplicacion-desde-fuera'
 
-# --- Sin salida de sonido, y otra vez con ella ---
-$card = Get-PnpDevice -Class MEDIA -Status OK | Where-Object { $_.FriendlyName -match 'VB-Audio' }
-Disable-PnpDevice $card.InstanceId -Confirm:$false; $clock2 = [Diagnostics.Stopwatch]::StartNew()
+# --- Cambiar de salida, quedarse sin ninguna y recuperarla ---
+$outputs = [A]::Outputs(); $first = [A]::Output(); $second = $outputs | Where-Object { $_ -ne $first } | Select-Object -First 1
+if ($second) {
+    # Cada una tiene su volumen: así se sabe cuál está leyendo.
+    [A]::Choose($second); [A]::Level(33); $clock2 = [Diagnostics.Stopwatch]::StartNew()
+    $moved = WaitFor { [A]::Output() -eq $second -and (Volume).percent -eq 33 } 6; $took = $clock2.ElapsedMilliseconds; Start-Sleep -Milliseconds 500; Shot 'otra-salida'
+    Check 'otra-salida' $moved "en $took ms · $((Volume) | ConvertTo-Json -Compress)"
+    CheckHeard 'cambia-fuera-en-la-otra'
+    [A]::Choose($first)
+    Check 'vuelve-a-la-primera' (WaitFor { (Volume).percent -eq 80 } 6) "$((Volume) | ConvertTo-Json -Compress)"
+} else { Dato 'otra-salida' 'esta tarjeta solo tiene una: no se prueba' }
+foreach ($id in $outputs) { [A]::Enable($id, $false) }; $clock2 = [Diagnostics.Stopwatch]::StartNew()
 $none = WaitFor { $null -eq (Volume) } 8; $took = $clock2.ElapsedMilliseconds; Start-Sleep -Milliseconds 800; Shot 'sin-salida'
-Check 'sin-salida' $none "en $took ms"
-Enable-PnpDevice $card.InstanceId -Confirm:$false; $clock2.Restart()
+Check 'sin-salida' ($none -and -not [A]::Output()) "en $took ms · Windows dice: '$([A]::Output())'"
+foreach ($id in $outputs) { [A]::Enable($id, $true) }; $clock2.Restart()
 $back = WaitFor { [A]::Output() -and (Volume) } 15
 Check 'vuelve-la-salida' $back "en $($clock2.ElapsedMilliseconds) ms: $((Volume) | ConvertTo-Json -Compress)"
 if ($back) { [A]::Mute($false); [A]::Level(55); CheckHeard 'cambia-fuera-tras-volver' }

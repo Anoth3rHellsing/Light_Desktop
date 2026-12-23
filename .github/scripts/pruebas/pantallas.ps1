@@ -142,6 +142,13 @@ function CheckPixels([string]$name) {
     $ok = WaitFor $see 5; Check "$name-pintado" $ok "$($script:bad -join ' · ')"
 }
 
+# Lo que gasta sin que pase nada: una pelea por el sitio de una ventana se nota aquí.
+function Idle([string]$name) {
+    $p = Get-Process LightDesktop | Sort-Object CPU | Select-Object -Last 1; $cpu = $p.TotalProcessorTime.TotalMilliseconds; $was = (State).ui
+    Start-Sleep -Seconds 3; $p.Refresh(); $now = (State).ui
+    Dato "$name en reposo, 3 s" "$([math]::Round($p.TotalProcessorTime.TotalMilliseconds - $cpu)) ms de CPU · dibujos: barra $($now.frames - $was.frames), fondos $($now.desktop_frames - $was.desktop_frames)"
+}
+
 $order = Join-Path $Out 'orden.txt'; Set-Content $order 'normal'
 $app = BuildApp 'prueba' $source
 Arrange @((Mon $real 0 0 1920 1080 100), (Mon $left -2560 -200 2560 1440 150), (Mon $right 1920 0 1200 1920 125 1))
@@ -152,7 +159,7 @@ $second = Start-Process $app -ArgumentList "`"$order.no`"", '"otra ventana"' -Pa
 Mark 'arranca LightDesktop'
 StartLightDesktop @{ bar = @{ all_monitors = $true; own_panel = $true } }
 foreach ($w in @{ id = 'ci'; title = 'Compilación'; source = 'CI'; kind = 'progress'; progress = 0.6 }, @{ id = 'n'; title = 'Pedidos'; kind = 'metric'; value = 128 }) { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/widget" -Method Post -ContentType 'application/json' -Body ($w | ConvertTo-Json) | Out-Null }
-CheckPlaces 'tres-monitores'; CheckPixels 'tres-monitores'
+CheckPlaces 'tres-monitores'; CheckPixels 'tres-monitores'; Idle 'tres-monitores'
 ShotAll 'tres-monitores' -Each
 
 # --- Una ventana maximizada llega justo hasta la barra ---
@@ -199,7 +206,7 @@ function CheckWindows([string]$name) {
         ShotAll "$name-panel-$i"; [T]::Tap(0x1B); [void](Gone 'LightDesktop Panel')
         # Miniaturas y menú del botón de una ventana, que está en ese monitor
         [S]::Send($hwnd, $m.x + 60, $m.y + 260, 700, 450)
-        $button = $null; [void](WaitFor { $script:button = (State).shell.taskbar.buttons | Where-Object { $_.monitor -eq $i -and $_.windows -contains [long]$hwnd } | Select-Object -First 1; $script:button } 6); $button = $script:button
+        $here = $i; $button = $null; [void](WaitFor { $script:button = (State).shell.taskbar.buttons | Where-Object { $_.monitor -eq $here -and $_.windows -contains [long]$hwnd } | Select-Object -First 1; $script:button } 6); $button = $script:button
         if (-not $button) { Check "$name-boton-$i" $false 'la ventana no está en esa barra'; continue }
         $b = $button.rect; $at = @([int](($b[0] + $b[2]) / 2), [int](($b[1] + $b[3]) / 2))
         [T]::Move($at[0] - 6, $at[1]); [T]::Move($at[0], $at[1]); [void](WaitFor { [T]::Seen('LightDesktop Miniatura') } 6); Start-Sleep -Milliseconds 700
@@ -232,7 +239,7 @@ Set-Content $order 'normal'; Start-Sleep -Milliseconds 800; [S]::Send($hwnd, 300
 
 # --- Cambiar de principal, de escala y quitar uno, en marcha ---
 Arrange @((Mon $left 0 0 2560 1440 200), (Mon $real -1920 100 1920 1080 125), (Mon $right 2560 0 1366 768 125))
-CheckPlaces 'otro-principal'; CheckPixels 'otro-principal'; ShotAll 'otro-principal' -Each
+CheckPlaces 'otro-principal'; CheckPixels 'otro-principal'; Idle 'otro-principal'; ShotAll 'otro-principal' -Each
 CheckZoomed 'maximizada-otro'
 CheckWindows 'abre-otro'; Mark 'otro principal'
 # Con la barra abajo, que es donde está la de Windows (escondida).
