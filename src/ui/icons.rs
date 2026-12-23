@@ -657,17 +657,17 @@ fn edit(ui: &mut egui::Ui, label: Rect, area: Rect, rename: &mut Rename, paste: 
         .align(Align2::CENTER_CENTER)
         .desired_width(rect.width())
         .min_size(rect.size());
-    let resp = ui.put(rect, field);
     if !rename.started {
+        // Antes de dibujarlo, para que ya le llegue lo que se haya tecleado en este mismo fotograma.
         rename.started = true;
-        resp.request_focus();
+        ui.memory_mut(|memory| memory.request_focus(id));
         let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
         let range = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(rename.marked));
         state.cursor.set_char_range(Some(range));
         state.store(ui.ctx(), id);
         ui.ctx().request_repaint();
-        return Editing::Going;
     }
+    let resp = ui.put(rect, field);
     if rename.text.contains(FORBIDDEN) {
         rename.text.retain(|c| !FORBIDDEN.contains(&c));
         rename.refused = true;
@@ -680,10 +680,10 @@ fn edit(ui: &mut egui::Ui, label: Rect, area: Rect, rename: &mut Rename, paste: 
         ui.painter().rect(back, theme::radius(6.0), theme::panel_hi(), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
         ui.painter().galley(hint + vec2(8.0, 5.0), galley, theme::text());
     }
-    if !resp.lost_focus() {
-        Editing::Going
-    } else if ui.input(|i| i.key_pressed(Key::Escape)) {
+    if ui.input(|i| i.key_pressed(Key::Escape)) {
         Editing::Cancelled
+    } else if resp.has_focus() {
+        Editing::Going
     } else {
         Editing::Done
     }

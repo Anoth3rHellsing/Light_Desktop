@@ -58,11 +58,6 @@ pub(super) unsafe fn invoke(menu: &IContextMenu, owner: HWND, verb: &str) -> win
     result
 }
 
-/// El monitor en cuyo escritorio cae ese punto.
-unsafe fn desktop_at(x: i32, y: i32) -> usize {
-    monitors().iter().position(|m| (m.x..m.x + m.width as i32).contains(&x) && (m.y..m.y + m.height as i32).contains(&y)).unwrap_or(0)
-}
-
 /// Enseña el menú y hace lo que se elija. Cambiar el nombre es cosa del escritorio, que lo devuelve;
 /// borrar pasa por `delete`, para que Ctrl+Z también lo deshaga.
 pub(super) unsafe fn show(owner: HWND, paths: &[String], [x, y]: [i32; 2], extended: bool) -> windows::core::Result<Option<DeskDone>> {
@@ -77,10 +72,7 @@ pub(super) unsafe fn show(owner: HWND, paths: &[String], [x, y]: [i32; 2], exten
     let picked = TrackPopupMenuEx(handle, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0, x, y, owner, None).0 as u32;
     OPEN.with(|open| *open.borrow_mut() = None);
     let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
-    // El teclado vuelve al escritorio, salvo que hayan pulsado en otra ventana.
-    if GetForegroundWindow() == owner {
-        focus_desktop(desktop_at(x, y));
-    }
+    super::files::hand_back(owner);
     if picked < FIRST {
         let _ = DestroyMenu(handle);
         return Ok(None);

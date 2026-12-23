@@ -169,7 +169,7 @@ Check 'segundo-clic' ($slow -and $left -and (Here 'LDp-a.txt')) "escribe: $slow 
 Key $f2; [void](WaitFor { (Drawn).renaming } 4); Say '{HOME}+{END}LDp-a.bat'; Key $intro
 $asked = WaitFor { (Dialogs).Count -gt 0 } 6; Shot 'aviso-extension'
 Dato 'aviso al cambiar la extensión' ("{0} · {1}" -f $asked, ((Dialogs | ForEach-Object { [E]::Title($_) }) -join ' | '))
-if ($asked) { Key $esc; [void](WaitFor { (Dialogs).Count -eq 0 } 4) }
+if ($asked) { Say 'n'; [void](WaitFor { (Dialogs).Count -eq 0 } 4) }
 Check 'extension' ($asked -and (Here 'LDp-a.txt') -and -not (Here 'LDp-a.bat')) "Windows avisa: $asked · al decir que no, se queda como estaba"
 
 # --- Borrar y deshacer ---
@@ -178,7 +178,7 @@ $bin0 = @($shell.Namespace(10).Items()).Count; $state0 = (Drawn).bin
 Pick 'LDp-d.txt'; Key $supr; $gone = WaitFor { -not (Here 'LDp-d.txt') } 8; $binned = InBin 'LDp-d'
 $full = WaitFor { (Drawn).bin -eq 'full' } 6; $quiet = (Dialogs).Count -eq 0
 With $ctrl 0x5A; $back = WaitFor { Here 'LDp-d.txt' } 8
-Check 'supr' ($gone -and $binned -eq 1 -and $full -and $back) "a la Papelera: $gone ($binned) · sin preguntar: $quiet · icono: $state0 a $((Drawn).bin) · Ctrl+Z: $back · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
+Check 'supr' ($gone -and $binned -eq 1 -and $full -and $back) "a la Papelera: $gone ($binned) · sin preguntar: $quiet · icono: $state0 a $((Drawn).bin) · Ctrl+Z: $back · delante: $(Front) · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
 Back 'LDp-d.txt'; Pick 'LDp-d.txt'
 With $mayus $supr; $asks = WaitFor { (Dialogs).Count -gt 0 } 8; Shot 'borrar-del-todo'; Key $esc; [void](WaitFor { (Dialogs).Count -eq 0 } 4); $stays = Here 'LDp-d.txt'
 Pick 'LDp-d.txt'; With $mayus $supr; [void](WaitFor { (Dialogs).Count -gt 0 } 8); Key $intro
@@ -274,7 +274,7 @@ StartLightDesktop -Shell; $ld = LdPid; $script:mine += $ld
 [void](WaitFor { $null -ne (Icon 'LDp-x.txt') } 10)
 Pick 'LDp-x.txt'; Key $supr; $gone = WaitFor { -not (Here 'LDp-x.txt') } 8
 With $ctrl 0x5A; $back = WaitFor { Here 'LDp-x.txt' } 8
-Check 'shell-supr' ($gone -and $back) "a la Papelera: $gone · Ctrl+Z: $back · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
+Check 'shell-supr' ($gone -and $back) "a la Papelera: $gone · Ctrl+Z: $back · delante: $(Front) · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
 $open = OpenMenu 'LDp-y.txt'; $items = if ($open) { [E]::Items((Menus)[0]) } else { @() }; Shot 'shell-menu'; CloseMenus
 Check 'shell-menu' ($items.Count -ge 8) "$($items.Count) líneas"
 Set-Content (Join-Path $store 'LDp-shell.txt') 'x'; Set-Content $carry (Join-Path $store 'LDp-shell.txt'); Set-Content $log '' -NoNewline

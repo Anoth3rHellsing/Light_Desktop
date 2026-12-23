@@ -9,7 +9,7 @@ use super::*;
 use crate::platform::{is_system_item, DeskDone, DeskHost, DeskKey, DeskOp, DeskWant, BIN, THIS_PC};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::OnceLock;
 use windows::core::{implement, IUnknown, Ref, HRESULT};
 use windows::Win32::Storage::FileSystem::*;
@@ -196,7 +196,25 @@ impl Children {
 // Un hilo por operación
 // ---------------------------------------------------------------------------
 
+/// Devuelve el teclado al escritorio si lo tiene algo de esta operación (o nadie). Si el usuario se ha
+/// ido entretanto a otra ventana, allí se queda.
+pub(super) unsafe fn hand_back(owner: HWND) {
+    let front = GetForegroundWindow();
+    let ours = front.is_invalid()
+        || front == owner
+        || GetWindow(front, GW_OWNER).is_ok_and(|parent| parent == owner)
+        || GetWindowThreadProcessId(front, None) == GetCurrentThreadId();
+    if ours {
+        focus_desktop(FOCUSED.load(Ordering::Relaxed));
+    }
+}
+
 unsafe extern "system" fn owner_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // Una pregunta de Windows está a punto de cerrarse: si no, el teclado pasaría a la ventana que
+    // haya detrás y la tecla siguiente ya no sería para el escritorio.
+    if msg == WM_ENABLE && wparam.0 != 0 {
+        hand_back(hwnd);
+    }
     match contextmenu::menu_message(msg, wparam, lparam) {
         Some(result) => result,
         None => DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -581,6 +599,7 @@ pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
             Err(error) if error.code() == HRESULT::from(ERROR_FILE_NOT_FOUND) => reply(DeskDone::Failed("Ya no está en el escritorio.".into())),
             Err(_) => {}
         }
+        hand_back(owner);
         desktop_refresh();
         after
     });
@@ -663,8 +682,12 @@ pub fn desktop_keys(typing: bool) -> Vec<DeskKey> {
     std::mem::take(&mut *KEYS.lock())
 }
 
+/// El último escritorio en el que se ha pulsado.
+static FOCUSED: AtomicUsize = AtomicUsize::new(0);
+
 /// Le da el teclado a la capa de escritorio, sin moverla del fondo.
 pub fn focus_desktop(monitor: usize) {
+    FOCUSED.store(monitor, Ordering::Relaxed);
     unsafe {
         if let Some(hwnd) = own_window(&desktop_title(monitor)) {
             if GetForegroundWindow() != hwnd {
