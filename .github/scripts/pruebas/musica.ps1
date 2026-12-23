@@ -94,7 +94,7 @@ function Press([int]$x, [int]$y, [string]$what) {
     for ($try = 0; $try -lt 4; $try++) {
         $script:presses++; [T]::Move($x + 3, $y + 2); [T]::Click($x, $y)
         if (WaitFor { (Heard $what) -gt $before } 4) { return $true }
-        $script:dropped++
+        $script:dropped++; Dato 'clic perdido' "$what en $x,$y"
     }
     return $false
 }
@@ -128,7 +128,7 @@ $lost = @(); $felt = 0
 for ($i = 0; $i -lt 24; $i++) {
     $at = if ($i % 4 -lt 2) { $pause } else { @(1700, 22) }; $was = Sounding; $what = if ($was) { 'Pause' } else { 'Play' }; $before = Heard "boton $what"
     $script:presses++; [T]::Move($at[0] + 3, $at[1] + 2); [T]::Click($at[0], $at[1])
-    if (-not (WaitFor { (Sounding) -ne $was } 2)) { $script:dropped++; continue }
+    if (-not (WaitFor { (Sounding) -ne $was } 2)) { $script:dropped++; Dato 'clic perdido' "$what en $($at -join ',')"; continue }
     $felt++
     if (-not (WaitFor { (Heard "boton $what") -gt $before } 4) -or (Sounding) -eq $was) { $lost += "$i $what" }
 }

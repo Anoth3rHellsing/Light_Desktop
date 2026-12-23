@@ -221,6 +221,8 @@ Get-Process explorer -ErrorAction SilentlyContinue | Where-Object { $had -notcon
 Check 'Win+E abre el gestor elegido' (WaitFor { [T]::Seen('Gestor de prueba') } 10)
 Get-Process Gestor -ErrorAction SilentlyContinue | Stop-Process -Force
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; $approved = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+# Un usuario recién creado puede no tenerla.
+if (-not (Test-Path $run)) { $null = New-Item $run -Force }
 Set-ItemProperty $run 'LDPrueba' 'C:\no-existe\nada.exe'
 function Listed() { (& $Exe --startup-list | Out-String | ConvertFrom-Json).entries | Where-Object name -eq 'LDPrueba' }
 $was = Listed
