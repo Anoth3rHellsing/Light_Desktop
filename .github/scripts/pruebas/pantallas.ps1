@@ -25,6 +25,16 @@ public static class S {
         return list.ToArray();
     }
     public static void Send(IntPtr h, int x, int y, int w, int hh) { ShowWindow(h, 9); SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x14); }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, int[] r);
+    [StructLayout(LayoutKind.Sequential)] struct Bar { public int size; public IntPtr h; public uint msg, edge; public int l, t, r, b; public IntPtr p; }
+    [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint m, ref Bar b);
+    // Las barras de Windows y si están en «ocultar automáticamente».
+    public static string Trays() {
+        var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)) }; var text = "estado " + SHAppBarMessage(4, ref bar);
+        EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd")) { var r = new int[4]; GetWindowRect(h, r); text += " · " + s + " " + string.Join(",", r) + (IsWindowVisible(h) ? " a la vista" : ""); } return true; }, IntPtr.Zero);
+        return text;
+    }
     public static void Zoom(IntPtr h) { ShowWindow(h, 3); }
 }
 "@
@@ -105,6 +115,8 @@ function Wrong() {
 }
 function CheckPlaces([string]$name, [int]$seconds = 20) {
     $clock = [Diagnostics.Stopwatch]::StartNew(); $ok = WaitFor { @(Wrong).Count -eq 0 } $seconds; $took = $clock.ElapsedMilliseconds
+    # Lo que haya tenido que arreglar por el camino.
+    if ($took -gt 2500 -or -not $ok) { Dato "$name, barras de Windows" ([S]::Trays()) }
     # Y que se quede así.
     Start-Sleep -Milliseconds 1200; $wrong = @(Wrong)
     Check $name ($ok -and -not $wrong) $(if ($wrong) { $wrong -join ' · ' } else { "en su sitio en $took ms" })

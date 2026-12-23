@@ -613,6 +613,10 @@ pub fn work_areas() -> Vec<[i32; 4]> {
 pub fn docked_bars() -> Vec<(u32, [i32; 4])> {
     Vec::new()
 }
+pub fn bars_settling() -> bool {
+    false
+}
+
 pub fn docked_fullscreen(_monitors: &[&Monitor]) {}
 pub fn run_dialog() {
     preview_note("preview-actions.log", "run");

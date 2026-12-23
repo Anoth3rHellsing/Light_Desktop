@@ -138,6 +138,9 @@ impl LightDesktopApp {
                 let shared = self.shared.clone();
                 platform::watch_drags(&platform::bar_title(index), move || shared.repaint_bar());
             }
+            if platform::bars_settling() {
+                ctx.request_repaint_after(Duration::from_millis(1400));
+            }
             // Monitores desconectados o barras desactivadas: devuelven su hueco.
             for index in bars..self.placed_bars.max(bars) {
                 platform::release_bar_at(index);

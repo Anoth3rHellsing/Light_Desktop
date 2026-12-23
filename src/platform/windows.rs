@@ -592,12 +592,73 @@ struct BarState {
     away_since: Option<Instant>,
     /// Modo shell: cuándo se comprobó por última vez que el hueco de la barra sigue reservado.
     work_checked: Option<Instant>,
+    /// Con Explorer: cuántas veces se ha mirado ya el hueco desde que se colocó, y cuándo toca otra.
+    checks: Option<(u8, Instant)>,
+    /// Cuántas veces se ha tenido que arreglar en este mismo sitio.
+    fixes: (Option<BarPlacement>, u8),
 }
 
 /// Estado de cada barra, por índice de monitor.
 static BARS: Mutex<BTreeMap<usize, BarState>> = Mutex::new(BTreeMap::new());
 
 const WORK_AREA_RECHECK: Duration = Duration::from_secs(2);
+
+/// Al cambiar los monitores o su escala, Explorer recoloca sus barras un poco después, y a veces deja
+/// mal lo que cada una reserva. Se mira varias veces en los segundos siguientes, y se arregla.
+const GAP_CHECK: Duration = Duration::from_millis(1300);
+const GAP_CHECKS: u8 = 4;
+const GAP_FIXES: u8 = 3;
+
+/// Qué falla en la zona de trabajo: que no deja sitio a nuestra barra, y que lo guarda para la de
+/// Windows, que está escondida (`native`: lo que mide).
+fn gap_faults(work: &RECT, bounds: &RECT, bar: &RECT, top: bool, native: i32) -> (bool, bool) {
+    let (above, below) = (work.top - bounds.top, bounds.bottom - work.bottom);
+    let (ours, other, needed) = if top { (above, below, bar.bottom - bounds.top) } else { (below, above, bounds.bottom - bar.top) };
+    (ours < needed, native > 2 && other == native)
+}
+
+/// Lo que mide de alto la barra de Windows de ese monitor, esté donde esté.
+unsafe fn native_height(bounds: &RECT) -> i32 {
+    let rects = native_taskbars().into_iter().map(|taskbar| window_rect(taskbar));
+    let here = rects.filter(|r| r.right - r.left > r.bottom - r.top && r.left < bounds.right && r.right > bounds.left);
+    here.map(|r| r.bottom - r.top).max().unwrap_or(0)
+}
+
+unsafe fn check_gap(bar: &mut BarState, placement: &BarPlacement, bounds: &RECT) {
+    let Some((done, at)) = bar.checks else { return };
+    if Instant::now() < at {
+        return;
+    }
+    let native = if placement.native_hidden { native_height(bounds) } else { 0 };
+    let (ours, theirs) = gap_faults(&work_area_of(*bounds), bounds, &bar.rect, placement.edge == ABE_TOP, native);
+    if bar.fixes.0 != Some(*placement) {
+        bar.fixes = (Some(*placement), 0);
+    }
+    let next = Instant::now() + GAP_CHECK;
+    if !(ours || theirs) || bar.fixes.1 >= GAP_FIXES {
+        bar.checks = (done + 1 < GAP_CHECKS).then_some((done + 1, next));
+        return;
+    }
+    bar.fixes.1 += 1;
+    bar.checks = Some((0, next));
+    if theirs {
+        // Pedirle lo que ya cree tener no hace nada: primero, lo contrario.
+        if taskbar_autohide() {
+            set_taskbar_autohide(false);
+        }
+        set_taskbar_autohide(true);
+    }
+    if ours {
+        // Se borra de la lista y en la próxima vuelta se apunta otra vez.
+        leave_list(bar);
+        bar.placement = None;
+    }
+}
+
+/// ¿Falta por mirar el hueco de alguna barra recién colocada?
+pub fn bars_settling() -> bool {
+    BARS.lock().values().any(|bar| bar.checks.is_some())
+}
 
 /// Zona de trabajo de un monitor: donde caben las ventanas maximizadas.
 unsafe fn work_area_of(monitor: RECT) -> RECT {
@@ -748,6 +809,8 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             edge_since: None,
             away_since: None,
             work_checked: None,
+            checks: None,
+            fixes: (None, 0),
         });
         // Al reiniciarse Explorer (pasa tras algunas actualizaciones y cuelgues) olvida qué barras
         // había: hay que volver a pedirle el hueco o las ventanas maximizadas se meten debajo.
@@ -814,7 +877,9 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             bar.placement = Some(wanted);
             bar.topmost = None;
             bar.work_checked = None;
+            bar.checks = (!super::is_shell()).then(|| (0, Instant::now() + GAP_CHECK));
         }
+        check_gap(bar, &wanted, &bounds);
         if super::is_shell() && bar.work_checked.map_or(true, |at| at.elapsed() > WORK_AREA_RECHECK) {
             // Un cambio de resolución devuelve la zona de trabajo a la pantalla entera sin avisar.
             reserve_work_area(&wanted);
@@ -2251,7 +2316,24 @@ pub fn load_ui_fonts() -> Vec<(String, &'static [u8])> {
 
 #[cfg(test)]
 mod tests {
-    use super::{overlap, split_bar_span, RECT};
+    use super::{gap_faults, overlap, split_bar_span, RECT};
+
+    #[test]
+    fn a_wrong_gap_is_told_from_someone_elses_bar() {
+        let rect = |left, top, right, bottom| RECT { left, top, right, bottom };
+        // Vistos en Windows al cambiar de principal: el hueco de la escala de antes…
+        let (bounds, bar) = (rect(-1920, 100, 0, 1180), rect(-1920, 100, 0, 155));
+        assert_eq!(gap_faults(&rect(-1920, 144, 0, 1180), &bounds, &bar, true, 60), (true, false));
+        // …y el de la barra de Windows, que está escondida.
+        assert_eq!(gap_faults(&rect(-1920, 155, 0, 1120), &bounds, &bar, true, 60), (false, true));
+        assert_eq!(gap_faults(&rect(-1920, 155, 0, 1180), &bounds, &bar, true, 60), (false, false));
+        // La barra acoplada de otro programa no se toca, ni debajo ni delante de la nuestra.
+        assert_eq!(gap_faults(&rect(-1920, 185, 0, 1140), &bounds, &bar, true, 60), (false, false));
+        // Con la nuestra abajo.
+        let bar = rect(-1920, 1125, 0, 1180);
+        assert_eq!(gap_faults(&rect(-1920, 100, 0, 1125), &bounds, &bar, false, 60), (false, false));
+        assert_eq!(gap_faults(&rect(-1920, 160, 0, 1136), &bounds, &bar, false, 60), (true, true));
+    }
 
     #[test]
     fn a_bar_from_another_monitor_counts_only_if_it_crosses() {
