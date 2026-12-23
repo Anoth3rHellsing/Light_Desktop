@@ -72,8 +72,8 @@ function RightClick([int]$x, [int]$y) { Mine ([E]::Under($x, $y)) 'un clic derec
 function Press([int]$x, [int]$y) { Mine ([E]::Under($x, $y)) 'un arrastre'; [T]::Press($x, $y) }
 # Las teclas, solo para LightDesktop: si las tiene otra ventana no se mandan, y se dice.
 function Ours([string]$what) {
-    $front = [T]::GetForegroundWindow()
-    if ([E]::Owner($front) -eq $script:ld) { return $true }
+    # Las ventanas de progreso de Windows lo toman un momento, y lo devuelven.
+    if (WaitFor { $script:front = [T]::GetForegroundWindow(); (Front) -like 'LightDesktop Desktop*' -or (([E]::Owner($front) -eq $script:ld) -and ((Dialogs) -contains $front -or (Menus).Count)) } 4) { return $true }
     Check 'teclado' $false "$what iba a «$([E]::Title($front))» · $((Drawn).last)"; $false
 }
 function Key([byte]$vk) { if (Ours 'una tecla') { [E]::Key($vk) } }
@@ -272,7 +272,8 @@ $bin = @((Drawn).icons) | Select-Object -First 1
 if ($bin0 -eq 0) {
     $sent = PickMenu 'Empty*'; $asks = Asked; Shot 'vaciar'; Key $intro
     $clear = WaitFor { (Drawn).bin -eq 'empty' } 12
-    Check 'vaciar' ($sent -and $clear -and @($shell.Namespace(10).Items()).Count -eq 0) "Windows pregunta: $asks · icono: $((Drawn).bin) · quedan: $(@($shell.Namespace(10).Items()).Count) · $((Drawn).last)"
+    Check 'vaciar' ($sent -and $clear -and @($shell.Namespace(10).Items()).Count -eq 0) "Windows pregunta: $asks · icono: $((Drawn).bin) · quedan: $(@($shell.Namespace(10).Items()).Count) · en disco: $(@(Get-ChildItem -Force -Recurse C:\`$Recycle.Bin, D:\`$Recycle.Bin -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '`$I*' } | ForEach-Object { $_.FullName }) -join ' ') · $((Drawn).last)"
+    if (-not $clear) { Set-Content (Join-Path $desk 'LDp-otra.txt') 'x'; [void](WaitFor { $null -ne (Icon 'LDp-otra.txt') } 5); Dato 'icono al releer' (Drawn).bin }
 } else { CloseMenus; Dato 'vaciar' "había $bin0 cosas de antes: no se toca" }
 
 # --- Lo mismo como shell, lo justo ---

@@ -330,7 +330,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
     let p = ui.painter().clone();
-    // Un clic en el escritorio cierra el panel rápido desde aquí (ver `takes_focus`).
+    // Un clic en el escritorio cierra el panel rápido desde aquí (casi siempre ya lo ha cerrado `icons::watch`).
     if shared.panel_monitor().is_some() && ui.input(|i| i.pointer.any_pressed()) {
         shared.close_panel("clic en el escritorio");
     }

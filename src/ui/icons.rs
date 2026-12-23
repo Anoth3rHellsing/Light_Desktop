@@ -263,7 +263,13 @@ pub fn watch(shared: &Arc<Shared>) {
             }
         }),
         // Con el panel rápido abierto ese clic solo lo cierra, y el teclado vuelve a quien lo tenía.
-        takes_focus: Box::new(move || d.panel_monitor().is_none()),
+        clicked: Box::new(move || {
+            let panel = d.panel_monitor().is_some();
+            if panel {
+                d.close_panel("clic en el escritorio");
+            }
+            !panel
+        }),
         wake: Box::new(move || c.repaint_desktop()),
     });
 }

@@ -682,7 +682,7 @@ unsafe extern "system" fn desk_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         // El teclado, en cuanto se pulsa y no al dibujar: en un equipo lento la tecla siguiente
         // llegaría antes, y sería para la ventana que estuviera delante.
         WM_MOUSEACTIVATE => {
-            let takes = HOST.get().is_none_or(|host| (host.takes_focus)());
+            let takes = HOST.get().is_none_or(|host| (host.clicked)());
             TAKES.store(takes, Ordering::Relaxed);
             if !takes {
                 return LRESULT(MA_NOACTIVATE as isize);
