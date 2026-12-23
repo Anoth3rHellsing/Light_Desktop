@@ -1,5 +1,6 @@
 //! Estado compartido entre la interfaz y los hilos de fondo.
 
+use crate::apps::identity::{AppRef, Identity};
 use crate::apps::{Catalog, Launch};
 use crate::bell::Bell;
 use crate::config::Config;
@@ -68,7 +69,13 @@ pub struct WinInfo {
     /// Insignia de la aplicación (mensajes sin leer…): versión de su imagen, 0 si no tiene.
     /// La imagen se pide con `platform::window_badge`.
     pub badge: u64,
+    /// Lo que Windows sabe de ella y, con eso y el catálogo, de qué aplicación es.
+    pub who: Arc<Identity>,
+    pub app: Arc<AppRef>,
 }
+
+/// Con qué empiezan las claves de icono que son el de una ventana: sobran cuando se cierra.
+pub const WINDOW_ICON: &str = "window:";
 
 impl WinInfo {
     fn marks(&self) -> (Option<Progress>, u64) {
@@ -78,8 +85,8 @@ impl WinInfo {
     /// La misma ventana en el mismo estado, sin contar el progreso ni la insignia.
     fn same_window(&self, other: &WinInfo) -> bool {
         // Desmontada campo a campo: uno nuevo tendrá que decidir aquí de qué lado cae.
-        let WinInfo { hwnd, title, exe, minimized, attention, monitor, progress: _, badge: _ } = self;
-        *hwnd == other.hwnd && *minimized == other.minimized && *attention == other.attention && *monitor == other.monitor && *title == other.title && *exe == other.exe
+        let WinInfo { hwnd, title, exe, minimized, attention, monitor, app, who: _, progress: _, badge: _ } = self;
+        *hwnd == other.hwnd && *minimized == other.minimized && *attention == other.attention && *monitor == other.monitor && *title == other.title && *exe == other.exe && *app == other.app
     }
 }
 
@@ -224,6 +231,16 @@ impl IconCache {
 
     pub fn store(&self, key: &str, state: IconState) {
         self.map.lock().insert(key.to_string(), state);
+    }
+
+    /// ¿Se ha podido sacar? (Para las pruebas; no lo pide.)
+    pub fn is_ready(&self, key: &str) -> bool {
+        matches!(self.map.lock().get(key), Some(IconState::Ready(_)))
+    }
+
+    /// Suelta los iconos de ventanas que ya no están.
+    pub fn forget_windows(&self, windows: &[WinInfo]) {
+        self.map.lock().retain(|key, _| !key.starts_with(WINDOW_ICON) || windows.iter().any(|w| w.app.icon == *key));
     }
 
     pub fn len(&self) -> usize {

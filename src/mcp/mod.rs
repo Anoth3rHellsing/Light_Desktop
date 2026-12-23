@@ -630,7 +630,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                 // Qué hay dibujado y dónde, para las pruebas; tampoco lleva títulos.
                 let bar = shared.taskbar.lock();
                 state["shell"]["taskbar"] = json!({
-                    "buttons": bar.buttons.iter().map(|b| json!({ "monitor": b.monitor, "exe": b.exe.rsplit(['\\', '/']).next().unwrap_or_default(), "windows": b.windows, "rect": b.rect })).collect::<Vec<_>>(),
+                    "buttons": bar.buttons.iter().map(|b| json!({ "monitor": b.monitor, "exe": b.exe.rsplit(['\\', '/']).next().unwrap_or_default(), "key": b.app.key, "app": b.app.id, "name": b.app.label(&b.exe), "own_icon": shared.icons.is_ready(b.app.icon(&b.exe)), "icon": b.app.icon(&b.exe), "windows": b.windows, "rect": b.rect })).collect::<Vec<_>>(),
                     "cards": bar.cards.iter().map(|(hwnd, rect)| json!({ "window": hwnd, "rect": rect })).collect::<Vec<_>>(),
                 });
             }

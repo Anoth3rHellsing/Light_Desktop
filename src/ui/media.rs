@@ -186,7 +186,7 @@ fn player_icon(shared: &Shared, player: &Player) -> Option<TextureHandle> {
     if !player.icon.is_empty() {
         return shared.icons.get(&player.icon);
     }
-    let exe = shared.shell.read().windows.iter().map(|win| &win.exe).find(|exe| exe.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case(&player.id))).cloned()?;
+    let exe = shared.shell.read().windows.iter().filter(|win| win.app.id.is_some() || win.app.by_exe).map(|win| &win.exe).find(|exe| exe.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case(&player.id))).cloned()?;
     shared.icons.get(&exe)
 }
 

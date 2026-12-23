@@ -14,8 +14,8 @@ use windows::Win32::UI::Shell::Common::IObjectArray;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 
 const EXPLORER: &str = "Microsoft.Windows.Explorer";
-const APP_USER_MODEL: GUID = GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3);
-const KEY_APP_ID: PROPERTYKEY = PROPERTYKEY { fmtid: APP_USER_MODEL, pid: 5 };
+pub(super) const APP_USER_MODEL: GUID = GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3);
+pub(super) const KEY_APP_ID: PROPERTYKEY = PROPERTYKEY { fmtid: APP_USER_MODEL, pid: 5 };
 const KEY_SEPARATOR: PROPERTYKEY = PROPERTYKEY { fmtid: APP_USER_MODEL, pid: 6 };
 const KEY_TITLE: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xf29f85e0_4ff9_1068_ab91_08002b27b3d9), pid: 2 };
 const KEY_LINK_TARGET: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
@@ -30,7 +30,7 @@ const ASK: u32 = 24;
 // De quién es la lista
 // ---------------------------------------------------------------------------
 
-unsafe fn property(store: &IPropertyStore, key: &PROPERTYKEY) -> String {
+pub(super) unsafe fn property(store: &IPropertyStore, key: &PROPERTYKEY) -> String {
     let Ok(value) = store.GetValue(key) else { return String::new() };
     if value.is_empty() {
         return String::new();
@@ -40,7 +40,7 @@ unsafe fn property(store: &IPropertyStore, key: &PROPERTYKEY) -> String {
 
 /// El identificador que Windows da a un programa que no declara ninguno: su ruta, con las carpetas
 /// conocidas cambiadas por su código.
-unsafe fn id_from_exe(exe: &str) -> String {
+pub(super) unsafe fn id_from_exe(exe: &str) -> String {
     // De más concreta a menos: System32 está dentro de Windows.
     let folders = [FOLDERID_System, FOLDERID_SystemX86, FOLDERID_ProgramFilesX64, FOLDERID_ProgramFilesX86, FOLDERID_Windows];
     let lower = exe.to_lowercase();
@@ -59,7 +59,7 @@ unsafe fn id_of_window(hwnd: HWND) -> String {
 }
 
 /// El identificador con el que se instaló un programa de la Tienda o empaquetado.
-unsafe fn id_of_package(pid: u32) -> Option<String> {
+pub(super) unsafe fn id_of_package(pid: u32) -> Option<String> {
     let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
     let mut text = [0u16; 256];
     let mut len = text.len() as u32;
@@ -67,16 +67,6 @@ unsafe fn id_of_package(pid: u32) -> Option<String> {
     let _ = CloseHandle(process);
     // La longitud cuenta el cero del final.
     (found == ERROR_SUCCESS && len > 1).then(|| String::from_utf16_lossy(&text[..len as usize - 1]))
-}
-
-/// Con qué identificadores puede estar en el catálogo la aplicación de una ventana, del que más
-/// dice al que menos: el que declara la ventana, el de su paquete y el que sale de su programa.
-pub fn window_ids(hwnd: isize, exe: &str) -> Vec<String> {
-    unsafe {
-        let hwnd = hwnd_of(hwnd);
-        let from_exe = (!exe.is_empty()).then(|| id_from_exe(exe));
-        [Some(id_of_window(hwnd)), id_of_package(pid_of(hwnd)), from_exe].into_iter().flatten().filter(|id| !id.is_empty()).collect()
-    }
 }
 
 /// El programa y los argumentos de una aplicación clásica de `shell:AppsFolder`.
@@ -190,8 +180,14 @@ unsafe fn file_item(path: String, item: Option<IShellItem>) -> Option<JumpItem> 
     Some(JumpItem { title, detail, open: JumpOpen::File(path) })
 }
 
-fn text_of(buf: &[u16]) -> String {
+pub(super) fn text_of(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..buf.iter().position(|c| *c == 0).unwrap_or(0)])
+}
+
+/// Un texto que está en los recursos de un programa ("@algo.dll,-123").
+pub(super) unsafe fn indirect(text: &str) -> String {
+    let mut buf = [0u16; 512];
+    SHLoadIndirectString(&HSTRING::from(text), &mut buf, None).map(|_| text_of(&buf)).unwrap_or_default()
 }
 
 unsafe fn load_link(bytes: &[u8]) -> Option<IShellLinkW> {
@@ -233,8 +229,7 @@ unsafe fn link_item(link: &IShellLinkW, bytes: &[u8]) -> Option<JumpItem> {
 
     let mut title = own(&KEY_TITLE);
     if title.starts_with('@') {
-        let mut buf = [0u16; 512];
-        title = SHLoadIndirectString(&HSTRING::from(title.as_str()), &mut buf, None).map(|_| text_of(&buf)).unwrap_or_default();
+        title = indirect(&title);
     }
     let is_program = [".exe", ".com", ".cmd", ".bat"].iter().any(|end| path.to_ascii_lowercase().ends_with(end));
     if arguments.is_empty() && !is_program {

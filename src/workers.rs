@@ -2,9 +2,10 @@
 
 use crate::apps;
 use crate::apps::games::GameIndex;
+use crate::apps::identity;
 use crate::bell::Pace;
 use crate::platform::{self, notice};
-use crate::state::{GameState, IconState, Shared, ShellSnapshot};
+use crate::state::{GameState, IconState, Shared, ShellSnapshot, WinInfo};
 use crate::system::usage;
 use eframe::egui;
 use std::sync::atomic::Ordering;
@@ -63,6 +64,17 @@ fn detect_game(index: &GameIndex, snapshot: &ShellSnapshot) -> Option<GameState>
     snapshot.windows.iter().find_map(|w| index.find(&w.exe)).map(|name| GameState { name: name.to_string(), foreground: false })
 }
 
+/// De qué aplicación es cada ventana. Lo de las que siguen igual ya se sabe, salvo que haya cambiado
+/// el catálogo (`rescanned`).
+fn identify(shared: &Shared, windows: &mut [WinInfo], rescanned: bool) {
+    let (catalog, before) = (shared.catalog.read(), shared.shell.read());
+    for window in windows {
+        let same = |old: &&WinInfo| old.hwnd == window.hwnd && Arc::ptr_eq(&old.who, &window.who) && old.exe == window.exe && !old.app.key.is_empty();
+        let known = before.windows.iter().find(same).filter(|_| !rescanned).map(|old| old.app.clone());
+        window.app = known.unwrap_or_else(|| Arc::new(identity::resolve(&catalog, &window.who, &window.exe)));
+    }
+}
+
 /// Cada cuánto se repasan las ventanas aunque Windows no avise de nada: hay cosas que no cuenta
 /// (un programa que cambia de estilo, un Explorer que vuelve a enseñar su barra).
 const REST: Duration = Duration::from_secs(4);
@@ -86,6 +98,7 @@ fn shell_watcher(shared: Arc<Shared>) {
     let (mut last_items, mut last_network) = (None::<Instant>, None::<Instant>);
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
+    let mut identified = u32::MAX;
     let (mut playing, mut yielded) = (false, false);
     let mut sampling = shared.sampling();
     let mut config_seen = shared.config_rev.load(Ordering::Relaxed);
@@ -215,7 +228,9 @@ fn shell_watcher(shared: Arc<Shared>) {
             apply_keyboard(&shared);
         }
         shared.passes.fetch_add(1, Ordering::Relaxed);
-        let snapshot = platform::snapshot();
+        let mut snapshot = platform::snapshot();
+        let scans = shared.catalog.read().scans;
+        identify(&shared, &mut snapshot.windows, std::mem::replace(&mut identified, scans) != scans);
         let dt = last.elapsed().as_secs_f64();
         last = Instant::now();
         let (changed, marks_changed, before) = {
@@ -230,7 +245,12 @@ fn shell_watcher(shared: Arc<Shared>) {
         // cuenta si había alguien.
         let attended = usage::attended(dt, shared.shell.read().idle_secs as f64);
         if !before.foreground_exe.is_empty() {
-            shared.usage.lock().record(&usage::today_key(), &before.foreground_exe, attended);
+            // Lo guardado va por el programa; el nombre, solo si el programa no dice cuál es.
+            let named = before.windows.iter().find(|w| w.hwnd == before.foreground).and_then(|w| w.app.counted.as_deref());
+            shared.usage.lock().record(&usage::today_key(), named.unwrap_or(&before.foreground_exe), attended);
+        }
+        if changed {
+            shared.icons.forget_windows(&shared.shell.read().windows);
         }
 
         // Juego en marcha: se recalcula cuando cambian las ventanas, el catálogo o los ajustes.

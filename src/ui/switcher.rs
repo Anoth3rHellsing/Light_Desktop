@@ -194,15 +194,15 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
         }
         let edge = if selected { Stroke::new(2.0, accent) } else { Stroke::new(1.0, if resp.hovered() { theme::text_dim() } else { theme::line_hi() }) };
         p.rect(rect.expand(if selected { 3.0 } else { 0.0 }), theme::radius(9.0), theme::mix(theme::panel(), accent, if selected { 0.14 } else { 0.0 }), edge, StrokeKind::Inside);
-        let label = crate::ui::bar::exe_label(&win.exe);
+        let label = win.app.label(&win.exe);
         let icon = Rect::from_center_size(pos2(rect.left() + 18.0, rect.top() + HEAD / 2.0), vec2(18.0, 18.0));
-        components::app_icon(&p, shared, &win.exe, &label, icon, accent);
+        components::app_icon(&p, shared, win.app.icon(&win.exe), &label, icon, accent);
         let color = if selected { theme::text() } else { theme::text_dim() };
         components::text_fit(&p, pos2(rect.left() + 34.0, icon.center().y), Align2::LEFT_CENTER, card.x - 42.0, &win.title, theme::body(13.0), color);
         // Debajo de la miniatura, por si no llega (una ventana minimizada no la tiene).
         let picture = Rect::from_min_max(pos2(rect.left() + 6.0, rect.top() + HEAD), rect.max - Vec2::splat(6.0));
         p.rect_filled(picture, theme::radius(5.0), theme::alpha(theme::bg0(), 0.7));
-        components::app_icon(&p, shared, &win.exe, &label, Rect::from_center_size(picture.center(), Vec2::splat((picture.height() * 0.45).min(56.0))), accent);
+        components::app_icon(&p, shared, win.app.icon(&win.exe), &label, Rect::from_center_size(picture.center(), Vec2::splat((picture.height() * 0.45).min(56.0))), accent);
         if win.minimized {
             p.text(picture.center_bottom() - vec2(0.0, 10.0), Align2::CENTER_CENTER, "Minimizada", theme::body(11.0), theme::text_faint());
         } else {
@@ -338,9 +338,9 @@ pub fn draw_peek(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut PeekUi, pe
         if hot {
             p.rect_filled(rect.shrink(1.0), theme::radius(5.0), theme::white(if resp.is_pointer_button_down_on() { 0.13 } else { 0.08 }));
         }
-        let label = crate::ui::bar::exe_label(&win.exe);
+        let label = win.app.label(&win.exe);
         let icon = Rect::from_center_size(pos2(rect.left() + 18.0, rect.top() + HEAD / 2.0), vec2(18.0, 18.0));
-        components::app_icon(&p, shared, &win.exe, &label, icon, accent);
+        components::app_icon(&p, shared, win.app.icon(&win.exe), &label, icon, accent);
         let color = if win.attention { theme::WARN } else if win.minimized && !hot { theme::text_dim() } else { theme::text() };
         let room = if hot { close.left() - 4.0 } else { rect.right() - 8.0 } - (rect.left() + 34.0);
         components::text_fit(&p, pos2(rect.left() + 34.0, icon.center().y), Align2::LEFT_CENTER, room, &win.title, theme::body(13.0), color);
@@ -360,7 +360,7 @@ pub fn draw_peek(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut PeekUi, pe
             if win.minimized {
                 p.text(picture.center(), Align2::CENTER_CENTER, "Minimizada", theme::body(12.0), theme::text_faint());
             } else {
-                components::app_icon(&p, shared, &win.exe, &label, Rect::from_center_size(picture.center(), Vec2::splat(48.0)), accent);
+                components::app_icon(&p, shared, win.app.icon(&win.exe), &label, Rect::from_center_size(picture.center(), Vec2::splat(48.0)), accent);
                 previews.push((win.hwnd, Rect::from_min_max(picture.min - full.min.to_vec2(), picture.max - full.min.to_vec2())));
             }
         }

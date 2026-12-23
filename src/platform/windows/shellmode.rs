@@ -181,6 +181,11 @@ unsafe extern "system" fn hook_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
             _ => {}
         }
         drop(list);
+        match code {
+            HSHELL_WINDOWACTIVATED | HSHELL_RUDEAPPACTIVATED => identity::activated(window),
+            HSHELL_WINDOWDESTROYED => identity::forget(window),
+            _ => {}
+        }
         watch::from_shell(code);
         return LRESULT(0);
     }
