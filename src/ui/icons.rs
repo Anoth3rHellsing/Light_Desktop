@@ -612,7 +612,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
             Editing::Done => commit(shared, state, &items, rename),
             Editing::Cancelled => {}
         }
-    } else if focused && !menu_open && !renaming {
+    } else if !menu_open && !renaming {
+        // Sin mirar si la ventana tiene el teclado: si la tecla ha llegado, lo tenía al pulsarla.
         keyboard(ui, shared, state, &items, &order, &spots, origin, &keys);
     }
 

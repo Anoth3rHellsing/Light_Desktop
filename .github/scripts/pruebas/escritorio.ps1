@@ -114,6 +114,8 @@ function Pick([string]$name) { $p = At $name; Click $p[0] $p[1]; [void](WaitFor 
 function Here([string]$name) { Test-Path (Join-Path $desk $name) }
 function LdPid() { [uint32](Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | Where-Object { $_.CommandLine -notmatch 'shell-guard' } | Select-Object -First 1).ProcessId }
 function Dialogs() { @([E]::Find('#32770', $ld)) + @([E]::Find('OperationStatusWindow', $ld)) }
+# Espera a que Windows pregunte y tenga el teclado.
+function Asked() { $yes = WaitFor { (Dialogs).Count -gt 0 -and [T]::GetForegroundWindow() -in (Dialogs) } 8; Start-Sleep -Milliseconds 300; $yes }
 function Menus() { @([E]::Find('#32768', $ld)) }
 function Front() { [E]::Title([T]::GetForegroundWindow()) }
 function Say([string]$text) { Mine ([T]::GetForegroundWindow()) 'un texto'; [System.Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -Milliseconds 300 }
@@ -167,7 +169,7 @@ $r = (Icon 'LDp-a.txt').rect; Click (($r[0] + $r[2]) / 2) ($r[1] + 62); $slow = 
 $left = WaitFor { -not (Drawn).renaming } 3
 Check 'segundo-clic' ($slow -and $left -and (Here 'LDp-a.txt')) "escribe: $slow · Esc lo deja: $left"
 Key $f2; [void](WaitFor { (Drawn).renaming } 4); Say '{HOME}+{END}LDp-a.bat'; Key $intro
-$asked = WaitFor { (Dialogs).Count -gt 0 } 6; Shot 'aviso-extension'
+$asked = Asked; Shot 'aviso-extension'
 Dato 'aviso al cambiar la extensión' ("{0} · {1}" -f $asked, ((Dialogs | ForEach-Object { [E]::Title($_) }) -join ' | '))
 if ($asked) { Say 'n'; [void](WaitFor { (Dialogs).Count -eq 0 } 4) }
 Check 'extension' ($asked -and (Here 'LDp-a.txt') -and -not (Here 'LDp-a.bat')) "Windows avisa: $asked · al decir que no, se queda como estaba"
@@ -180,8 +182,8 @@ $full = WaitFor { (Drawn).bin -eq 'full' } 6; $quiet = (Dialogs).Count -eq 0
 With $ctrl 0x5A; $back = WaitFor { Here 'LDp-d.txt' } 8
 Check 'supr' ($gone -and $binned -eq 1 -and $full -and $back) "a la Papelera: $gone ($binned) · sin preguntar: $quiet · icono: $state0 a $((Drawn).bin) · Ctrl+Z: $back · delante: $(Front) · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
 Back 'LDp-d.txt'; Pick 'LDp-d.txt'
-With $mayus $supr; $asks = WaitFor { (Dialogs).Count -gt 0 } 8; Shot 'borrar-del-todo'; Key $esc; [void](WaitFor { (Dialogs).Count -eq 0 } 4); $stays = Here 'LDp-d.txt'
-Pick 'LDp-d.txt'; With $mayus $supr; [void](WaitFor { (Dialogs).Count -gt 0 } 8); Key $intro
+With $mayus $supr; $asks = Asked; Shot 'borrar-del-todo'; Key $esc; [void](WaitFor { (Dialogs).Count -eq 0 } 4); $stays = Here 'LDp-d.txt'
+Pick 'LDp-d.txt'; With $mayus $supr; [void](Asked); Key $intro
 $erased = WaitFor { -not (Here 'LDp-d.txt') } 8
 Check 'mayus-supr' ($asks -and $stays -and $erased -and (InBin 'LDp-d') -eq 0) "Windows pregunta: $asks · No lo deja: $stays · Sí lo borra: $erased · en la Papelera: $(InBin 'LDp-d')"
 
@@ -209,14 +211,14 @@ Check 'pegar' ($in -and $picked -and (Test-Path (Join-Path $store 'LDp-copiado.t
 $clock.Restart(); $open = OpenMenu 'LDp-b.txt'; $took = $clock.ElapsedMilliseconds
 $items = if ($open) { [E]::Items((Menus)[0]) } else { @() }
 Dato 'menú de un archivo' ($items -join ' | ')
-$frames = (State).ui.desktop_frames; Start-Sleep -Milliseconds 2600; $alive = (State).ui.desktop_frames - $frames
+Set-Content (Join-Path $desk 'LDp-entretanto.txt') 'x'; $alive = WaitFor { $null -ne (Icon 'LDp-entretanto.txt') } 6; Remove-Item (Join-Path $desk 'LDp-entretanto.txt')
 $subs = @{}
 foreach ($sub in 'Open with*', 'Send to*') {
     for ($i = 0; $i -lt $items.Count; $i++) { if (($items[$i] -replace '&', '') -like $sub) { $p = [E]::ItemAt((Menus)[0], $i); [T]::Move($p[0], $p[1]); [T]::Move($p[0] + 4, $p[1]); [void](WaitFor { (Menus).Count -ge 2 } 6); if ((Menus).Count -ge 2) { $inside = Menus | ForEach-Object { , [E]::Items($_) } | Where-Object { "$_" -ne "$items" } | Select-Object -First 1; $subs[$sub] = @($inside).Count; Dato "submenú $sub" ("$($inside -join ' | ')"); Shot "menu-$($sub.Substring(0, 4))" } } }
 }
 CloseMenus; $closed = (Menus).Count -eq 0
-Check 'menu' ($open -and $items.Count -ge 8 -and $subs.Count -ge 1 -and $alive -gt 0 -and $closed) "abre en $took ms con $($items.Count) líneas · submenús: $($subs.Count) · el escritorio sigue dibujando: $alive · Esc lo cierra: $closed · teclado: $(Front)"
-[void](OpenMenu 'LDp-b.txt'); $found = PickMenu 'P*roperties*'
+Check 'menu' ($open -and $items.Count -ge 8 -and $subs.Count -ge 1 -and $alive -and $closed) "abre en $took ms con $($items.Count) líneas · submenús: $($subs.Count) · el escritorio sigue dibujando: $alive · Esc lo cierra: $closed · teclado: $(Front)"
+[void](WaitFor { $null -eq (Icon 'LDp-entretanto.txt') } 5); [void](OpenMenu 'LDp-b.txt'); $found = PickMenu 'P*roperties*'
 $props = WaitFor { @(Dialogs | Where-Object { [E]::Title($_) -like 'LDp-b*' }).Count } 10; Shot 'propiedades'
 Dialogs | ForEach-Object { [E]::Close($_) }; [void](WaitFor { (Dialogs).Count -eq 0 } 5)
 [void](OpenMenu 'LDp-b.txt'); $renames = (PickMenu 'Rename*') -and (WaitFor { (Drawn).renaming } 5); Key $esc
@@ -262,9 +264,9 @@ Check 'abrir' $folder "$((Drawn).last)"
 $bin = @((Drawn).icons) | Select-Object -First 1
 [void](OpenMenu $bin.name); $menu = if ((Menus).Count) { [E]::Items((Menus)[0]) } else { @() }; Dato 'menú de la Papelera' ($menu -join ' | '); Shot 'menu-papelera'
 if ($bin0 -eq 0) {
-    $sent = PickMenu 'Empty*'; [void](WaitFor { (Dialogs).Count -gt 0 } 8); Shot 'vaciar'; Key $intro
-    $clear = WaitFor { (Drawn).bin -eq 'empty' } 10
-    Check 'vaciar' ($sent -and $clear -and @($shell.Namespace(10).Items()).Count -eq 0) "icono: $((Drawn).bin)"
+    $sent = PickMenu 'Empty*'; $asks = Asked; Shot 'vaciar'; Key $intro
+    $clear = WaitFor { (Drawn).bin -eq 'empty' } 12
+    Check 'vaciar' ($sent -and $clear -and @($shell.Namespace(10).Items()).Count -eq 0) "Windows pregunta: $asks · icono: $((Drawn).bin) · quedan: $(@($shell.Namespace(10).Items()).Count) · $((Drawn).last)"
 } else { CloseMenus; Dato 'vaciar' "había $bin0 cosas de antes: no se toca" }
 
 # --- Lo mismo como shell, lo justo ---
