@@ -1,13 +1,12 @@
 //! Capa de escritorio: fondo dinámico, widgets e iconos del Escritorio agrupados por tipo.
 
-use super::components::{self, Icon, State};
-use super::{cards, wallpaper};
+use super::{cards, components, icons, wallpaper};
 use crate::config::{BarPosition, Config, WallpaperStyle};
-use crate::state::{DesktopItem, Shared, Tab, DESKTOP_GROUPS};
+use crate::state::{Shared, Tab};
 use crate::system::{self, health};
 use crate::theme;
 use crate::widgets::AgentStatus;
-use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, StrokeKind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -23,13 +22,13 @@ pub struct DesktopUi {
     pub time: f64,
     energy: f32,
     image: Option<(String, Option<egui::TextureHandle>)>,
-    selected: Option<String>,
+    icons: icons::IconsUi,
 }
 
 impl Default for DesktopUi {
     fn default() -> Self {
         let now = Instant::now();
-        Self { last_place: now - Duration::from_secs(10), last_frame: now, time: 0.0, energy: 0.0, image: None, selected: None }
+        Self { last_place: now - Duration::from_secs(10), last_frame: now, time: 0.0, energy: 0.0, image: None, icons: Default::default() }
     }
 }
 
@@ -285,69 +284,6 @@ pub fn w_usage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) 
 }
 
 // ---------------------------------------------------------------------------
-// Iconos del escritorio, apilados por tipo
-// ---------------------------------------------------------------------------
-
-const CELL: f32 = 94.0;
-const STACK_COLS: usize = 3;
-const STACK_MAX_ROWS: usize = 4;
-
-fn stack_height(count: usize) -> f32 {
-    let rows = count.div_ceil(STACK_COLS).min(STACK_MAX_ROWS);
-    let more = if count > STACK_COLS * STACK_MAX_ROWS { 22.0 } else { 0.0 };
-    44.0 + rows as f32 * CELL + more + 8.0
-}
-
-fn draw_stack(
-    ui: &mut egui::Ui,
-    shared: &Shared,
-    state: &mut DesktopUi,
-    origin: Pos2,
-    group: &str,
-    items: &[&DesktopItem],
-    accent: Color32,
-) {
-    let width = STACK_COLS as f32 * CELL + 16.0;
-    let rect = Rect::from_min_size(origin, vec2(width, stack_height(items.len())));
-    let p = ui.painter().clone();
-    components::panel(&p, rect, 0.50);
-    components::section_header(&p, rect, group, accent);
-    p.text(pos2(rect.right() - 16.0, rect.top() + 20.0), Align2::RIGHT_CENTER, items.len().to_string(), theme::body(11.5), theme::text_faint());
-
-    let visible = STACK_COLS * STACK_MAX_ROWS;
-    for (i, item) in items.iter().take(visible).enumerate() {
-        let col = i % STACK_COLS;
-        let row = i / STACK_COLS;
-        let cell = Rect::from_min_size(pos2(origin.x + 8.0 + col as f32 * CELL, origin.y + 44.0 + row as f32 * CELL), vec2(CELL, CELL)).shrink(3.0);
-        let resp = ui.interact(cell, ui.scope_id().with(("desk", &item.path)), Sense::click());
-        let selected = state.selected.as_deref() == Some(item.path.as_str());
-        components::surface(&p, cell, 6.0, State::of(&resp).selected(selected), accent);
-        let icon_rect = Rect::from_center_size(pos2(cell.center().x, cell.top() + 30.0), vec2(40.0, 40.0));
-        match shared.icons.get(&item.path) {
-            Some(texture) => {
-                p.image(texture.id(), icon_rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            }
-            None if item.group == "Accesos" => components::monogram(&p, icon_rect, &item.name, accent),
-            None => {
-                let glyph = if item.is_dir { Icon::Folder } else { Icon::File };
-                p.rect(icon_rect, theme::radius(9.0), theme::white(0.05), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
-                components::icon(&p, glyph, icon_rect.shrink(11.0), theme::text_dim());
-            }
-        }
-        components::text_block(&p, pos2(cell.left() + 3.0, cell.top() + 56.0), cell.width() - 6.0, 2, &item.name, theme::body(11.5), theme::text(), Align::Center);
-        if resp.clicked() {
-            state.selected = Some(item.path.clone());
-        }
-        if resp.double_clicked() {
-            crate::platform::open_path(&item.path);
-        }
-    }
-    if items.len() > visible {
-        p.text(pos2(rect.center().x, rect.bottom() - 18.0), Align2::CENTER_CENTER, format!("+{} más en la carpeta", items.len() - visible), theme::body(11.5), theme::text_faint());
-    }
-}
-
-// ---------------------------------------------------------------------------
 
 fn animating(cfg: &Config, shared: &Shared, monitor: usize) -> bool {
     if !wallpaper::is_animated(cfg.desktop.wallpaper) {
@@ -377,13 +313,13 @@ fn animating(cfg: &Config, shared: &Shared, monitor: usize) -> bool {
 /// Dibuja la capa de escritorio de un monitor: el fondo siempre y, en el monitor elegido
 /// en Ajustes, también los iconos y los widgets.
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, monitor: usize) {
-    let (target, monitor_count) = {
+    let (place, monitor_count) = {
         let shell = shared.shell.read();
         (shell.monitors.get(monitor).cloned(), shell.monitors.len().max(1))
     };
     if state.last_place.elapsed() > Duration::from_millis(250) {
-        if let Some(target) = &target {
-            crate::platform::place_desktop(monitor, target);
+        if let Some(place) = &place {
+            crate::platform::place_desktop(monitor, place);
         }
         state.last_place = Instant::now();
     }
@@ -394,9 +330,13 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
     let p = ui.painter().clone();
-    // El escritorio tampoco toma el foco: un clic en él cierra el panel rápido desde aquí.
-    if shared.panel_monitor().is_some() && ui.input(|i| i.pointer.any_pressed()) {
-        shared.close_panel("clic en el escritorio");
+    if ui.input(|i| i.pointer.any_pressed()) {
+        if shared.panel_monitor().is_some() {
+            // Ese clic solo cierra el panel rápido, que devuelve el teclado a quien lo tenía.
+            shared.close_panel("clic en el escritorio");
+        } else {
+            crate::platform::focus_desktop(monitor);
+        }
     }
 
     // --- Fondo ---------------------------------------------------------------------------
@@ -418,12 +358,32 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image });
 
     // --- Menú contextual del fondo (se declara antes que los elementos para quedar debajo) ---
-    let background = ui.interact(full, ui.scope_id().with("desktop-bg"), Sense::click());
-    if background.clicked() {
-        state.selected = None;
-    }
+    let background = ui.interact(full, ui.scope_id().with("desktop-bg"), Sense::CLICK | Sense::DRAG);
     background.context_menu(|ui| {
-        ui.set_min_width(200.0);
+        ui.set_min_width(220.0);
+        if cfg.desktop.show_icons {
+            ui.menu_button("Nuevo", |ui| {
+                for (label, folder) in [("Carpeta", true), ("Documento de texto", false)] {
+                    if ui.button(label).clicked() {
+                        state.icons.create(shared, folder);
+                        ui.close();
+                    }
+                }
+            });
+            if ui.add_enabled(crate::platform::clipboard_has_files(), egui::Button::new("Pegar")).clicked() {
+                state.icons.paste(shared);
+                ui.close();
+            }
+            if crate::platform::desktop_can_undo() && ui.button("Deshacer").clicked() {
+                state.icons.undo(shared);
+                ui.close();
+            }
+            if ui.button("Actualizar").clicked() {
+                state.icons.refresh(shared);
+                ui.close();
+            }
+            ui.separator();
+        }
         if ui.button("Abrir el Director").clicked() {
             shared.open_launcher(Some(Tab::Director));
             ui.close();
@@ -485,8 +445,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         let mut y = area.top();
         let mut leftmost = area.right();
         // En pantallas estrechas los widgets ceden una columna a los iconos: siguen en el Director.
-        let stack_w = STACK_COLS as f32 * CELL + 16.0;
-        let icons_reserve = if cfg.desktop.show_icons && !shared.desktop_items.read().is_empty() { stack_w + GAP * 2.0 } else { 0.0 };
+        let icons_reserve = if cfg.desktop.show_icons && !shared.desktop_items.read().is_empty() { icons::STACK_W + GAP * 2.0 } else { 0.0 };
         for (name, draw_widget, tab) in widgets {
             let height = draw_widget(&ghost, shared, pos2(0.0, 0.0), accent, state.time);
             if y + height > area.bottom() && y > area.top() {
@@ -515,26 +474,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
 
         // --- Iconos del escritorio por grupos, en columnas desde la izquierda -------------------
         if cfg.desktop.show_icons {
-            let items = shared.desktop_items.read().clone();
-            let limit = leftmost - GAP * 2.0;
-            let mut x = area.left();
-            let mut sy = area.top();
-            for group in DESKTOP_GROUPS {
-                let members: Vec<&DesktopItem> = items.iter().filter(|i| i.group == group).collect();
-                if members.is_empty() {
-                    continue;
-                }
-                let height = stack_height(members.len());
-                if sy + height > area.bottom() && sy > area.top() {
-                    x += stack_w + GAP;
-                    sy = area.top();
-                }
-                if x + stack_w > limit {
-                    break;
-                }
-                draw_stack(ui, shared, state, pos2(x, sy), group, &members, accent);
-                sy += height + GAP;
-            }
+            let origin = place.as_ref().map_or([0, 0], |m| [m.x, m.y]);
+            icons::draw(ui, shared, &mut state.icons, monitor, origin, area, leftmost - GAP * 2.0, &background, accent);
         }
     }
 

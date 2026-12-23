@@ -74,7 +74,7 @@ pub fn run() -> i32 {
     }
 
     let snapshot = crate::platform::snapshot();
-    let desktop = crate::platform::desktop_items();
+    let desktop = crate::platform::desktop_items(Default::default());
     let probe = crate::platform::health_probe();
     let battery = crate::platform::battery();
     let screen = crate::platform::primary_screen();
@@ -255,7 +255,7 @@ pub fn bench() -> i32 {
         let _ = crate::platform::snapshot();
     });
     let desktop_items = time_ms(5, || {
-        let _ = crate::platform::desktop_items();
+        let _ = crate::platform::desktop_items(Default::default());
     });
     let raise = time_ms(20, || {
         let _ = crate::platform::keep_bars_on_top();

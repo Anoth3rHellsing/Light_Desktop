@@ -402,6 +402,10 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
         Section::Desktop => {
             ui.checkbox(&mut edit.desktop.enabled, "Capa de escritorio (fondo y widgets)");
             ui.checkbox(&mut edit.desktop.show_icons, "Iconos del Escritorio agrupados por tipo");
+            ui.indent("iconos-del-sistema", |ui| {
+                ui.add_enabled(edit.desktop.show_icons, egui::Checkbox::new(&mut edit.desktop.show_bin, "Papelera"));
+                ui.add_enabled(edit.desktop.show_icons, egui::Checkbox::new(&mut edit.desktop.show_this_pc, "Este equipo"));
+            });
             if monitor_count > 1 {
                 ui.checkbox(&mut edit.desktop.all_monitors, "Fondo en todas las pantallas");
                 ui.horizontal_wrapped(|ui| {

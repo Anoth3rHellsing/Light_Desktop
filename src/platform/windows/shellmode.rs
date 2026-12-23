@@ -475,12 +475,10 @@ pub fn run_dialog() {
     }
 }
 
-const THIS_PC: &str = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
-
 /// Abre el Explorador de archivos en "Este equipo". Siempre con una carpeta: sin argumentos y
 /// sin otro shell en la sesión, `explorer.exe` intentaría convertirse en el shell.
 pub fn open_files() -> bool {
-    unsafe { shell_open("explorer.exe", Some(THIS_PC)) }
+    unsafe { shell_open("explorer.exe", Some(crate::platform::THIS_PC)) }
 }
 
 /// ¿Esto lanzaría `explorer.exe` a secas?

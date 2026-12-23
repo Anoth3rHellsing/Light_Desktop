@@ -340,6 +340,79 @@ impl Place {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Los elementos del escritorio
+// ---------------------------------------------------------------------------
+
+/// Los dos del sistema que pueden salir en el escritorio, con el nombre que les da Windows.
+pub const BIN: &str = "::{645FF040-5081-101B-9F08-00AA002F954E}";
+pub const THIS_PC: &str = "::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+
+/// La Papelera y Este equipo no son archivos: ni se copian ni se borran.
+pub fn is_system_item(path: &str) -> bool {
+    path.starts_with("::")
+}
+
+/// Lo que se le pide a Windows con los elementos del escritorio. Todo pasa por sus operaciones, con
+/// sus preguntas, su Papelera y su «deshacer».
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeskOp {
+    Open(Vec<String>),
+    /// El menú de Windows. `extended`: con Mayús, enseña además las órdenes menos usadas.
+    Menu { paths: Vec<String>, at: [i32; 2], extended: bool },
+    /// A la Papelera; con `forever`, del todo (Windows pregunta antes).
+    Delete { paths: Vec<String>, forever: bool },
+    /// `name` va completo, con su extensión.
+    Rename { path: String, name: String },
+    Copy(Vec<String>),
+    Cut(Vec<String>),
+    Paste,
+    NewFolder,
+    NewText,
+    /// Deshace lo último que se borró o se cambió de nombre desde este escritorio.
+    Undo,
+}
+
+/// Cómo ha acabado, si hay algo que contar.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeskDone {
+    /// En el menú de Windows han elegido «Cambiar nombre».
+    Rename(String),
+    Renamed { from: String, to: String },
+    Created(String),
+    /// Están en el portapapeles, a la espera de que se peguen.
+    Cut(Vec<String>),
+    Failed(String),
+}
+
+/// Teclas que la biblioteca de ventanas se queda o cambia por otras (y que el escritorio necesita).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeskKey {
+    /// Ctrl+V o Mayús+Insert.
+    Paste,
+    /// Mayús+Supr.
+    DeleteForever,
+    /// La tecla de menú o Mayús+F10.
+    Menu,
+}
+
+/// Qué enseña el escritorio y si ahora mismo se puede leer el disco (con un juego delante, no).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DeskWant {
+    pub bin: bool,
+    pub this_pc: bool,
+    pub busy: bool,
+}
+
+/// Lo que el vigilante del escritorio necesita del resto del programa.
+pub struct DeskHost {
+    pub want: Box<dyn Fn() -> DeskWant + Send + Sync>,
+    /// La lista, cada vez que se vuelve a leer.
+    pub items: Box<dyn Fn(Vec<crate::state::DesktopItem>) + Send + Sync>,
+    /// Hay que volver a dibujar el escritorio.
+    pub wake: Box<dyn Fn() + Send + Sync>,
+}
+
 /// El panel clásico que hace el papel de una página de `ms-settings:`. La Configuración moderna no
 /// se abre sin Explorer (comprobado en la CI, `fase2.ps1`); estos paneles, sí.
 pub fn classic_panel(uri: &str) -> Option<&'static str> {

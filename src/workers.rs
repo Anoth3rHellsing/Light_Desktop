@@ -67,7 +67,6 @@ fn shell_poller(shared: Arc<Shared>) {
     let mut tick: u64 = 0;
     let mut last = Instant::now();
     let mut last_save = Instant::now();
-    let mut last_items = Instant::now() - Duration::from_secs(60);
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
     let mut beat: u64 = 0;
@@ -152,18 +151,6 @@ fn shell_poller(shared: Arc<Shared>) {
             crate::platform::yield_to_game(yielded);
         }
 
-        // Los iconos del escritorio no se releen mientras se juega: nadie los ve.
-        if !playing && last_items.elapsed() >= Duration::from_secs(if low_end { 15 } else { 4 }) {
-            last_items = Instant::now();
-            let items = crate::platform::desktop_items();
-            let mut current = shared.desktop_items.write();
-            if *current != items {
-                *current = items;
-                drop(current);
-                shared.repaint_desktop();
-            }
-        }
-
         let pruned = shared.widgets.write().prune();
         if changed || pruned {
             shared.repaint_all();
@@ -244,6 +231,7 @@ pub fn spawn_all(shared: &Arc<Shared>) {
     spawn("ld-apps", move || app_scanner(s));
     let s = shared.clone();
     spawn("ld-shell", move || shell_poller(s));
+    crate::ui::icons::watch(shared);
     let s = shared.clone();
     spawn("ld-health", move || health_prober(s));
 

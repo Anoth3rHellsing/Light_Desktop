@@ -4,6 +4,7 @@ pub mod bar;
 pub mod cards;
 pub mod components;
 pub mod desktop;
+pub mod icons;
 pub mod jump;
 pub mod launcher;
 pub mod optimize;
