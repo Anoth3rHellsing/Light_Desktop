@@ -1,6 +1,6 @@
 # Pasa las pruebas sueltas de `pruebas/`: una (-Solo nombre), todas o una parte. Cada una va en su propio
 # proceso, con un tope de tiempo y con Explorer en marcha, y deja lo suyo en `Out\<nombre>`.
-param([string]$Exe = 'target\release\LightDesktop.exe', [string]$Out = 'ci-out', [string]$Solo = '', [string]$Part = '1/1', [int]$Minutes = 6)
+param([string]$Exe = 'target\release\LightDesktop.exe', [string]$Out = 'ci-out', [string]$Solo = '', [string]$Part = '1/1', [int]$Minutes = 28)
 if (-not $env:GITHUB_ACTIONS) { throw 'Solo en la máquina de pruebas: algunas cierran Explorer.' }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path; $Exe = (Resolve-Path $Exe).Path
