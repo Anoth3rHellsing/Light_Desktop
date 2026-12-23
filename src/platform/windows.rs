@@ -1536,10 +1536,11 @@ pub fn keep_input(options: &mut eframe::NativeOptions) {
                 WM_KEYFIRST..=WM_KEYLAST | WM_LBUTTONDOWN..=WM_MOUSELAST => Message::Input,
                 _ => Message::Other,
             };
-            for (window, flags) in owed.before(kind, id_of(msg.hwnd), Instant::now()).into_iter().zip([RDW_INTERNALPAINT | RDW_UPDATENOW, RDW_UPDATENOW]) {
-                if let Some(window) = window {
-                    let _ = RedrawWindow(Some(hwnd_of(window)), None, None, flags);
-                }
+            let [due, next] = owed.before(kind, id_of(msg.hwnd), Instant::now());
+            // La segunda, solo si Windows tiene un dibujo suyo por pedir.
+            let next = next.filter(|window| PeekMessageW(&mut MSG::default(), Some(hwnd_of(*window)), WM_PAINT, WM_PAINT, PM_NOREMOVE).as_bool());
+            for window in [due, next].into_iter().flatten() {
+                let _ = RedrawWindow(Some(hwnd_of(window)), None, None, RDW_INTERNALPAINT | RDW_UPDATENOW);
             }
             false
         });
