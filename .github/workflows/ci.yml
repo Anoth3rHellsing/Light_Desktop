@@ -72,7 +72,7 @@ jobs:
           SOLO: ${{ inputs.solo }}
         run: |
           partes='["humo","1/4","2/4","3/4","4/4"]'
-          if [ -n "$SOLO" ]; then partes='["1/1"]'; fi
+          if [ -n "$SOLO" ]; then partes='["1/1","01/1","1/01","01/01","001/1","1/001","001/01","01/001"]'; fi
           echo "partes=$partes" >> "$GITHUB_OUTPUT"
 
       - name: Tests
