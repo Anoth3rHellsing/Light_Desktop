@@ -1,6 +1,7 @@
 # Diagnóstico temporal: memoria y CPU con el Director cerrado, después de abrirlo varias veces.
 param([string]$Exe, [string]$Out)
 . (Join-Path $PSScriptRoot 'comun.ps1')
+function Post([string]$path, $body = @{}) { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body ($body | ConvertTo-Json) -TimeoutSec 10 | Out-Null }
 $new = $Exe; $old = Join-Path $Out 'anterior.exe'
 Invoke-WebRequest 'https://github.com/Anoth3rHellsing/Light_Desktop/releases/download/v0.2.275/LightDesktop.exe' -OutFile $old
 $env:LIGHTDESKTOP_NEWS = 'off'
