@@ -617,6 +617,9 @@ impl Shared {
     }
 
     pub fn save_config(&self) {
+        // De uno en uno: que no acabe en el disco la penúltima.
+        static TURN: Mutex<()> = Mutex::new(());
+        let _turn = TURN.lock();
         let snapshot = self.config.read().clone();
         snapshot.save();
     }
@@ -912,5 +915,8 @@ mod tests {
         assert!(ago(Duration::from_secs(10)).elapsed() < Duration::from_secs(12));
         // Más de lo que cabe en cualquier reloj.
         assert!(ago(Duration::MAX).elapsed() < Duration::from_secs(2));
+        // Aquí es donde restar sin mirar cierra el programa: el reloj empieza al encender.
+        #[cfg(windows)]
+        assert!(Instant::now().checked_sub(Duration::from_secs(400 * 86_400)).is_none());
     }
 }

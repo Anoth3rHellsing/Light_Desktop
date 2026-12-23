@@ -14,7 +14,7 @@ fn running_port() -> Option<u16> {
 }
 
 fn token() -> String {
-    crate::config::Config::load().mcp.token
+    crate::config::Config::peek().mcp.token
 }
 
 /// POST mínimo sobre HTTP/1.1. Devuelve (código, cuerpo).

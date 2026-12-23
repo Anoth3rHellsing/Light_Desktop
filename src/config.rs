@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Carpeta de datos. Se puede forzar con `LIGHTDESKTOP_DATA_DIR` (tests, modo portable).
 pub fn data_dir() -> PathBuf {
@@ -26,14 +26,33 @@ pub fn data_dir() -> PathBuf {
     PathBuf::from(".lightdesktop")
 }
 
-/// Escritura atómica: fichero temporal + rename, para no corromper nada si se corta la luz.
-pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Escritura atómica: fichero temporal + rename. Nadie lo ve a medias.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    replace(path, bytes, false)
+}
+
+/// Además espera a que esté en el disco: sin eso, tras un corte de luz puede quedar el nombre nuevo
+/// con el contenido vacío. Tarda; no es para lo que se escribe cada poco.
+pub fn write_durable(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    replace(path, bytes, true)
+}
+
+fn replace(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    // Uno distinto cada vez: dos hilos (o dos procesos) guardando a la vez no se mezclan.
+    let turn = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}-{turn}.tmp", std::process::id()));
+    let written = std::fs::File::create(&tmp)
+        .and_then(|mut file| file.write_all(bytes).and_then(|_| if sync { file.sync_all() } else { Ok(()) }))
+        .and_then(|_| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp); // disco lleno: que no quede el trozo
+    }
+    written
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -470,28 +489,58 @@ impl Config {
         data_dir().join("config.json")
     }
 
+    /// Solo para mirarla (`hook`, `mcp`): si algo está mal, lo arregla el programa, no esto.
+    pub fn peek() -> Self {
+        Self::read(&Self::path()).unwrap_or_default()
+    }
+
+    fn read(path: &Path) -> std::io::Result<Self> {
+        let mut cfg: Config = serde_json::from_slice(&std::fs::read(path)?).map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+        cfg.sanitize();
+        Ok(cfg)
+    }
+
     pub fn load() -> Self {
-        match std::fs::read(Self::path()) {
-            Ok(bytes) => match serde_json::from_slice::<Config>(&bytes) {
-                Ok(mut cfg) => {
-                    cfg.sanitize();
-                    cfg
+        Self::load_from(&data_dir())
+    }
+
+    /// Si no se entiende, se aparta para que se pueda recuperar y vale la última que se entendió.
+    fn load_from(dir: &Path) -> Self {
+        use std::io::ErrorKind;
+        let (path, last_good) = (dir.join("config.json"), dir.join("config.bak.json"));
+        // Otro programa (un antivirus, una copia de seguridad) puede tenerla cogida un momento.
+        let read = (0..5).find_map(|turn| match Self::read(&path) {
+            Err(err) if turn < 4 && !matches!(err.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                None
+            }
+            done => Some(done),
+        });
+        match read {
+            Some(Ok(cfg)) => {
+                if let Some(bytes) = std::fs::read(&path).ok().filter(|bytes| std::fs::read(&last_good).map_or(true, |old| old != *bytes)) {
+                    let _ = write_durable(&last_good, &bytes);
                 }
-                Err(err) => {
-                    // No pisamos un fichero que no entendemos: lo apartamos para que se pueda recuperar.
-                    eprintln!("config.json ilegible ({err}); se usa la configuración por defecto");
-                    let _ = std::fs::rename(Self::path(), data_dir().join("config.broken.json"));
-                    Config::default()
-                }
-            },
-            Err(_) => Config::default(),
+                cfg
+            }
+            // Sin fichero es la primera vez, o lo han borrado para empezar de cero.
+            Some(Err(err)) if err.kind() == ErrorKind::NotFound => Config::default(),
+            // Está, pero no se deja leer: se queda como está.
+            Some(Err(err)) if err.kind() != ErrorKind::InvalidData => Self::read(&last_good).unwrap_or_default(),
+            _ => {
+                eprintln!("config.json ilegible; se usa la última que se pudo leer");
+                let _ = std::fs::rename(&path, dir.join("config.broken.json"));
+                let Ok(cfg) = Self::read(&last_good) else { return Config::default() };
+                let _ = std::fs::copy(&last_good, &path);
+                cfg
+            }
         }
     }
 
     pub fn save(&self) {
         match serde_json::to_vec_pretty(self) {
             Ok(bytes) => {
-                if let Err(err) = write_atomic(&Self::path(), &bytes) {
+                if let Err(err) = write_durable(&Self::path(), &bytes) {
                     eprintln!("no se pudo guardar config.json: {err}");
                 }
             }
@@ -534,6 +583,50 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_file_gives_way_to_the_last_good_one() {
+        let dir = std::env::temp_dir().join(format!("ld-config-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        assert!(!Config::load_from(&dir).first_run_done, "sin nada, la de fábrica");
+        std::fs::write(&path, r#"{"first_run_done":true,"bar":{"height":50.0}}"#).unwrap();
+        assert_eq!(Config::load_from(&dir).bar.height, 50.0);
+        // Vacía, a medias o llena de ceros, como la deja un corte de luz.
+        for broken in [&b""[..], &br#"{"first_run_done":tr"#[..], &[0u8; 64][..]] {
+            std::fs::write(&path, broken).unwrap();
+            let cfg = Config::load_from(&dir);
+            assert!(cfg.first_run_done && cfg.bar.height == 50.0);
+            assert_eq!(std::fs::read(dir.join("config.broken.json")).unwrap(), broken);
+            assert_eq!(Config::load_from(&dir).bar.height, 50.0, "queda arreglada");
+        }
+        // Borrada a propósito: se empieza de cero.
+        std::fs::remove_file(&path).unwrap();
+        assert!(!Config::load_from(&dir).first_run_done);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn many_at_once_never_leave_it_half_written() {
+        let dir = std::env::temp_dir().join(format!("ld-config-many-{}", std::process::id()));
+        let path = dir.join("config.json");
+        std::thread::scope(|scope| {
+            for n in 0..6usize {
+                let path = &path;
+                scope.spawn(move || {
+                    for _ in 0..30 {
+                        let _ = write_atomic(path, format!("[{}1]", "1,".repeat(n * 4000)).as_bytes());
+                        if let Ok(text) = std::fs::read(path) {
+                            assert!(serde_json::from_slice::<Vec<u8>>(&text).is_ok());
+                        }
+                    }
+                });
+            }
+        });
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn defaults_roundtrip() {
