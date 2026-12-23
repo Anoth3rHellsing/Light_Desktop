@@ -470,9 +470,9 @@ fn calendar(ui: &Ui, state: &mut PanelUi, area: Rect, accent: egui::Color32) -> 
     }
     let free = ui.memory(|m| m.focused().is_none());
     ui.input(|i| {
-        step += i.key_pressed(Key::PageDown) as i32 - i.key_pressed(Key::PageUp) as i32;
+        step += i.num_presses(Key::PageDown) as i32 - i.num_presses(Key::PageUp) as i32;
         if free {
-            step += i.key_pressed(Key::ArrowRight) as i32 - i.key_pressed(Key::ArrowLeft) as i32;
+            step += i.num_presses(Key::ArrowRight) as i32 - i.num_presses(Key::ArrowLeft) as i32;
         }
     });
     if step != 0 {

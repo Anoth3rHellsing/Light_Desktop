@@ -3,12 +3,12 @@
 pub mod bar;
 pub mod bar_menu;
 pub mod cards;
+pub mod clipboard;
 pub mod components;
 pub mod desktop;
 pub mod jump;
 pub mod launcher;
 pub mod optimize;
-pub mod clipboard;
 pub mod quick_panel;
 pub mod shortcuts;
 pub mod settings;
@@ -18,6 +18,7 @@ pub mod toasts;
 pub mod wallpaper;
 pub mod windows_bar;
 
+use eframe::egui;
 use std::time::Duration;
 
 const WEEKDAYS: [&str; 7] = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
@@ -56,6 +57,12 @@ pub fn rest(normal: Duration, check: Duration) -> Duration {
 fn to_next_minute(second: u32, millis: u32) -> Duration {
     // Un pelo después, para no dibujar otra vez la hora vieja.
     Duration::from_millis(60_050u64.saturating_sub(second as u64 * 1000 + millis as u64).max(50))
+}
+
+/// Las teclas pulsadas desde el dibujo anterior, en su orden y con sus repeticiones. En un equipo
+/// lento caben varias entre dos dibujos: mirar solo si «se ha pulsado» cada una perdería el resto.
+pub fn typed(input: &egui::InputState) -> Vec<egui::Key> {
+    input.events.iter().filter_map(|event| if let egui::Event::Key { key, pressed: true, .. } = event { Some(*key) } else { None }).collect()
 }
 
 /// "hace 12 s", "hace 4 min", "hace 2 h"

@@ -176,16 +176,15 @@ fn refresh(ctx: &egui::Context, state: &mut ClipboardUi, items: Vec<Clip>) {
 }
 
 /// A qué puesto lleva una tecla.
-fn moved(at: usize, count: usize, keys: &egui::InputState) -> usize {
-    let pressed = |key: Key| keys.key_pressed(key);
+fn moved(at: usize, count: usize, key: Key) -> usize {
     let last = count.saturating_sub(1);
-    match () {
-        _ if pressed(Key::ArrowDown) => if at >= last { 0 } else { at + 1 },
-        _ if pressed(Key::ArrowUp) => if at == 0 { last } else { at - 1 },
-        _ if pressed(Key::PageDown) => (at + 4).min(last),
-        _ if pressed(Key::PageUp) => at.saturating_sub(4),
-        _ if pressed(Key::Home) => 0,
-        _ if pressed(Key::End) => last,
+    match key {
+        Key::ArrowDown => if at >= last { 0 } else { at + 1 },
+        Key::ArrowUp => if at == 0 { last } else { at - 1 },
+        Key::PageDown => (at + 4).min(last),
+        Key::PageUp => at.saturating_sub(4),
+        Key::Home => 0,
+        Key::End => last,
         _ => at,
     }
 }
@@ -228,19 +227,29 @@ pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut ClipboardUi, at: Rect
 
     // Con el foco en un botón, Intro es suyo.
     let free = ui.memory(|m| m.focused().is_none());
-    let count = state.rows.len();
-    let now = state.rows.iter().position(|row| row.clip.id == state.selected).unwrap_or(0);
-    let next = ui.input(|i| moved(now, count, i));
-    if next != now {
-        state.selected = state.rows[next].clip.id;
-        state.follow = true;
+    let mut now = state.rows.iter().position(|row| row.clip.id == state.selected).unwrap_or(0);
+    let mut deleted = false;
+    for key in ui.input(super::typed) {
+        match key {
+            Key::Delete => {
+                shared.clipboard.history.lock().remove(state.rows.remove(now).clip.id);
+                deleted = true;
+                // Borrado el elegido, el que ocupa su puesto.
+                now = now.min(state.rows.len().saturating_sub(1));
+            }
+            Key::Enter if free => return shared.paste_clip(state.rows[now].clip.clone()),
+            key => {
+                let next = moved(now, state.rows.len(), key);
+                state.follow |= next != now;
+                now = next;
+            }
+        }
+        let Some(row) = state.rows.get(now) else { break };
+        state.selected = row.clip.id;
     }
-    if ui.input(|i| i.key_pressed(Key::Delete)) {
-        shared.clipboard.history.lock().remove(state.selected);
+    if deleted {
+        // El tamaño de la ventana cambia con la lista: lo que queda se dibuja en la vuelta siguiente.
         return shared.repaint_clipboard();
-    }
-    if free && ui.input(|i| i.key_pressed(Key::Enter)) {
-        return shared.paste_clip(state.rows[next].clip.clone());
     }
 
     let list = Rect::from_min_max(pos2(full.left() + PAD, header.bottom()), pos2(full.right() - PAD, full.bottom() - FOOTER - PAD));

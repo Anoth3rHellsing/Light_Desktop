@@ -215,6 +215,27 @@ fn step(count: usize, now: Option<usize>, key: Key) -> usize {
     }
 }
 
+fn confirms(key: &Key) -> bool {
+    matches!(key, Key::Enter | Key::Space)
+}
+
+/// Dónde acaba la marca tras esas teclas, si la han movido y si se ha elegido (lo que venga después
+/// ya no cuenta).
+fn walk(keys: &[Key], count: usize, mut now: Option<usize>) -> (Option<usize>, bool, bool) {
+    let mut arrows = false;
+    for key in keys.iter().filter(|_| count > 0) {
+        match key {
+            Key::ArrowDown | Key::ArrowUp | Key::Home | Key::End => {
+                now = Some(step(count, now, *key));
+                arrows = true;
+            }
+            key if confirms(key) && now.is_some() => return (now, arrows, true),
+            _ => {}
+        }
+    }
+    (now, arrows, false)
+}
+
 // ---------------------------------------------------------------------------
 // Abrirlo y cerrarlo
 // ---------------------------------------------------------------------------
@@ -492,9 +513,11 @@ pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut MenuUi, at: Rect, sca
     p.rect(full, 0.0, theme::alpha(theme::panel(), 0.62), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
     components::gloss(&p, full, 0.0, 0.5);
 
+    let keys = ui.input(super::typed);
     let mut jumps = 0;
     let mut chosen = None;
     let mut items: Vec<(Id, &str, Rect, bool)> = Vec::new();
+    let mut actions: Vec<&Action> = Vec::new();
     for (row, rect) in places(&rows, full) {
         match row {
             Row::Title(text) => {
@@ -509,9 +532,11 @@ pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut MenuUi, at: Rect, sca
                 let id = ui.scope_id().with(("fila", opened, row.kind(), if matches!(action, Action::Jump(_)) { jumps } else { 0 }));
                 let resp = ui.interact(rect, id, Sense::click());
                 resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
-                if resp.clicked() {
+                // Intro se atiende abajo, en su turno: la biblioteca lo da por hecho antes que las flechas.
+                if resp.clicked_by(egui::PointerButton::Primary) || (resp.clicked() && !keys.iter().any(confirms)) {
                     chosen = Some(action.clone());
                 }
+                actions.push(action);
                 items.push((id, label, rect, resp.is_pointer_button_down_on()));
             }
         }
@@ -524,17 +549,20 @@ pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut MenuUi, at: Rect, sca
     // un lector de pantalla. Intro la elige.
     let focused = ctx.memory(|m| m.focused());
     let now = items.iter().position(|(id, ..)| Some(*id) == focused);
-    let key = ui.input(|i| [Key::ArrowDown, Key::ArrowUp, Key::Home, Key::End].into_iter().find(|key| i.key_pressed(*key)));
+    let (walked, arrows, confirmed) = walk(&keys, items.len(), now);
+    if let (Some(at), true) = (walked, confirmed) {
+        return shared.choose(actions[at].clone());
+    }
     let pointer = ui.input(|i| i.pointer.hover_pos());
     // Quieto encima no cuenta: las flechas mandan hasta que se vuelva a mover.
     let moved = std::mem::replace(&mut state.pointer, pointer) != pointer;
     let under = items.iter().position(|(_, _, rect, _)| pointer.is_some_and(|at| rect.contains(at)));
-    let mark = match key {
-        Some(key) if !items.is_empty() => {
+    let mark = match () {
+        _ if arrows => {
             // Que la biblioteca no la mueva otra vez por su cuenta.
             ctx.memory_mut(|m| m.move_focus(FocusDirection::None));
             state.by_mouse = false;
-            Some(step(items.len(), now, key))
+            walked
         }
         _ if under.is_some() && (moved || state.by_mouse) => {
             state.by_mouse = true;
@@ -647,6 +675,13 @@ mod tests {
 
     #[test]
     fn arrows_go_around() {
+        // Varias teclas entre dos dibujos: cuentan todas, y en su orden.
+        use Key::{ArrowDown as Down, ArrowUp as Up, Enter};
+        assert_eq!(walk(&[Down, Down, Down], 5, None), (Some(2), true, false));
+        assert_eq!(walk(&[Up, Up, Enter], 5, None), (Some(3), true, true));
+        assert_eq!(walk(&[Enter, Down], 5, Some(1)), (Some(1), false, true));
+        assert_eq!(walk(&[Enter, Down], 5, None), (Some(0), true, false));
+        assert_eq!(walk(&[Down, Enter], 0, None), (None, false, false));
         assert_eq!(step(3, None, Key::ArrowDown), 0);
         assert_eq!(step(3, None, Key::ArrowUp), 2);
         assert_eq!(step(3, Some(2), Key::ArrowDown), 0);

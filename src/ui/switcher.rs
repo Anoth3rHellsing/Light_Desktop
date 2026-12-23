@@ -127,7 +127,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
     // --- Teclado (con Alt pulsada lo atiende el hilo de los atajos) ---
     if pinned {
         let (escape, enter, step) = ui.input(|i| {
-            let step = i.key_pressed(Key::ArrowRight) as i32 + i.key_pressed(Key::Tab) as i32 * if i.modifiers.shift { -1 } else { 1 } - i.key_pressed(Key::ArrowLeft) as i32;
+            let count = |key: Key| i.num_presses(key) as i32;
+            let step = count(Key::ArrowRight) + count(Key::Tab) * if i.modifiers.shift { -1 } else { 1 } - count(Key::ArrowLeft);
             (i.key_pressed(Key::Escape), i.key_pressed(Key::Enter), step)
         });
         if escape {
@@ -166,11 +167,11 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
         if state.away.is_some() || !state.had_focus || state.placed.is_none() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        if enter {
-            return shared.switcher_commit();
-        }
         if step != 0 {
             shared.switcher_step(step);
+        }
+        if enter {
+            return shared.switcher_commit();
         }
     }
 

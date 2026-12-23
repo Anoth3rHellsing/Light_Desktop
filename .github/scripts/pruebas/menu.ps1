@@ -18,6 +18,8 @@ public static class M {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
     public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new int[] { r.L, r.T, r.Ri, r.B }; }
     public static string Name(IntPtr h) { var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); return s.ToString(); }
+    // Sin esperar entre una y otra: caen todas en el mismo dibujo.
+    public static void Burst(byte[] keys) { foreach (byte k in keys) { keybd_event(k, 0, 0, UIntPtr.Zero); keybd_event(k, 0, 2, UIntPtr.Zero); } }
     public static void Shift(bool down) { keybd_event(0x10, 0, down ? 0u : 2u, UIntPtr.Zero); Thread.Sleep(80); }
     // Ventanas nuestras a la vista que no son ninguna de las conocidas (todas llevan título).
     public static int Blank() {
@@ -189,6 +191,9 @@ Remove-Item $task -ErrorAction SilentlyContinue
 $m = OpenMenu $at; [T]::Tap(0x28); [T]::Tap(0x28); [T]::Tap(0x28); Start-Sleep -Milliseconds 400; Picture 'menu-teclado'; [T]::Tap(0x0D)
 $ran = WaitFor { Test-Path $task } 15; Start-Sleep -Milliseconds 300
 Check 'menu-tarea-con-el-teclado' ($ran -and (Get-Content $task -Raw) -eq 'proyecto' -and (Gone)) "$(if ($ran) { Get-Content $task -Raw })"
+Remove-Item $task -ErrorAction SilentlyContinue
+$m = OpenMenu $at; [M]::Burst(@(0x28, 0x28, 0x28, 0x0D)); $ran = WaitFor { Test-Path $task } 15; Start-Sleep -Milliseconds 300
+Check 'menu-teclas-seguidas' ($ran -and (Get-Content $task -Raw) -eq 'proyecto' -and (Gone)) "$(if ($ran) { Get-Content $task -Raw })"
 
 # --- Minimizar y restaurar ---
 Bring $one; $m = OpenMenu $at; [T]::Tap(0x26); [T]::Tap(0x26); [T]::Tap(0x0D)
