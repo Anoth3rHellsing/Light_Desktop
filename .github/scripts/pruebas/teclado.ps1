@@ -110,7 +110,9 @@ ClickUi 1302 38; ClickUi 190 264; Shot 'teclado-explorer-ajustes'
 ClickUi 363 180; $off = WaitFor { $null -eq (Key 'win') } 5
 [T]::Tap(0x1B); [void](Gone $director); ToFront $text; [K]::WinTap(60); $start = WaitFor { StartMenu } 5
 Check 'explorer-se-apaga' ($off -and $start -and -not [T]::Seen($director)) "quitado: $off · sale Inicio: $start"
-[T]::Tap(0x1B); Start-Sleep -Milliseconds 500
+# Con el menú Inicio abierto Windows no deja poner nada delante, y sin Explorer ya no hay quien lo cierre.
+for ($i = 0; $i -lt 5 -and [K]::FrontExe() -match 'SearchHost|StartMenu'; $i++) { [T]::Tap(0x1B); Start-Sleep -Milliseconds 700; ToFront $text }
+Dato 'menú Inicio' "cerrado con $i intentos, delante: $([K]::FrontExe())"
 Stop-Process -Id $w.Id -Force; Start-Sleep -Milliseconds 500
 
 # --- Como shell ---
