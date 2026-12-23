@@ -67,8 +67,9 @@ static class P {
         string title = Path.GetFileNameWithoutExtension(exe) + " " + System.Diagnostics.Process.GetCurrentProcess().Id;
         Form f = new Form { Text = title, StartPosition = FormStartPosition.Manual, Location = new Point(500 + n * 40, 260 + n * 30), Size = new Size(640, 420), BackColor = Color.FromArgb(40, 90, 60 + n * 30 % 190) };
         string stubborn = Path.Combine(dir, "terca.txt");
-        f.FormClosing += (s, e) => { File.AppendAllText(Path.Combine(dir, "cierres.txt"), title + "\n"); if (File.Exists(stubborn)) e.Cancel = true; };
-        if (a.Length > 1 && a[0] == "--ventana-id") { var iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"); IStore store; SHGetPropertyStoreForWindow(f.Handle, ref iid, out store); SetId(store, a[1]); }
+        f.FormClosing += (s, e) => { File.WriteAllText(Path.Combine(dir, "cierre-" + System.Diagnostics.Process.GetCurrentProcess().Id + ".txt"), ""); if (File.Exists(stubborn)) e.Cancel = true; };
+        if (a.Length > 1 && a[0] == "--ventana-id") { var iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"); IStore store; SHGetPropertyStoreForWindow(f.Handle, ref iid, out store); SetId(store, a[1]);
+            var k = new Key { id = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 }; Value v; store.GetValue(ref k, out v); File.WriteAllText(Path.Combine(dir, "identidad.txt"), v.vt + " " + Marshal.PtrToStringUni(v.p)); }
         Application.Run(f);
     }
 }
@@ -79,7 +80,13 @@ $nadie = Join-Path $Out 'nadie.exe'; Copy-Item $gamma $nadie
 $id = 'LightDesktop.Prueba.Menu'; $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Gammadina.lnk'
 Start-Process $gamma -ArgumentList '--acceso', "`"$link`"", $id -Wait
 Start-Process $gamma -ArgumentList '--crear', $id -Wait
-$task = Join-Path $Out 'tarea.txt'; $closings = Join-Path $Out 'cierres.txt'; $stubborn = Join-Path $Out 'terca.txt'
+$task = Join-Path $Out 'tarea.txt'; $stubborn = Join-Path $Out 'terca.txt'
+# A quién se le ha pedido que se cierre.
+function Asked() { @(Get-ChildItem $Out -Filter 'cierre-*.txt') }
+# Windows tarda un poco en añadir a sus aplicaciones un acceso directo nuevo.
+function InWindows() { (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() | Where-Object Name -eq 'Gammadina' | ForEach-Object Path }
+Dato 'la aplicación, según Windows' "$(InWindows)"; $clock = [Diagnostics.Stopwatch]::StartNew()
+[void](WaitFor { (InWindows) -eq $id } 30); Dato 'y tras esperar' "$(InWindows) · $($clock.ElapsedMilliseconds) ms"
 
 $title = 'LightDesktop Menú'
 function Menu() { (State).shell.menu }
@@ -203,14 +210,14 @@ $p = Near (Where-Button $one); [T]::Click($p[0], $p[1]); $came = WaitFor { (Fron
 Check 'mayus-clic' ($more -and $came -and (Windows 'gamma.exe').Count -eq 3) "abre otra: $more · el clic normal vuelve a traerla: $came · $((Windows 'gamma.exe').Count) ventanas"
 
 # --- La identidad que dice la ventana: su programa no está en ningún menú de Inicio ---
-$fourth = OpenWindow $nadie @('--ventana-id', $id)
+$fourth = OpenWindow $nadie @('--ventana-id', $id); Dato 'identidad de la ventana' "$(Get-Content (Join-Path $Out 'identidad.txt') -Raw)"
 $m = OpenMenu (Where-Button $fourth)
 Check 'menu-por-la-identidad-de-la-ventana' ($m.known -and (Kinds $m) -match '^jump jump title jump') (Kinds $m)
 [T]::Tap(0x1B); [void](Gone)
 
 # --- Cerrar se pide, no se impone ---
-Set-Content $stubborn ''; Remove-Item $closings -ErrorAction SilentlyContinue
-$m = OpenMenu (Where-Button $fourth); Pick $m 'close'; $asked = WaitFor { Test-Path $closings } 6; Start-Sleep -Seconds 1
+Set-Content $stubborn ''; Asked | Remove-Item
+$m = OpenMenu (Where-Button $fourth); Pick $m 'close'; $asked = WaitFor { (Asked).Count -eq 1 } 6; Start-Sleep -Seconds 1
 $alive = [M]::IsWindow([IntPtr]$fourth); Remove-Item $stubborn
 $m = OpenMenu (Where-Button $fourth); Pick $m 'close'; $closed = WaitFor { -not [M]::IsWindow([IntPtr]$fourth) } 6
 Check 'menu-cerrar' ($asked -and $alive -and $closed) "se le pide: $asked · si dice que no, sigue: $alive · si no, se cierra: $closed"
@@ -288,9 +295,9 @@ Check 'shell-panel-y-menu' ($open -and $swap -and $again) "panel: $open · lo ca
 $m = OpenMenu (Gap); Pick $m 'tasks'; $tasks = WaitFor { [bool](Get-Process Taskmgr -ErrorAction SilentlyContinue) } 15; Start-Sleep -Seconds 2; Shot 'menu-administrador'
 Check 'shell-administrador-de-tareas' $tasks
 Get-Process Taskmgr -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1
-Remove-Item $closings -ErrorAction SilentlyContinue
+Asked | Remove-Item
 $m = OpenMenu $at; Pick $m 'close'; $closed = WaitFor { -not (Get-Process gamma -ErrorAction SilentlyContinue) } 10
-Check 'shell-cerrar-todas' ($closed -and @(Get-Content $closings).Count -eq 4) "$(@(Get-Content $closings -ErrorAction SilentlyContinue).Count) avisadas"
+Check 'shell-cerrar-todas' ($closed -and (Asked).Count -eq 4) "cerradas: $closed · avisadas: $((Asked).Count)"
 
 Get-Process gamma, nadie -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-Item $link -ErrorAction SilentlyContinue
