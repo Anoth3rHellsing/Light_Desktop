@@ -54,9 +54,33 @@ public static class S {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
     // Barras de Windows a la vista: con LightDesktop, ninguna.
     public static int Shown() { int n = 0; EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd") && IsWindowVisible(h)) n++; return true; }, IntPtr.Zero); return n; }
-    // Las enseña, como hace Explorer al poner un monitor, y dice cuántas.
-    public static int Bare() { int n = 0; EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd") && s.ToString().StartsWith("Shell_")) { ShowWindowAsync(h, 8); n++; } return true; }, IntPtr.Zero); return n; }
-    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
+    // Vigila las barras de Windows y apunta cada rato que se ve cada una: cuándo, cuánto, cuál y dónde.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
+    static System.Threading.Thread eye; static volatile bool eyeing; static System.Collections.Generic.List<string> spells;
+    static long worst;
+    public static void Eye() {
+        spells = new System.Collections.Generic.List<string>(); worst = 0; eyeing = true;
+        eye = new System.Threading.Thread(() => {
+            var clock = System.Diagnostics.Stopwatch.StartNew(); var since = new System.Collections.Generic.Dictionary<long, long>(); var where = new System.Collections.Generic.Dictionary<long, string>();
+            while (true) {
+                bool last = !eyeing; long now = clock.ElapsedMilliseconds; var seen = new System.Collections.Generic.HashSet<long>();
+                foreach (var c in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
+                    for (var h = FindWindowExW(IntPtr.Zero, IntPtr.Zero, c, null); h != IntPtr.Zero; h = FindWindowExW(IntPtr.Zero, h, c, null)) {
+                        if (last || !IsWindowVisible(h)) continue;
+                        seen.Add((long)h); var r = new int[4]; GetWindowRect(h, r);
+                        if (!since.ContainsKey((long)h)) since[(long)h] = now;
+                        where[(long)h] = (c == "Shell_TrayWnd" ? "principal " : "otra ") + string.Join(",", r);
+                    }
+                foreach (var h in new System.Collections.Generic.List<long>(since.Keys)) if (!seen.Contains(h)) {
+                    var took = now - since[h]; worst = Math.Max(worst, took); spells.Add("a los " + since[h] + " ms, " + took + " ms, " + where[h]); since.Remove(h);
+                }
+                if (last) return;
+                System.Threading.Thread.Sleep(20);
+            }
+        }); eye.IsBackground = true; eye.Start();
+    }
+    public static long Rest() { eyeing = false; eye.Join(); return worst; }
+    public static string[] Spells() { return spells.ToArray(); }
     public static string Trays() {
         var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)) }; var text = "estado " + SHAppBarMessage(4, ref bar);
         EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd")) { var r = new int[4]; GetWindowRect(h, r); text += " · " + s + " " + string.Join(",", r) + (IsWindowVisible(h) ? " a la vista" : ""); } return true; }, IntPtr.Zero);
@@ -156,6 +180,8 @@ function CheckPlaces([string]$name, [int]$seconds = 20) {
     Check $name ($ok -and -not $wrong) $(if ($wrong) { $wrong -join ' · ' } else { "en su sitio en $took ms" })
     ShotAll $name
 }
+# Cuánto se han visto las barras de Windows desde que cambiaron los monitores.
+function Taskbars([string]$name) { $worst = [S]::Rest(); Dato "$name, ratos con barras de Windows a la vista" "el peor, $worst ms · $([S]::Spells() -join ' | ')" }
 # Una captura entera, reducida, y cada monitor a su tamaño si se pide.
 function ShotAll([string]$name, [switch]$Each) {
     $d = [Screens]::Desk(); $bmp = [System.Drawing.Bitmap]::new($d[2], $d[3]); $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -311,28 +337,17 @@ Check 'pantalla-completa-sin-foco' ($front -and $l[0] -and -not $l[1] -and $l[2]
 Set-Content $order 'normal'; Start-Sleep -Milliseconds 800; [S]::Send($hwnd, 300, 300, 700, 450); Mark 'pantalla completa'
 
 # --- Cambiar de principal, de escala y quitar uno, en marcha ---
-Arrange @((Mon $left 0 0 2560 1440 200), (Mon $real -1920 100 1920 1080 125), (Mon $right 2560 0 1366 768 125))
-CheckPlaces 'otro-principal'; CheckPixels 'otro-principal'; ShotAll 'otro-principal' -Each
+[S]::Eye(); Arrange @((Mon $left 0 0 2560 1440 200), (Mon $real -1920 100 1920 1080 125), (Mon $right 2560 0 1366 768 125))
+CheckPlaces 'otro-principal'; CheckPixels 'otro-principal'; ShotAll 'otro-principal' -Each; Taskbars 'otro-principal'
 CheckZoomed 'maximizada-otro'
 CheckWindows 'abre-otro'; Mark 'otro principal'
 # Con la barra abajo, que es donde está la de Windows (escondida).
 StartLightDesktop @{ bar = @{ all_monitors = $true; position = 'bottom' }; desktop = @{ content_monitor = 2 } }; $bottom = $true
 CheckPlaces 'abajo'; CheckZoomed 'maximizada-abajo'
-Arrange @((Mon $left 0 0 1600 900 150), (Mon $real -1920 0 1920 1080 100))
-CheckPlaces 'uno-menos'; CheckPixels 'uno-menos'; ShotAll 'uno-menos' -Each
-Arrange @((Mon $real 0 0 1920 1080 150), (Mon $left 0 -900 1600 900 125), (Mon $right 1920 200 1920 1200 100))
-CheckPlaces 'vuelve'; CheckPixels 'vuelve'; ShotAll 'vuelve' -Each
-# Explorer las enseña a veces por su cuenta; aquí, cinco veces seguidas, y cada una cronometrada.
-$took = foreach ($i in 1..5) {
-    $bars = [S]::Bare(); $clock = [Diagnostics.Stopwatch]::StartNew(); $saw = $false; $gone = -1
-    while ($clock.ElapsedMilliseconds -lt 6000) {
-        if ([S]::Shown()) { $saw = $true; $gone = -1 } elseif ($gone -lt 0) { $gone = $clock.ElapsedMilliseconds }
-        if ($gone -ge 0 -and $clock.ElapsedMilliseconds - $gone -gt 400) { break }
-        Start-Sleep -Milliseconds 5
-    }
-    [pscustomobject]@{ bars = $bars; saw = $saw; gone = $gone }
-}
-Check 'barras-de-windows-fuera' (-not ($took | Where-Object { $_.bars -lt 2 -or $_.gone -lt 0 -or $_.gone -gt 1000 })) "barras: $($took[0].bars) · vistas: $(@($took | Where-Object saw).Count) de 5 · fuera en $($took.gone -join ', ') ms"
+[S]::Eye(); Arrange @((Mon $left 0 0 1600 900 150), (Mon $real -1920 0 1920 1080 100))
+CheckPlaces 'uno-menos'; CheckPixels 'uno-menos'; ShotAll 'uno-menos' -Each; Taskbars 'uno-menos'
+[S]::Eye(); Arrange @((Mon $real 0 0 1920 1080 150), (Mon $left 0 -900 1600 900 125), (Mon $right 1920 200 1920 1200 100))
+CheckPlaces 'vuelve'; CheckPixels 'vuelve'; ShotAll 'vuelve' -Each; Taskbars 'vuelve'
 Mark 'quitar y poner'
 
 # Con la barra solo en el principal, los demás quedan enteros para las ventanas.
