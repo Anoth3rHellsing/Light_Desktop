@@ -72,18 +72,20 @@ $tool = (Mcp 'tools/list' @{}).tools | Where-Object name -eq 'wallpaper_set'
 $styles = @($tool.inputSchema.properties.style.enum)
 Check 'la herramienta anuncia los nuevos' (@('solstice', 'planets', 'city', 'fold') | Where-Object { $_ -notin $styles }).Count.Equals(0) ($styles -join ', ')
 Dato 'dibujo por software' "$((State).ui.software_drawing)"
-$old = @('aurora', 'constellation', 'waves', 'grid', 'terrain', 'static', 'image'); $looks = @{}; $cost = @{}
+$old = @('aurora', 'constellation', 'waves', 'grid', 'terrain', 'static', 'image'); $looks = @{}; $cost = @{}; $last = ''
 foreach ($style in $styles | Where-Object { $_ -ne 'image' }) {
     $before = (State).ui.desktop_frames
     $r = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = $style } }
-    $drawn = WaitFor { (State).ui.desktop_frames -gt $before + 1 } 20
+    $drawn = WaitFor { (State).ui.desktop_frames -gt $before } 20
     # El primer dibujo puede llegar a la pantalla más tarde que a la cuenta.
     Start-Sleep -Seconds 3
     $looks[$style] = Look "fondo-$style"
     Sketch $looks[$style]
+    # Puede bastar un solo dibujo, pero tiene que ser el del nuevo y no el que había.
+    $moved = if ($last) { Apart $looks[$style] $looks[$last] } else { 99 }; $last = $style
     $console = @($looks[$style] | Where-Object { $_ -eq 204 }).Count
     $spread = ($looks[$style] | Measure-Object -Maximum -Minimum); $saved = (Saved).desktop
-    Check "$style se pone y se dibuja" ($r.isError -eq $false -and $drawn -and $spread.Maximum -gt $spread.Minimum + 4 -and $console -lt 5) "brillo de $($spread.Minimum) a $($spread.Maximum), media $([math]::Round(($looks[$style] | Measure-Object -Average).Average, 1))"
+    Check "$style se pone y se dibuja" ($r.isError -eq $false -and $drawn -and $moved -gt 2 -and $spread.Maximum -gt $spread.Minimum + 4 -and $console -lt 5) "brillo de $($spread.Minimum) a $($spread.Maximum), media $([math]::Round(($looks[$style] | Measure-Object -Average).Average, 1)), a $([math]::Round($moved, 1)) del anterior, $((State).ui.desktop_frames - $before) dibujos"
     $real = if ($saved.wallpaper_new) { $saved.wallpaper_new } else { $saved.wallpaper }
     Check "$style se guarda como lo entiende una versión anterior" ($real -eq $style -and $saved.wallpaper -in $old) "wallpaper=$($saved.wallpaper) wallpaper_new=$($saved.wallpaper_new)"
     $p = Mine; $cpu = $p.TotalProcessorTime.TotalMilliseconds; $frames = (State).ui.desktop_frames; Start-Sleep -Seconds 6; $p.Refresh()
