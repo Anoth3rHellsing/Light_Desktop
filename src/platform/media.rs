@@ -70,7 +70,21 @@ impl Timeline {
     }
 }
 
+/// Lo que se tarda en creer a Windows después de una orden: hasta entonces puede contar lo de antes.
+pub const SETTLE: Duration = Duration::from_millis(1500);
+
 impl Playing {
+    /// Lo recién leído, sin deshacer lo que se acaba de ordenar sobre `shown`.
+    pub fn obeying(mut self, shown: &Playing) -> Playing {
+        if self.player.id == shown.player.id && self.title == shown.title {
+            self.on = shown.on;
+            if self.timeline.is_some() && shown.timeline.is_some() {
+                self.timeline = shown.timeline;
+            }
+        }
+        self
+    }
+
     /// ¿Se vería igual? Los reproductores cuentan por dónde van cada pocos segundos: si es por donde
     /// ya se calculaba, no hay nada que repintar.
     pub fn looks_like(&self, other: &Playing, now: Instant) -> bool {
@@ -220,6 +234,18 @@ mod tests {
         let mut out = std::io::Cursor::new(Vec::new());
         image::RgbaImage::from_pixel(width, height, image::Rgba(color)).write_to(&mut out, image::ImageFormat::Png).unwrap();
         out.into_inner()
+    }
+
+    #[test]
+    fn a_late_report_does_not_undo_an_order() {
+        let at = Instant::now();
+        let song = |title: &str, on: bool, secs: u64| Playing { title: title.into(), on, timeline: Timeline::new(Duration::from_secs(secs), at, Duration::from_secs(200), 1.0), ..Default::default() };
+        // Se ha pausado y movido a 150, y llega lo de antes.
+        let kept = song("una", true, 30).obeying(&song("una", false, 150));
+        assert!(!kept.on && kept.timeline.unwrap().at == Duration::from_secs(150));
+        // Otra canción es otra cosa: vale lo que diga Windows.
+        let other = song("otra", true, 0).obeying(&song("una", false, 150));
+        assert!(other.on && other.timeline.unwrap().at.is_zero());
     }
 
     #[test]

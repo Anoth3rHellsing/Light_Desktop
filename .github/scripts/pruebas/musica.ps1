@@ -110,7 +110,7 @@ Start-Sleep -Seconds 1; Shot 'musica-en-pausa'
 Check 'musica-reanudar' ((Press $pause[0] $pause[1] 'boton Play') -and (WaitFor { Sounding } 8)) ''
 # La línea mide 304 y dura 200 s. Cada vez, justo después de pausar y seguir.
 $missed = @()
-foreach ($to in 150, 40, 120, 60, 170, 90) {
+foreach ($to in 150, 40, 120, 60, 170, 90, 30, 140, 50, 110, 80, 160) {
     $frames = (State).ui.desktop_frames; $since = Get-Date
     $ok = Press (1574 + [int]($to * 304 / 200)) 202 'mover'
     $moved = [int]((Get-Content $log | Where-Object { $_ -match '^mover' } | Select-Object -Last 1) -replace '^mover (\d+).*', '$1')
@@ -118,7 +118,7 @@ foreach ($to in 150, 40, 120, 60, 170, 90) {
     Dato 'musica-mover' ("a {0}: {1}, llega {2}, {3:N0} ms, {4} dibujos" -f $to, $moved, $ok, ((Get-Date) - $since).TotalMilliseconds, ((State).ui.desktop_frames - $frames))
     [void](Press $pause[0] $pause[1] 'boton Pause'); [void](Press $pause[0] $pause[1] 'boton Play')
 }
-Check 'musica-mover' ($missed.Count -eq 0) "fallan $($missed.Count) de 6 · $($missed -join '; ')"
+Check 'musica-mover' ($missed.Count -eq 0) "fallan $($missed.Count) de 12 · $($missed -join '; ')"
 Dato 'musica-lo-que-cuenta' (@(Get-Content $log | Where-Object { $_ -match '^(cuenta|ERROR)' }) -join ' // ')
 # Muchas veces seguidas, en el escritorio y en la barra: ni una se pierde. `sounding` cambia en cuanto
 # la interfaz recibe el clic, así que dice si lo que falta es el clic o la orden.

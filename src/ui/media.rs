@@ -5,7 +5,7 @@
 //! por segundo.
 
 use super::components;
-use crate::platform::media::{Cover, MediaNews, MediaOrder, Player, Playing};
+use crate::platform::media::{Cover, MediaNews, MediaOrder, Player, Playing, SETTLE};
 use crate::platform;
 use crate::state::{panel_viewport, Shared};
 use crate::theme;
@@ -34,6 +34,8 @@ pub struct Now {
     cover: Option<TextureHandle>,
     glow: Option<TextureHandle>,
     paused: Option<Instant>,
+    /// La última orden de pausar, seguir o mover: por un momento manda ella.
+    ordered: Option<Instant>,
 }
 
 impl Media {
@@ -87,6 +89,13 @@ impl Media {
     fn publish(&self, shared: &Shared, playing: Option<Playing>) {
         let same = {
             let mut now = self.now.write();
+            // Lo que Windows cuenta justo después de una orden puede ser de antes de ella: si se
+            // hiciera caso, el botón volvería atrás y el siguiente clic mandaría lo contrario.
+            let fresh = now.as_ref().filter(|now| now.ordered.is_some_and(|at| at.elapsed() < SETTLE));
+            let playing = match fresh {
+                Some(now) => playing.map(|playing| playing.obeying(&now.playing)),
+                None => playing,
+            };
             match (&mut *now, playing) {
                 (None, None) => true,
                 (now, None) => {
@@ -111,8 +120,11 @@ impl Media {
 
     /// Manda la orden y lo enseña ya como quedará: si el reproductor no hace caso, vuelve solo.
     fn order(&self, shared: &Shared, order: MediaOrder) {
-        if let Some(Now { playing, paused, .. }) = &mut *self.now.write() {
+        if let Some(Now { playing, paused, ordered, .. }) = &mut *self.now.write() {
             let at = Instant::now();
+            if !matches!(order, MediaOrder::Next | MediaOrder::Previous) {
+                *ordered = Some(at);
+            }
             match order {
                 MediaOrder::Play | MediaOrder::Pause => {
                     playing.timeline = playing.timeline.map(|line| line.turned(playing.on, at));
@@ -142,6 +154,7 @@ fn repaint(shared: &Shared) {
 
 impl Now {
     fn new(shared: &Shared, playing: Playing, before: Option<Now>) -> Now {
+        let ordered = before.as_ref().and_then(|before| before.ordered);
         let paused = (!playing.on).then(|| before.as_ref().and_then(|before| before.paused).unwrap_or_else(Instant::now));
         // Una carátula ya subida no se sube otra vez.
         let (cover, glow) = match before {
@@ -155,7 +168,7 @@ impl Now {
                 (cover.and_then(|c| upload("sonando", c.side, &c.rgba)), cover.and_then(|c| upload("sonando-luz", Cover::GLOW, &c.glow)))
             }
         };
-        Now { playing, cover, glow, paused }
+        Now { playing, cover, glow, paused, ordered }
     }
 }
 
@@ -283,11 +296,12 @@ fn grab(ui: &Ui, id: egui::Id, track: Rect) -> (Response, bool, Option<f32>) {
     let at = resp.interact_pointer_pos().filter(|_| down || resp.clicked() || resp.drag_stopped()).map(|pointer| ((pointer.x - track.left()) / track.width()).clamp(0.0, 1.0));
     // Si dibujar tarda, egui ve soltar demasiado tarde y no lo cuenta ni como clic ni como arrastre:
     // vale el último punto en que estuvo agarrada.
-    let held: Option<f32> = ui.data_mut(|data| data.remove_temp(id));
+    let time = ui.input(|i| i.time);
+    let held: Option<(f32, f64)> = ui.data_mut(|data| data.remove_temp(id));
     if let Some(at) = at.filter(|_| down) {
-        ui.data_mut(|data| data.insert_temp(id, at));
+        ui.data_mut(|data| data.insert_temp(id, (at, time)));
     }
-    let to = at.or(held.filter(|_| !down));
+    let to = at.or(held.filter(|(_, when)| !down && time - when < 5.0).map(|(at, _)| at));
     (resp, down, to)
 }
 

@@ -5,7 +5,7 @@
 
 use super::panel::{answer, com_ready};
 use super::*;
-use crate::platform::media::{choose, AppVolume, Can, Cover, MediaNews, MediaOrder, Player, Playing, Timeline};
+use crate::platform::media::{choose, AppVolume, Can, Cover, MediaNews, MediaOrder, Player, Playing, Timeline, SETTLE};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use windows::Foundation::TypedEventHandler;
@@ -18,8 +18,6 @@ use windows::Win32::Media::Audio::{eMultimedia, eRender, AudioSessionStateActive
 /// Lo que se espera antes de dar por ido a un reproductor: los navegadores se van y vuelven entre
 /// un vídeo y el siguiente.
 const VANISH: Duration = Duration::from_millis(1200);
-/// Lo que se espera a que un reproductor haga caso antes de mirar qué hace de verdad.
-const OBEYED: Duration = Duration::from_secs(3);
 
 /// Un reproductor, y los avisos que se le han pedido.
 struct Wired {
@@ -120,6 +118,7 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
     let mut wired: Vec<Wired> = Vec::new();
     let mut shown: Option<Shown> = None;
     let (mut sessions, mut track, mut vanishing) = (true, true, false);
+    let mut settled: Option<Instant> = None;
     loop {
         if sessions {
             wired.clear();
@@ -140,26 +139,31 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
         }
         vanishing = grace;
 
+        // Las órdenes, a quien se está enseñando, aunque justo ahora no diga qué hace.
+        let target = chosen.or_else(|| wired.iter().position(|w| shown.as_ref().is_some_and(|s| s.playing.player.id == w.id)));
         (sessions, track) = (false, false);
-        let mut ordered = false;
         loop {
-            let first = if vanishing || ordered {
-                match news.recv_timeout(if vanishing { VANISH } else { OBEYED }) {
+            let settling = settled.map(|at| at.saturating_duration_since(Instant::now()));
+            let first = if let Some(wait) = settling.or(vanishing.then_some(VANISH)) {
+                match news.recv_timeout(wait) {
                     Ok(first) => first,
-                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Timeout) => {
+                        settled = None;
+                        break;
+                    }
                     Err(RecvTimeoutError::Disconnected) => return Err(()),
                 }
             } else {
                 news.recv().map_err(|_| ())?
             };
             if let MediaNews::Order(order) = first {
-                // Lo que cambie llegará por su aviso; si no lo ha aceptado, que se vea como estaba. Los
-                // hay que dicen que sí y no hacen nada: de ahí el repaso.
-                if chosen.and_then(|i| wired.get(i)).is_some_and(|w| obey(&w.session, order)) {
-                    ordered = true;
-                    continue;
+                // Lo que cambie llegará por su aviso, pero mientras tanto puede llegar lo de antes, y los
+                // hay que dicen que sí y no hacen nada: pasado un momento se mira qué hay de verdad.
+                if let Some(i) = target {
+                    obey(&wired[i].session, order);
                 }
-                break;
+                settled = Some(Instant::now() + SETTLE);
+                continue;
             }
             let mut noted = |news: MediaNews| {
                 sessions |= matches!(news, MediaNews::Sessions | MediaNews::Refresh);
@@ -179,7 +183,10 @@ fn follow_sessions(manager: &Manager, news: &Receiver<MediaNews>, send: &Sender<
                 }
             }
             for order in orders {
-                let _ = chosen.and_then(|i| wired.get(i)).map(|w| obey(&w.session, order));
+                if let Some(i) = target {
+                    obey(&wired[i].session, order);
+                }
+                settled = Some(Instant::now() + SETTLE);
             }
             break;
         }
@@ -284,7 +291,7 @@ fn player_of(id: &str) -> Player {
     }
 }
 
-fn obey(session: &Session, order: MediaOrder) -> bool {
+fn obey(session: &Session, order: MediaOrder) {
     let done = match order {
         MediaOrder::Play => answer!(session.TryPlayAsync()),
         MediaOrder::Pause => answer!(session.TryPauseAsync()),
@@ -295,8 +302,11 @@ fn obey(session: &Session, order: MediaOrder) -> bool {
             answer!(session.TryChangePlaybackPositionAsync(start + (to.as_nanos() / 100) as i64))
         }
     };
-    // Los hay que solo entienden el botón de siempre, el que hace las dos cosas.
-    done == Some(true) || (matches!(order, MediaOrder::Play | MediaOrder::Pause) && answer!(session.TryTogglePlayPauseAsync()) == Some(true))
+    // Los hay que solo entienden el botón de siempre, el que hace las dos cosas. Si no han contestado
+    // no se prueba: podrían haber hecho caso, y lo desharía.
+    if done == Some(false) && matches!(order, MediaOrder::Play | MediaOrder::Pause) {
+        let _ = answer!(session.TryTogglePlayPauseAsync());
+    }
 }
 
 // ---------------------------------------------------------------------------
