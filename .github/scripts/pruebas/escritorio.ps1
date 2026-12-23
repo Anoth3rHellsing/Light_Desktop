@@ -113,7 +113,7 @@ function Back([string]$name) { if (-not (Here $name)) { Set-Content (Join-Path $
 # Un trozo de escritorio sin iconos ni ventanas.
 $empty = @(720, 900)
 # Cómo va: lo pedido, lo que ha llegado, lo elegido y quién tiene el teclado.
-function How() { $d = Drawn; "$($d.last) · deshacer: $($d.can_undo) · elegido: $(Chosen) · último clic: $($d.seen -join ',') · delante: $(Front)" }
+function How() { $d = Drawn; "$($d.last) · deshacer: $($d.can_undo) · elegido: $(Chosen) · vistos y el último: $($d.seen -join ',') · delante: $(Front)" }
 function Drawn() { (State).shell.desktop.drawn }
 function Icon([string]$name) { @((Drawn).icons) | Where-Object { $_.name -eq $name } | Select-Object -First 1 }
 function At([string]$name) { $r = (Icon $name).rect; if (-not $r) { Dato 'no está a la vista' $name; return , $empty }; , @([int](($r[0] + $r[2]) / 2), [int]($r[1] + 28)) }

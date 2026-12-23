@@ -1523,6 +1523,13 @@ pub fn launch(launch: &Launch) -> bool {
     }
 }
 
+/// Pinta ya una ventana, si tiene un dibujo pedido que Windows aún no ha repartido.
+unsafe fn paint_owed(hwnd: HWND) {
+    if PeekMessageW(&mut MSG::default(), Some(hwnd), WM_PAINT, WM_PAINT, PM_NOREMOVE).as_bool() {
+        let _ = RedrawWindow(Some(hwnd), None, None, RDW_INTERNALPAINT | RDW_UPDATENOW);
+    }
+}
+
 /// Ver `platform::input`.
 pub fn keep_input(options: &mut eframe::NativeOptions) {
     use crate::platform::input::{Message, Owed};
@@ -1537,10 +1544,11 @@ pub fn keep_input(options: &mut eframe::NativeOptions) {
                 _ => Message::Other,
             };
             let [due, next] = owed.before(kind, id_of(msg.hwnd), Instant::now());
-            // La segunda, solo si Windows tiene un dibujo suyo por pedir.
-            let next = next.filter(|window| PeekMessageW(&mut MSG::default(), Some(hwnd_of(*window)), WM_PAINT, WM_PAINT, PM_NOREMOVE).as_bool());
-            for window in [due, next].into_iter().flatten() {
+            if let Some(window) = due {
                 let _ = RedrawWindow(Some(hwnd_of(window)), None, None, RDW_INTERNALPAINT | RDW_UPDATENOW);
+            }
+            if let Some(window) = next {
+                paint_owed(hwnd_of(window));
             }
             false
         });

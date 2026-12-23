@@ -213,8 +213,8 @@ pub struct IconsUi {
     press: Option<Press>,
     /// El elemento en el que se ha pulsado el botón derecho.
     menu_on: Option<String>,
-    /// Dónde ha visto el último clic, en píxeles de pantalla (para las pruebas).
-    seen: Option<[i32; 2]>,
+    /// Los clics que ha visto y dónde el último, en píxeles de pantalla (para las pruebas).
+    seen: [i32; 3],
     /// De dónde sale el recuadro y lo que ya estaba elegido (con Ctrl se suma).
     marquee: Option<(Pos2, BTreeSet<String>)>,
     carrying: bool,
@@ -454,7 +454,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
         }
     }
     if let Some((_, _, at)) = pressed {
-        state.seen = Some(to_screen(origin, at, ctx.pixels_per_point()));
+        let [x, y] = to_screen(origin, at, ctx.pixels_per_point());
+        state.seen = [state.seen[0] + 1, x, y];
         state.rename_at = None;
         state.before = None;
     }

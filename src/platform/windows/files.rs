@@ -734,7 +734,12 @@ unsafe extern "system" fn desk_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN if TAKES.swap(true, Ordering::Relaxed) => {
             FOCUSED.store(id_of(hwnd), Ordering::Relaxed);
+            let asked = Instant::now();
             take_focus(hwnd);
+            // Si Windows ha tardado en dárselo, este mismo clic se perdería (ver `platform::input`).
+            if asked.elapsed() > Duration::from_millis(100) {
+                paint_owed(hwnd);
+            }
         }
         WM_WINDOWPOSCHANGING if !PLACING.load(Ordering::Relaxed) => {
             let position = &mut *(lparam.0 as *mut WINDOWPOS);
