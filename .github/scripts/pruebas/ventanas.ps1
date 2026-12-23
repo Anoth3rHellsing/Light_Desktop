@@ -14,9 +14,9 @@ public static class Hilos {
     [DllImport("kernel32.dll")] static extern int GetThreadDescription(IntPtr h, out IntPtr text);
     [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
     [DllImport("ntdll.dll")] static extern int NtQueryInformationThread(IntPtr h, int what, out IntPtr value, int size, IntPtr got);
-    static Dictionary<int, string> names = new Dictionary<int, string>();
+    static Dictionary<long, string> names = new Dictionary<long, string>();
     static string NameOf(int pid, int id) {
-        string name; if (names.TryGetValue(id, out name)) return name;
+        string name; long key = ((long)pid << 32) | (uint)id; if (names.TryGetValue(key, out name)) return name;
         name = ""; IntPtr h = OpenThread(0x0840, false, id);
         if (h != IntPtr.Zero) {
             IntPtr text; if (GetThreadDescription(h, out text) >= 0) { name = Marshal.PtrToStringUni(text); LocalFree(text); }
@@ -26,7 +26,7 @@ public static class Hilos {
             }
             CloseHandle(h);
         }
-        return names[id] = name;
+        return names[key] = name;
     }
     // Lo que el planificador de Windows lleva apuntado de cada hilo: cambios de contexto y tiempo.
     public static Dictionary<int, Hilo> Read(int pid) {
@@ -200,7 +200,7 @@ foreach ($i in 1..4) {
     $gone += Took { Stop-Process -Id $g.Id -Force } { $null -eq (State).system.game }; Start-Sleep -Milliseconds (700 + 41 * $i)
 }
 Dato 'juego reconocido' (Figures $found); Dato 'juego cerrado' (Figures $gone)
-Check 'el juego se reconoce al momento' (@($found | Where-Object { $_ -gt 500 }).Count -eq 0) (Figures $found)
+Check 'el juego se reconoce al momento' ((@($found | Sort-Object)[1]) -le 300 -and @($found | Where-Object { $_ -gt 900 }).Count -eq 0) (Figures $found)
 
 # --- La barra que aparece con el ratón ---
 $bar = [T]::ByTitle('LightDesktop Bar'); $g = Start-Process $game -PassThru; [void][V]::Until('Juego de prueba', 15000); Start-Sleep -Seconds 2; $cover = [T]::ByTitle('Juego de prueba'); $shown = @(); $left = @()

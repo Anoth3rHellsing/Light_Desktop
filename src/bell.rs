@@ -90,6 +90,56 @@ impl Pace {
     }
 }
 
+/// La disputa de la barra con otra ventana que insiste tanto como ella en estar encima.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Fight {
+    since: Option<Instant>,
+    last: Instant,
+    times: u32,
+    /// Desde cuándo se la ve en su sitio, si la última vez estaba.
+    calm: Option<Instant>,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Fight {
+    /// Un rato en su sitio y se da por terminada: lo siguiente que la tape empieza de cero.
+    const PEACE: Duration = Duration::from_millis(300);
+
+    pub fn new(now: Instant) -> Fight {
+        Fight { since: None, last: now, times: 0, calm: None }
+    }
+
+    fn over(&self, now: Instant) -> bool {
+        self.calm.is_some_and(|calm| now.duration_since(calm) >= Self::PEACE)
+    }
+
+    /// ¿Toca mirar? Las primeras veces, siempre; si la cosa sigue, cuatro por segundo, y si no hay
+    /// manera, solo de vez en cuando: no se entra en una pelea sin fin.
+    pub fn may(&self, now: Instant) -> bool {
+        let Some(since) = self.since.filter(|_| !self.over(now)) else { return true };
+        let gap = match self.last.duration_since(since) {
+            long if long > Duration::from_millis(2500) => 5000,
+            _ if self.times < 4 => 0,
+            _ => 250,
+        };
+        now.duration_since(self.last) >= Duration::from_millis(gap)
+    }
+
+    pub fn looked(&mut self, now: Instant, raised: bool) {
+        if self.over(now) {
+            *self = Fight { calm: self.calm, ..Fight::new(now) };
+        }
+        if raised {
+            self.since.get_or_insert(now);
+            self.last = now;
+            self.times += 1;
+            self.calm = None;
+        } else {
+            self.calm.get_or_insert(now);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +223,46 @@ mod tests {
         assert!(flood(5, true, 3) <= 31, "{}", flood(5, true, 3));
         // Un título por segundo se ve a su hora.
         assert!(flood(1000, false, 10) >= 9);
+    }
+
+    #[test]
+    fn the_bar_does_not_fight_forever() {
+        // Otra ventana se sube cada 10 ms: la barra contesta al momento y luego afloja.
+        let start = Instant::now();
+        let mut fight = Fight::new(start);
+        let mut raises = Vec::new();
+        for ms in (0..20_000).step_by(10) {
+            let now = start + Duration::from_millis(ms);
+            if fight.may(now) {
+                fight.looked(now, true);
+                raises.push(ms);
+            }
+        }
+        assert_eq!(raises[..4], [0, 10, 20, 30]);
+        assert!(raises.iter().filter(|ms| **ms < 3000).count() <= 16, "{raises:?}");
+        assert!(raises.iter().filter(|ms| **ms > 4000).count() <= 4, "{raises:?}");
+        // La otra se cansa: en cuanto pasa un rato sin que la tapen, se vuelve a contestar en el acto.
+        let later = start + Duration::from_secs(30);
+        assert!(fight.may(later));
+        fight.looked(later, false);
+        let again = later + Duration::from_millis(400);
+        assert!(fight.may(again));
+        fight.looked(again, true);
+        assert_eq!(fight.times, 1);
+    }
+
+    #[test]
+    fn windows_that_cover_the_bar_now_and_then_are_not_a_fight() {
+        let start = Instant::now();
+        let mut fight = Fight::new(start);
+        for n in 0..50 {
+            let covered = start + Duration::from_millis(900 * n);
+            assert!(fight.may(covered), "la {n}");
+            fight.looked(covered, true);
+            // Al subir la barra cambia el orden, y Windows también avisa de eso.
+            let echo = covered + Duration::from_millis(5);
+            assert!(fight.may(echo));
+            fight.looked(echo, false);
+        }
     }
 }

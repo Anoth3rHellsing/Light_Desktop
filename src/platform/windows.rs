@@ -2,6 +2,7 @@
 
 use super::{bar_title, desktop_title, sort_monitors, BarLayer, IconImage, Monitor, LAUNCHER_TITLE};
 use crate::apps::{stores, Launch, RawApp, Source};
+use crate::bell::Fight;
 use crate::config::{data_dir, BarPosition};
 use crate::state::{desktop_group, DesktopItem, ShellSnapshot, WinInfo};
 use crate::system::health::{parse_probe_json, Probe};
@@ -773,37 +774,6 @@ unsafe fn raise_if_buried(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) -> bool {
     true
 }
 
-/// La disputa con otra ventana que insiste tanto como la barra en estar encima.
-struct Fight {
-    since: Option<Instant>,
-    last: Instant,
-    times: u32,
-}
-
-impl Fight {
-    /// ¿Toca mirar? Las primeras veces, siempre; si la cosa sigue, cuatro por segundo, y si no hay
-    /// manera, solo de vez en cuando: no se entra en una pelea sin fin.
-    fn may(&self, now: Instant) -> bool {
-        let Some(since) = self.since else { return true };
-        let gap = match self.last.duration_since(since) {
-            long if long > Duration::from_millis(2500) => 5000,
-            _ if self.times < 4 => 0,
-            _ => 250,
-        };
-        now.duration_since(self.last) >= Duration::from_millis(gap)
-    }
-
-    fn looked(&mut self, now: Instant, raised: bool) {
-        if raised {
-            self.since.get_or_insert(now);
-            self.last = now;
-            self.times += 1;
-        } else if now.duration_since(self.last) >= Duration::from_millis(600) {
-            (self.since, self.times) = (None, 0);
-        }
-    }
-}
-
 static FIGHT: Mutex<Option<Fight>> = Mutex::new(None);
 
 /// Lo llama el hilo de ventanas en cuanto cambia el orden: así la barra vuelve arriba enseguida
@@ -812,7 +782,7 @@ pub fn keep_bars_on_top() -> usize {
     keep_toasts_above_director();
     let now = Instant::now();
     let mut fight = FIGHT.lock();
-    let fight = fight.get_or_insert(Fight { since: None, last: now, times: 0 });
+    let fight = fight.get_or_insert(Fight::new(now));
     if !fight.may(now) {
         return 0;
     }
@@ -2129,32 +2099,7 @@ pub fn load_ui_fonts() -> Vec<(String, &'static [u8])> {
 
 #[cfg(test)]
 mod tests {
-    use super::{split_bar_span, Fight};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn the_bar_does_not_fight_forever() {
-        // Otra ventana se sube cada 10 ms: la barra contesta al momento y luego afloja.
-        let start = Instant::now();
-        let mut fight = Fight { since: None, last: start, times: 0 };
-        let mut raises = Vec::new();
-        for ms in (0..20_000).step_by(10) {
-            let now = start + Duration::from_millis(ms);
-            if fight.may(now) {
-                fight.looked(now, true);
-                raises.push(ms);
-            }
-        }
-        assert_eq!(raises[..4], [0, 10, 20, 30]);
-        assert!(raises.iter().filter(|ms| **ms < 3000).count() <= 16, "{raises:?}");
-        assert!(raises.iter().filter(|ms| **ms > 4000).count() <= 4, "{raises:?}");
-        // La otra se cansa: la próxima vez se vuelve a contestar en el acto.
-        let later = start + Duration::from_secs(30);
-        assert!(fight.may(later));
-        fight.looked(later, false);
-        assert!(fight.may(later + Duration::from_millis(1)));
-        assert_eq!(fight.times, 0);
-    }
+    use super::split_bar_span;
 
     #[test]
     fn bar_takes_the_place_of_the_hidden_taskbar() {
