@@ -190,12 +190,15 @@ struct Rename {
     text: String,
     marked: usize,
     started: bool,
+    /// Dónde está el campo: puede tapar parte de los iconos de al lado.
+    field: Rect,
     /// Se ha intentado escribir algo que Windows no admite.
     refused: bool,
 }
 
 struct Press {
     path: String,
+    at: Pos2,
     was: bool,
     /// Las teclas que había al pulsar: al soltar pueden haberse ido ya.
     ctrl: bool,
@@ -305,7 +308,7 @@ impl IconsUi {
         let (text, marked) = editable(item);
         self.selection.only(&item.path);
         self.rename_at = None;
-        self.rename = Some(Rename { path: item.path.clone(), text, marked, started: false, refused: false });
+        self.rename = Some(Rename { path: item.path.clone(), text, marked, started: false, field: Rect::NOTHING, refused: false });
     }
 
     /// Lo que han contestado las operaciones y lo que ha aparecido desde el último dibujo.
@@ -420,7 +423,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
     // Qué se ha pulsado, con las teclas que había en ese momento.
     let pressed = ui.input(|i| {
         i.events.iter().rev().find_map(|event| match event {
-            egui::Event::PointerButton { button, pressed: true, modifiers, .. } => Some((*button, *modifiers)),
+            egui::Event::PointerButton { button, pressed: true, modifiers, pos } => Some((*button, *modifiers, *pos)),
             _ => None,
         })
     });
@@ -431,7 +434,15 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
     if !ui.input(|i| i.pointer.any_down()) {
         state.carrying = false;
     }
-    let mods = pressed.map_or_else(|| ui.input(|i| i.modifiers), |(_, mods)| mods);
+    // En un equipo lento, pulsar y empezar a arrastrar llegan en el mismo fotograma, y egui daría por
+    // pulsado lo que haya debajo del ratón al final: se llevaría otro archivo. Vale dónde se pulsó.
+    let field = state.rename.as_ref().map_or(Rect::NOTHING, |rename| rename.field);
+    let mine = |at: Pos2| ctx.layer_id_at(at) == Some(ui.layer_id()) && !field.contains(at);
+    let pressed_at = pressed.filter(|(button, _, at)| *button == PointerButton::Primary && mine(*at)).map(|(_, _, at)| at);
+    if pressed_at.is_some() {
+        state.press = None;
+    }
+    let mods = pressed.map_or_else(|| ui.input(|i| i.modifiers), |(_, mods, _)| mods);
     let (ctrl, shift) = (mods.command, mods.shift);
     let renaming = state.rename.is_some();
 
@@ -439,7 +450,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
     if pressed.is_some() && (background.is_pointer_button_down_on() || background.clicked() || background.secondary_clicked()) && !ctrl && !shift {
         state.selection.clear();
     }
-    if background.dragged_by(PointerButton::Primary) && state.marquee.is_none() {
+    let on_icon = pressed_at.is_some_and(|at| state.spots.iter().any(|(_, rect)| rect.contains(at)));
+    if background.dragged_by(PointerButton::Primary) && state.marquee.is_none() && state.press.is_none() && !on_icon && !state.carrying {
         if let Some(from) = ui.input(|i| i.pointer.press_origin()) {
             state.marquee = Some((from, state.selection.chosen.clone()));
         }
@@ -502,17 +514,17 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
             let cell = Rect::from_min_size(at, vec2(CELL, CELL)).shrink(3.0);
             // Sin foco de egui: aquí las flechas y el tabulador los lleva la selección.
             let resp = ui.interact(cell, ui.scope_id().with(("desk", &item.path)), Sense::CLICK | Sense::DRAG);
-            let on_it = resp.is_pointer_button_down_on() || resp.clicked() || resp.secondary_clicked();
-            if let Some((button, _)) = pressed.filter(|_| on_it) {
-                let was = state.selection.has(&item.path);
-                match button {
-                    PointerButton::Primary => {
-                        state.press = Some(Press { path: item.path.clone(), was, ctrl, shift, focused: was_focused && focused && !renaming });
-                        state.selection.press(&order, &item.path, ctrl, shift);
-                    }
-                    PointerButton::Secondary if !was => state.selection.only(&item.path),
-                    PointerButton::Secondary => state.selection.cursor = Some(item.path.clone()),
-                    _ => {}
+            let was = state.selection.has(&item.path);
+            if let Some(at) = pressed_at.filter(|at| cell.contains(*at)) {
+                state.press = Some(Press { path: item.path.clone(), at, was, ctrl, shift, focused: was_focused && focused && !renaming });
+                state.selection.press(&order, &item.path, ctrl, shift);
+            }
+            let secondary = pressed.is_some_and(|(button, ..)| button == PointerButton::Secondary);
+            if secondary && (resp.is_pointer_button_down_on() || resp.secondary_clicked()) {
+                if was {
+                    state.selection.cursor = Some(item.path.clone());
+                } else {
+                    state.selection.only(&item.path);
                 }
             }
             if resp.clicked() {
@@ -535,13 +547,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
                     run(shared, DeskOp::Menu { paths, at: to_screen(origin, at, ctx.pixels_per_point()), extended: shift });
                 }
             }
-            // Mantener pulsado sin mover también cuenta como arrastrar para egui; para Windows, no.
-            if resp.dragged_by(PointerButton::Primary) && !state.carrying && resp.total_drag_delta().is_some_and(|moved| moved.length() > 5.0) {
-                state.carrying = true;
-                state.press = None;
-                platform::drag_out(monitor, state.selection.paths(&order));
-            }
-
             if let (Some(marquee), Some((_, base))) = (marquee, &state.marquee) {
                 let inside = marquee.intersects(cell.shrink(8.0));
                 let chosen = if ctrl { inside != base.contains(&item.path) } else { inside || (shift && base.contains(&item.path)) };
@@ -571,6 +576,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
             }
             spots.push((item.path.clone(), cell));
         }
+    }
+    let (down, now_at) = ui.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos()));
+    if down && !state.carrying && state.press.as_ref().zip(now_at).is_some_and(|(press, now)| press.at.distance(now) > 5.0) {
+        state.carrying = true;
+        state.press = None;
+        platform::drag_out(monitor, state.selection.paths(&order));
     }
     if let Some(marquee) = marquee {
         p.rect(marquee, 0.0, theme::alpha(accent, 0.12), Stroke::new(1.0, theme::alpha(accent, 0.8)), StrokeKind::Inside);
@@ -648,6 +659,7 @@ fn edit(ui: &mut egui::Ui, label: Rect, area: Rect, rename: &mut Rename, paste: 
     // Que no se salga de la pantalla ni quede fuera por la izquierda.
     let push = (area.left() - rect.left()).max(0.0) - (rect.right() - area.right()).max(0.0);
     rect = rect.translate(vec2(push, 0.0));
+    rename.field = rect;
     ui.painter().rect(rect, theme::radius(4.0), theme::bg0(), Stroke::new(1.5, accent), StrokeKind::Outside);
     let field = egui::TextEdit::singleline(&mut rename.text)
         .id(id)
@@ -728,7 +740,7 @@ fn keyboard(ui: &egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, items: &[D
                     }
                 }
                 Key::F5 => state.refresh(shared),
-                Key::Z if modifiers.command && !repeat && platform::desktop_can_undo() => state.undo(shared),
+                Key::Z if modifiers.command && !repeat => state.undo(shared),
                 Key::A if modifiers.command => state.selection.chosen = order.iter().map(|path| path.to_string()).collect(),
                 Key::Escape => state.selection.clear(),
                 Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {

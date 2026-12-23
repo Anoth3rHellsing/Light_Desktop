@@ -118,7 +118,7 @@ function Menus() { @([E]::Find('#32768', $ld)) }
 function Front() { [E]::Title([T]::GetForegroundWindow()) }
 function Say([string]$text) { Mine ([T]::GetForegroundWindow()) 'un texto'; [System.Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -Milliseconds 300 }
 function CloseMenus() { for ($i = 0; $i -lt 5 -and (Menus).Count; $i++) { Key $esc } }
-function OpenMenu([string]$name) { $p = At $name; RightClick $p[0] $p[1]; WaitFor { (Menus).Count -ge 1 } 12 }
+function OpenMenu([string]$name) { $p = At $name; RightClick $p[0] $p[1]; $up = WaitFor { (Menus).Count -ge 1 } 12; Start-Sleep -Milliseconds 400; $up }
 function PickMenu([string]$like) {
     $popup = (Menus)[0]; $items = [E]::Items($popup)
     for ($i = 0; $i -lt $items.Count; $i++) { if ($items[$i] -replace '&', '' -like $like) { $r = [E]::ItemAt($popup, $i); Click $r[0] $r[1]; return $true } }
@@ -228,7 +228,7 @@ $onApp = @(1190, 760)
 [void](WaitFor { $null -ne (Icon 'LDp-b.txt') } 5)
 Drag (At 'LDp-b.txt') $onApp 'arrastrar-fuera'
 $sale = WaitFor { (Get-Content $log -Raw) -match 'recibe LDp-b.txt' } 6
-Check 'arrastrar-fuera' ($sale -and (Here 'LDp-b.txt')) "la otra aplicación recibe: $((Get-Content $log) -join ' / ') · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
+Check 'arrastrar-fuera' ($sale -and (Here 'LDp-b.txt')) "la otra aplicación recibe: $((Get-Content $log) -join ' / ') · elegido: $(Chosen) · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
 Drag (At 'LDp-b.txt') $empty; Start-Sleep -Seconds 1
 Check 'arrastrar-al-fondo' ((Here 'LDp-b.txt') -and @(Get-ChildItem $desk -Filter 'LDp-b*').Count -eq 1 -and -not (Drawn).carrying) 'mover un icono dentro del escritorio no toca el archivo'
 Drag (At 'LDp-b.txt') (At 'LDp-carpeta') 'sobre-carpeta'; $hover = $over
@@ -254,10 +254,9 @@ Check 'nueva-carpeta' ($made -and $named) "se crea y pide nombre: $made · con e
 if (-not $named) { Key $esc; Get-ChildItem $desk -Filter 'Nueva carpeta*' | Remove-Item -ErrorAction SilentlyContinue }
 
 # --- Abrir ---
-[void](WaitFor { $null -ne (Icon 'LDp-carpeta') } 5); $p = At 'LDp-carpeta'; [T]::Move($p[0], $p[1]); Click $p[0] $p[1]; Start-Sleep -Milliseconds 700
-Key $intro; $folder = WaitFor { @($shell.Windows() | Where-Object { $_.LocationName -eq 'LDp-carpeta' }).Count } 12
+[void](WaitFor { $null -ne (Icon 'LDp-carpeta') } 5); Pick 'LDp-carpeta'; Key $intro; $folder = WaitFor { @($shell.Windows() | Where-Object { $_.LocationName -eq 'LDp-carpeta' }).Count } 12
 $shell.Windows() | Where-Object { $_.LocationName -eq 'LDp-carpeta' } | ForEach-Object { $_.Quit() }
-Check 'abrir' $folder
+Check 'abrir' $folder "$((Drawn).last)"
 
 # --- La Papelera: su menú y vaciarla (solo si no había nada que no fuera de aquí) ---
 $bin = @((Drawn).icons) | Select-Object -First 1

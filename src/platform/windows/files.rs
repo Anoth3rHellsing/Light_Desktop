@@ -157,7 +157,10 @@ unsafe fn name_in(folder: &IShellFolder, item: *const ITEMIDLIST, how: SHGDNF) -
 impl Children {
     /// `None` si falta alguno: antes no hacer nada que hacerlo con parte de lo elegido.
     pub unsafe fn find(paths: &[String]) -> Option<Children> {
-        let folder = SHGetDesktopFolder().ok()?;
+        Children::among(SHGetDesktopFolder().ok()?, paths)
+    }
+
+    unsafe fn among(folder: IShellFolder, paths: &[String]) -> Option<Children> {
         let mut found: Vec<*mut ITEMIDLIST> = vec![std::ptr::null_mut(); paths.len()];
         for (slot, path) in found.iter_mut().zip(paths).filter(|(_, path)| is_system_item(path)) {
             let mut attributes = 0;
@@ -289,8 +292,8 @@ fn finished() -> Box<dyn FnMut() -> bool> {
 /// Explorer (y también recibe estas operaciones); como shell no hay Explorer que lo lleve.
 enum Undo {
     Renamed { now: String, before: String },
-    /// Dónde han quedado dentro de la Papelera, en el formato del shell.
-    Deleted(Vec<Vec<u8>>),
+    /// Las rutas que tienen ahora dentro de la Papelera.
+    Deleted(Vec<String>),
 }
 
 static UNDO: Mutex<Vec<Undo>> = Mutex::new(Vec::new());
@@ -311,7 +314,7 @@ pub fn desktop_can_undo() -> bool {
 #[derive(Default)]
 struct Log {
     created: Option<String>,
-    binned: Vec<Vec<u8>>,
+    binned: Vec<String>,
 }
 
 #[implement(IFileOperationProgressSink)]
@@ -326,11 +329,8 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     fn PostDeleteItem(&self, _flags: u32, _item: Ref<IShellItem>, result: HRESULT, binned: Ref<IShellItem>) -> windows::core::Result<()> {
         // Sin sitio en la Papelera no hay nada que recuperar.
         if let Some(binned) = binned.as_ref().filter(|_| result.is_ok()) {
-            unsafe {
-                if let Ok(id) = SHGetIDListFromObject(binned) {
-                    self.0.borrow_mut().binned.push(std::slice::from_raw_parts(id as *const u8, ILGetSize(Some(id)) as usize).to_vec());
-                    ILFree(Some(id));
-                }
+            if let Ok(path) = unsafe { binned.GetDisplayName(SIGDN_FILESYSPATH).map(|p| pwstr_take(p)) } {
+                self.0.borrow_mut().binned.push(path);
             }
         }
         Ok(())
@@ -414,6 +414,11 @@ fn file_name(path: &str) -> String {
 }
 
 unsafe fn undo(owner: HWND) -> windows::core::Result<Option<DeskDone>> {
+    // Lo que se quiere deshacer puede estar acabando todavía. Esta misma operación también cuenta.
+    let asked = Instant::now();
+    while RUNNING.load(Ordering::Relaxed) > 1 && asked.elapsed() < Duration::from_secs(3) {
+        std::thread::sleep(Duration::from_millis(30));
+    }
     let step = UNDO.lock().pop();
     match step {
         Some(Undo::Renamed { now, before }) => {
@@ -421,9 +426,9 @@ unsafe fn undo(owner: HWND) -> windows::core::Result<Option<DeskDone>> {
             Ok(Some(DeskDone::Renamed { from: now, to: back }))
         }
         Some(Undo::Deleted(items)) => {
-            let ids: Vec<*const ITEMIDLIST> = items.iter().map(|bytes| bytes.as_ptr() as *const ITEMIDLIST).collect();
-            let array = SHCreateShellItemArrayFromIDLists(&ids)?;
-            let menu: IContextMenu = array.BindToHandler(None, &BHID_SFUIObject)?;
+            let bin: IShellItem = SHGetKnownFolderItem(&FOLDERID_RecycleBinFolder, KF_FLAG_DEFAULT, None)?;
+            let children = Children::among(bin.BindToHandler(None, &BHID_SFObject)?, &items).ok_or(windows::core::Error::from(ERROR_FILE_NOT_FOUND))?;
+            let menu: IContextMenu = children.object(owner)?;
             contextmenu::invoke(&menu, owner, "undelete")?;
             Ok(None)
         }
@@ -547,6 +552,9 @@ pub fn clipboard_text() -> Option<String> {
     }
 }
 
+/// Operaciones en marcha.
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
 fn first_word(text: &str) -> String {
     text.split([' ', '(']).next().unwrap_or_default().to_string()
 }
@@ -555,6 +563,7 @@ fn first_word(text: &str) -> String {
 pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
     let what = first_word(&format!("{op:?}"));
     note(format!("{what}…"));
+    RUNNING.fetch_add(1, Ordering::Relaxed);
     on_own_thread("ld-files", move |owner| unsafe {
         let mut after = finished();
         let result = match &op {
@@ -599,6 +608,7 @@ pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
             Err(error) if error.code() == HRESULT::from(ERROR_FILE_NOT_FOUND) => reply(DeskDone::Failed("Ya no está en el escritorio.".into())),
             Err(_) => {}
         }
+        RUNNING.fetch_sub(1, Ordering::Relaxed);
         hand_back(owner);
         desktop_refresh();
         after
@@ -1065,8 +1075,10 @@ pub fn drag_out(monitor: usize, paths: Vec<String>) {
                 Err(error) => format!("arrastrar: {error}"),
             });
             CARRIED.lock().clear();
-            // El botón se soltó en el arrastre: la ventana todavía lo cree pulsado.
-            let _ = PostMessageW(Some(hwnd_of(window)), WM_LBUTTONUP, WPARAM(0), LPARAM(0));
+            // El botón se soltó en el arrastre: la ventana todavía lo cree pulsado. Antes, un movimiento
+            // dentro de ella: con el ratón fuera, la interfaz no hace caso de los botones.
+            let _ = PostMessageW(Some(hwnd_of(window)), WM_MOUSEMOVE, WPARAM(0), LPARAM(0x0001_0001));
+            let _ = PostMessageW(Some(hwnd_of(window)), WM_LBUTTONUP, WPARAM(0), LPARAM(0x0001_0001));
             desktop_refresh();
             finished()
         });
