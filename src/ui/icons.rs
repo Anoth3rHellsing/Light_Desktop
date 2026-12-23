@@ -251,7 +251,7 @@ fn want(shared: &Shared) -> DeskWant {
 
 /// Lista los archivos del escritorio cuando Windows avisa de que han cambiado.
 pub fn watch(shared: &Arc<Shared>) {
-    let (a, b, c) = (shared.clone(), shared.clone(), shared.clone());
+    let (a, b, c, d) = (shared.clone(), shared.clone(), shared.clone(), shared.clone());
     platform::watch_desktop(DeskHost {
         want: Box::new(move || DeskWant { busy: a.playing(), ..want(&a) }),
         items: Box::new(move |items| {
@@ -262,6 +262,8 @@ pub fn watch(shared: &Arc<Shared>) {
                 b.repaint_desktop();
             }
         }),
+        // Con el panel rápido abierto ese clic solo lo cierra, y el teclado vuelve a quien lo tenía.
+        takes_focus: Box::new(move || d.panel_monitor().is_none()),
         wake: Box::new(move || c.repaint_desktop()),
     });
 }

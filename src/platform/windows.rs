@@ -45,7 +45,7 @@ mod tray;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
 pub use drag::{drag_over, watch_drags};
 pub use facts::*;
-pub use files::{clipboard_has_files, clipboard_mark, clipboard_text, desktop_can_undo, desktop_do, desktop_dropped, desktop_items, desktop_keys, desktop_last, desktop_over, desktop_refresh, desktop_spots, drag_out, focus_desktop, watch_desktop};
+pub use files::{clipboard_has_files, clipboard_mark, clipboard_text, desktop_can_undo, desktop_do, desktop_dropped, desktop_items, desktop_keys, desktop_last, desktop_over, desktop_refresh, desktop_spots, drag_out, watch_desktop};
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use jumplist::{jump_list, jump_open};

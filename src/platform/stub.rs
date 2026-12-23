@@ -405,7 +405,6 @@ pub fn desktop_over() -> Option<String> {
 pub fn desktop_dropped() -> bool {
     false
 }
-pub fn focus_desktop(_monitor: usize) {}
 pub fn drag_out(_monitor: usize, _paths: Vec<String>) {}
 pub fn clipboard_has_files() -> bool {
     true

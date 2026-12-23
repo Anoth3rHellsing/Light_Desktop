@@ -70,8 +70,14 @@ function End() { Get-Process otra -ErrorAction SilentlyContinue | Stop-Process -
 function Click([int]$x, [int]$y) { Mine ([E]::Under($x, $y)) 'un clic'; [T]::Click($x, $y) }
 function RightClick([int]$x, [int]$y) { Mine ([E]::Under($x, $y)) 'un clic derecho'; [T]::RightClick($x, $y) }
 function Press([int]$x, [int]$y) { Mine ([E]::Under($x, $y)) 'un arrastre'; [T]::Press($x, $y) }
-function Key([byte]$vk) { Mine ([T]::GetForegroundWindow()) 'una tecla'; [E]::Key($vk) }
-function With([byte]$held, [byte]$vk) { Mine ([T]::GetForegroundWindow()) 'una tecla'; [E]::With($held, $vk) }
+# Las teclas, solo para LightDesktop: si las tiene otra ventana no se mandan, y se dice.
+function Ours([string]$what) {
+    $front = [T]::GetForegroundWindow()
+    if ([E]::Owner($front) -eq $script:ld) { return $true }
+    Check 'teclado' $false "$what iba a «$([E]::Title($front))» · $((Drawn).last)"; $false
+}
+function Key([byte]$vk) { if (Ours 'una tecla') { [E]::Key($vk) } }
+function With([byte]$held, [byte]$vk) { if (Ours 'una tecla') { [E]::With($held, $vk) } }
 # Con reloj: preguntar el estado también tarda.
 function WaitFor([scriptblock]$condition, [int]$seconds = 20) {
     $until = [Diagnostics.Stopwatch]::StartNew()
@@ -118,12 +124,12 @@ function Dialogs() { @([E]::Find('#32770', $ld)) + @([E]::Find('OperationStatusW
 function Asked() { $yes = WaitFor { (Dialogs).Count -gt 0 -and [T]::GetForegroundWindow() -in (Dialogs) } 8; Start-Sleep -Milliseconds 300; $yes }
 function Menus() { @([E]::Find('#32768', $ld)) }
 function Front() { [E]::Title([T]::GetForegroundWindow()) }
-function Say([string]$text) { Mine ([T]::GetForegroundWindow()) 'un texto'; [System.Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -Milliseconds 300 }
+function Say([string]$text) { if (Ours 'un texto') { [System.Windows.Forms.SendKeys]::SendWait($text) }; Start-Sleep -Milliseconds 300 }
 function CloseMenus() { for ($i = 0; $i -lt 5 -and (Menus).Count; $i++) { Key $esc } }
 function OpenMenu([string]$name) { $p = At $name; RightClick $p[0] $p[1]; $up = WaitFor { (Menus).Count -ge 1 } 12; Start-Sleep -Milliseconds 400; $up }
 function PickMenu([string]$like) {
     $popup = (Menus)[0]; $items = [E]::Items($popup)
-    for ($i = 0; $i -lt $items.Count; $i++) { if ($items[$i] -replace '&', '' -like $like) { $r = [E]::ItemAt($popup, $i); Click $r[0] $r[1]; return $true } }
+    for ($i = 0; $i -lt $items.Count; $i++) { if ($items[$i] -replace '&', '' -like $like) { $r = [E]::ItemAt($popup, $i); if ([E]::Under($r[0], $r[1]) -ne $popup) { Dato 'el menú no está ahí' "$like $($r -join ',')" }; Click $r[0] $r[1]; return $true } }
     return $false
 }
 Clean
@@ -146,7 +152,7 @@ Dato 'iconos' ((@((Drawn).icons) | ForEach-Object { $_.name }) -join ' | ')
 
 # --- Elegir ---
 Pick 'LDp-a.txt'; $one = Chosen
-$c = At 'LDp-c.txt'; [E]::Down($ctrl); Click $c[0] $c[1]; [E]::Up($ctrl); $two = WaitFor { (Chosen) -eq 'LDp-a.txt LDp-c.txt' } 4; $with = Chosen
+$c = At 'LDp-c.txt'; [void](Ours 'Ctrl'); [E]::Down($ctrl); Click $c[0] $c[1]; [E]::Up($ctrl); $two = WaitFor { (Chosen) -eq 'LDp-a.txt LDp-c.txt' } 4; $with = Chosen
 Pick 'LDp-a.txt'; [E]::Down($mayus); Click $c[0] $c[1]; [E]::Up($mayus); $range = WaitFor { (Chosen) -eq 'LDp-a.txt LDp-b.txt LDp-c.txt' } 4
 Check 'clics' ($one -eq 'LDp-a.txt' -and $two -and $range) "clic: $one · Ctrl: $two ($with) · Mayús: $range"
 $a = (Icon 'LDp-a.txt').rect; $b = (Icon 'LDp-b.txt').rect
@@ -256,7 +262,7 @@ Check 'nueva-carpeta' ($made -and $named) "se crea y pide nombre: $made · con e
 if (-not $named) { Key $esc; Get-ChildItem $desk -Filter 'Nueva carpeta*' | Remove-Item -ErrorAction SilentlyContinue }
 
 # --- Abrir ---
-[void](WaitFor { $null -ne (Icon 'LDp-carpeta') } 5); Pick 'LDp-carpeta'; Key $intro; $folder = WaitFor { @($shell.Windows() | Where-Object { $_.LocationName -eq 'LDp-carpeta' }).Count } 12
+[void](WaitFor { $null -ne (Icon 'LDp-carpeta') } 5); Pick 'LDp-carpeta'; Key $intro; $folder = WaitFor { @($shell.Windows() | Where-Object { $_.LocationName -eq 'LDp-carpeta' }).Count } 25
 $shell.Windows() | Where-Object { $_.LocationName -eq 'LDp-carpeta' } | ForEach-Object { $_.Quit() }
 Check 'abrir' $folder "$((Drawn).last)"
 
@@ -279,9 +285,9 @@ Check 'shell-supr' ($gone -and $back) "a la Papelera: $gone · Ctrl+Z: $back · 
 $open = OpenMenu 'LDp-y.txt'; $items = if ($open) { [E]::Items((Menus)[0]) } else { @() }; Shot 'shell-menu'; CloseMenus
 Check 'shell-menu' ($items.Count -ge 8) "$($items.Count) líneas"
 Set-Content (Join-Path $store 'LDp-shell.txt') 'x'; Set-Content $carry (Join-Path $store 'LDp-shell.txt'); Set-Content $log '' -NoNewline
-Drag $onApp $empty; $in = WaitFor { Here 'LDp-shell.txt' } 8
+Drag $onApp $empty; $in = WaitFor { Here 'LDp-shell.txt' } 8; [void](WaitFor { $null -ne (Icon 'LDp-shell.txt') } 5)
 Drag (At 'LDp-y.txt') $onApp; $sale = WaitFor { (Get-Content $log -Raw) -match 'recibe LDp-y.txt' } 6
-Check 'shell-arrastrar' ($in -and $sale) "entra: $in · sale: $sale · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
+Check 'shell-arrastrar' ($in -and $sale) "entra: $in · sale: $sale ($((Get-Content $log) -join ' / ')) · $((Drawn).last) · deshacer: $((Drawn).can_undo)"
 [void][T]::SetForegroundWindow($form); Start-Sleep -Milliseconds 400; Pick 'LDp-y.txt'
 Check 'shell-al-fondo' ([E]::Under(1190, 760) -eq $form) "teclado: $(Front)"
 

@@ -18,6 +18,10 @@ thread_local! {
     static OPEN: RefCell<Option<IContextMenu>> = const { RefCell::new(None) };
 }
 
+pub(super) fn is_open() -> bool {
+    OPEN.with(|open| open.borrow().is_some())
+}
+
 pub(super) unsafe fn menu_message(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     if !matches!(msg, WM_INITMENUPOPUP | WM_DRAWITEM | WM_MEASUREITEM | WM_MENUCHAR) {
         return None;
@@ -67,8 +71,8 @@ pub(super) unsafe fn show(owner: HWND, paths: &[String], [x, y]: [i32; 2], exten
     let flags = CMF_NORMAL | CMF_CANRENAME | CMF_ITEMMENU | if extended { CMF_EXTENDEDVERBS } else { 0 };
     menu.QueryContextMenu(handle, 0, FIRST, 0x7FFF, flags).ok()?;
     // Sin estar delante, el menú no se cierra al pulsar fuera.
-    let _ = SetForegroundWindow(owner);
     OPEN.with(|open| *open.borrow_mut() = Some(menu.clone()));
+    let _ = SetForegroundWindow(owner);
     let picked = TrackPopupMenuEx(handle, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0, x, y, owner, None).0 as u32;
     OPEN.with(|open| *open.borrow_mut() = None);
     let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));

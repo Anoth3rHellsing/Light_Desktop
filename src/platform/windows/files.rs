@@ -9,7 +9,7 @@ use super::*;
 use crate::platform::{is_system_item, DeskDone, DeskHost, DeskKey, DeskOp, DeskWant, BIN, THIS_PC};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize};
 use std::sync::OnceLock;
 use windows::core::{implement, IUnknown, Ref, HRESULT};
 use windows::Win32::Storage::FileSystem::*;
@@ -199,6 +199,8 @@ impl Children {
 // Un hilo por operación
 // ---------------------------------------------------------------------------
 
+const HAND_BACK: u32 = WM_APP + 1;
+
 /// Devuelve el teclado al escritorio si lo tiene algo de esta operación (o nadie). Si el usuario se ha
 /// ido entretanto a otra ventana, allí se queda.
 pub(super) unsafe fn hand_back(owner: HWND) {
@@ -208,7 +210,7 @@ pub(super) unsafe fn hand_back(owner: HWND) {
         || GetWindow(front, GW_OWNER).is_ok_and(|parent| parent == owner)
         || GetWindowThreadProcessId(front, None) == GetCurrentThreadId();
     if ours {
-        focus_desktop(FOCUSED.load(Ordering::Relaxed));
+        take_focus(hwnd_of(FOCUSED.load(Ordering::Relaxed)));
     }
 }
 
@@ -217,6 +219,15 @@ unsafe extern "system" fn owner_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpara
     // haya detrás y la tecla siguiente ya no sería para el escritorio.
     if msg == WM_ENABLE && wparam.0 != 0 {
         hand_back(hwnd);
+    }
+    // Lo mismo si al cerrarse una suya Windows se lo da a esta, que no se ve. Con el menú abierto sí
+    // le toca tenerlo.
+    if msg == WM_ACTIVATE && wparam.0 & 0xFFFF != 0 {
+        let _ = PostMessageW(Some(hwnd), HAND_BACK, WPARAM(0), LPARAM(0));
+    }
+    if msg == HAND_BACK && !contextmenu::is_open() {
+        hand_back(hwnd);
+        return LRESULT(0);
     }
     match contextmenu::menu_message(msg, wparam, lparam) {
         Some(result) => result,
@@ -668,6 +679,19 @@ unsafe fn desk_key(vk: u16) -> Option<DeskKey> {
 
 unsafe extern "system" fn desk_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
     match msg {
+        // El teclado, en cuanto se pulsa y no al dibujar: en un equipo lento la tecla siguiente
+        // llegaría antes, y sería para la ventana que estuviera delante.
+        WM_MOUSEACTIVATE => {
+            let takes = HOST.get().is_none_or(|host| (host.takes_focus)());
+            TAKES.store(takes, Ordering::Relaxed);
+            if !takes {
+                return LRESULT(MA_NOACTIVATE as isize);
+            }
+        }
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN if TAKES.swap(true, Ordering::Relaxed) => {
+            FOCUSED.store(id_of(hwnd), Ordering::Relaxed);
+            take_focus(hwnd);
+        }
         WM_WINDOWPOSCHANGING if !PLACING.load(Ordering::Relaxed) => {
             let position = &mut *(lparam.0 as *mut WINDOWPOS);
             position.flags |= SWP_NOZORDER;
@@ -693,17 +717,14 @@ pub fn desktop_keys(typing: bool) -> Vec<DeskKey> {
 }
 
 /// El último escritorio en el que se ha pulsado.
-static FOCUSED: AtomicUsize = AtomicUsize::new(0);
+static FOCUSED: AtomicIsize = AtomicIsize::new(0);
+/// El clic que está llegando le da el teclado.
+static TAKES: AtomicBool = AtomicBool::new(true);
 
-/// Le da el teclado a la capa de escritorio, sin moverla del fondo.
-pub fn focus_desktop(monitor: usize) {
-    FOCUSED.store(monitor, Ordering::Relaxed);
-    unsafe {
-        if let Some(hwnd) = own_window(&desktop_title(monitor)) {
-            if GetForegroundWindow() != hwnd {
-                let _ = SetForegroundWindow(hwnd);
-            }
-        }
+/// Le da el teclado a una capa de escritorio, sin moverla del fondo.
+unsafe fn take_focus(hwnd: HWND) {
+    if GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
+        note("sin permiso para tomar el teclado".into());
     }
 }
 
@@ -762,7 +783,8 @@ struct Watch {
 impl Watch {
     fn new(folder: PathBuf) -> Option<Watch> {
         let what = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_ATTRIBUTES;
-        let handle = unsafe { FindFirstChangeNotificationW(&HSTRING::from(folder.as_path()), false, what) }.ok().filter(|handle| !handle.is_invalid())?;
+        let inside = folder.ends_with("$Recycle.Bin");
+        let handle = unsafe { FindFirstChangeNotificationW(&HSTRING::from(folder.as_path()), inside, what) }.ok().filter(|handle| !handle.is_invalid())?;
         Some(Watch { folder, handle })
     }
 }
@@ -779,7 +801,9 @@ fn folders_to_watch(want: DeskWant) -> Vec<PathBuf> {
     let mut folders = desktop_folders();
     if want.bin {
         let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_uppercase();
-        folders.extend(bin_folders().into_iter().filter(|folder| folder.to_string_lossy().to_uppercase().starts_with(&system)));
+        // La de todos, y lo de dentro: al vaciarla, Windows puede borrar y volver a crear la de este
+        // usuario, y de una carpeta borrada ya no avisa.
+        folders.push(PathBuf::from(format!("{system}\\$Recycle.Bin")));
     }
     folders
 }

@@ -409,6 +409,8 @@ pub struct DeskHost {
     pub want: Box<dyn Fn() -> DeskWant + Send + Sync>,
     /// La lista, cada vez que se vuelve a leer.
     pub items: Box<dyn Fn(Vec<crate::state::DesktopItem>) + Send + Sync>,
+    /// ¿Un clic en el escritorio le da el teclado?
+    pub takes_focus: Box<dyn Fn() -> bool + Send + Sync>,
     /// Hay que volver a dibujar el escritorio.
     pub wake: Box<dyn Fn() + Send + Sync>,
 }

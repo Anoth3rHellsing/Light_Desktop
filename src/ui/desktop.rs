@@ -330,13 +330,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let full = ui.max_rect();
     let ctx = ui.ctx().clone();
     let p = ui.painter().clone();
-    if ui.input(|i| i.pointer.any_pressed()) {
-        if shared.panel_monitor().is_some() {
-            // Ese clic solo cierra el panel rápido, que devuelve el teclado a quien lo tenía.
-            shared.close_panel("clic en el escritorio");
-        } else {
-            crate::platform::focus_desktop(monitor);
-        }
+    // Un clic en el escritorio cierra el panel rápido desde aquí (ver `takes_focus`).
+    if shared.panel_monitor().is_some() && ui.input(|i| i.pointer.any_pressed()) {
+        shared.close_panel("clic en el escritorio");
     }
 
     // --- Fondo ---------------------------------------------------------------------------
