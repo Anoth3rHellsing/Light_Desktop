@@ -96,7 +96,7 @@ function ShellLog() { (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell.
 
 # --- Probarlo: Explorer se va por las buenas, sin tocar el registro ---
 $manager = BuildApp 'Gestor' 'using System.Windows.Forms; class G { static void Main() { Application.Run(new Form { Text = "Gestor de prueba" }); } }'
-@{ first_run_done = $true; motion = $false; shell = @{ file_manager = $manager } } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'config.json') -Encoding utf8
+@{ first_run_done = $true; motion = $false; mcp = @{ allow_launch = $true }; shell = @{ file_manager = $manager } } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'config.json') -Encoding utf8
 $winlogon = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $before = (Get-ItemProperty $winlogon -ErrorAction SilentlyContinue).Shell
 Check 'antes manda Explorer' ([S]::Shell() -eq 'explorer') ([S]::Shell())
@@ -216,18 +216,22 @@ $on = Listed
 Check 'inicio: se apaga y se enciende con la marca de Windows' ($was.would_launch -and $off.disabled -and -not $off.would_launch -and $on.would_launch -and $mark.Count -eq 12 -and $mark[0] -eq 3) ("marca: " + (($mark | ForEach-Object { $_.ToString('x2') }) -join ' '))
 Remove-ItemProperty $run 'LDPrueba' -ErrorAction SilentlyContinue; Remove-ItemProperty $approved 'LDPrueba' -ErrorAction SilentlyContinue
 
-# --- Una caída en plena prueba: vuelve a levantarse solo ---
-$old = (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).pid
-Stop-Process -Id $old -Force
-Check 'caída en la prueba: el guardián lo relanza' (WaitFor { [S]::Shell() -eq 'LightDesktop' -and (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).pid -ne $old } 25) ([S]::Shell())
-Check 'tras la caída, la zona de trabajo es la buena' (WaitFor { (Area) -eq $own } 10) (Area)
-Start-Sleep -Seconds 3
-
 # --- Vuelta con el atajo: Explorer, y LightDesktop otra vez encima ---
 [S]::Chord(0x11, 0x12, 0x10, 0x45)
 Check 'el atajo devuelve Explorer' (WaitFor { [S]::Shell() -eq 'explorer' } 30) ([S]::Shell())
 Check 'tras la prueba, LightDesktop encima como antes' (WaitFor { [T]::Seen('LightDesktop Bar') } 40)
 Start-Sleep -Seconds 3
+Shot '8-vuelta'
+
+# --- Una caída en plena prueba la termina: Explorer, y LightDesktop encima ---
+Start-Process $Exe -ArgumentList '--shell-try'
+Check 'segunda prueba, desde la línea de órdenes' (WaitFor { [S]::Shell() -eq 'LightDesktop' } 45) ([S]::Shell())
+Start-Sleep -Seconds 4
+$old = (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).pid
+Stop-Process -Id $old -Force
+Check 'caída en la prueba: vuelve Explorer' (WaitFor { [S]::Shell() -eq 'explorer' } 40) ([S]::Shell())
+Check 'caída en la prueba: LightDesktop encima como antes' (WaitFor { [T]::Seen('LightDesktop Bar') -and [S]::Shell() -eq 'explorer' } 40)
+Check 'caída en la prueba: el registro sigue igual' ((Get-ItemProperty $winlogon -ErrorAction SilentlyContinue).Shell -eq $before)
 Dato 'shell.log' (ShellLog)
-Shot '9-vuelta'
+Shot '9-tras-caida'
 Finish

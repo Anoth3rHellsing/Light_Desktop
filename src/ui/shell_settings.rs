@@ -90,7 +90,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, edi
 
     if !shell.active {
         heading(ui, "Probarlo");
-        note(ui, "Cierra Explorer, con las carpetas que haya abiertas, y pone LightDesktop en su sitio hasta que se vuelva o se cierre la sesión. No deja nada cambiado.");
+        note(ui, "Cierra Explorer, con las carpetas que haya abiertas, y pone LightDesktop en su sitio hasta que se vuelva, se cierre la sesión o falle algo. No deja nada cambiado.");
         if hold_button(ui, &mut state.shell_ui.held, "Mantener pulsado para probarlo ahora", accent) {
             if let Err(err) = crate::shell::try_now(shared) {
                 state.system_message = Some((format!("No se pudo probar: {err}"), true));
