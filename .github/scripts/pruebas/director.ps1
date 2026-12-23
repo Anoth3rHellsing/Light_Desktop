@@ -68,14 +68,14 @@ Dato 'abrir-ms' $times
 
 # --- Un lector de pantalla ---
 OpenDirector
-Dato 'abierto-sin-lector' @{ mb = Mem; dibujo_ms = (State).ui.director_ms }
+Dato 'abierto-sin-lector' @{ mb = Mem; dibujo_ms = (State).ui.director_ms; lector = (State).ui.reader }
 $tab = HearFor { $_.kind -eq 'TabItem' -and $_.name -eq 'Biblioteca' }
 Check 'lector-pestanas' ($null -ne $tab) (Summary)
 $edit = Heard | Where-Object { $_.kind -eq 'Edit' -and $_.name -like 'Buscar*' } | Select-Object -First 1
 Check 'lector-buscador' ($null -ne $edit) $edit.name
 $focus = ''; $null = WaitFor { $script:focus = Focused; $script:focus -like 'Edit*Buscar*' } 10
 Check 'lector-foco-en-el-buscador' ($focus -like 'Edit*Buscar*') $focus
-Dato 'abierto-con-lector' @{ mb = Mem; dibujo_ms = (State).ui.director_ms; elementos = @(Heard).Count }
+Dato 'abierto-con-lector' @{ lector = (State).ui.reader; mb = Mem; dibujo_ms = (State).ui.director_ms; elementos = @(Heard).Count }
 if ($tab) {
     $clicked = try { ($tab.el.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke(); 'invocado' } catch { try { ($tab.el.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select(); 'elegido' } catch { "no se puede: $_" } }
     $rail = HearFor { $_.name -like 'Todas, *aplicaci*' } 10
@@ -112,6 +112,17 @@ Check 'escape-paso-a-paso' ($open -and $null -ne $back -and $closed) "vuelve al 
 Start-Sleep -Seconds 3
 $after = Idle 'cerrado-despues'
 Check 'cerrado-no-dibuja' ($idle -eq 0 -and $after -eq 0) "dibujos del Director en 10 s: $idle antes, $after después"
+
+# --- Lo mismo recorrido sin nadie escuchando y con un lector: lo que cuesta de verdad ---
+function Tour([bool]$reader) {
+    StartLightDesktop @{ performance = @{ low_end = $true } }
+    foreach ($tab in 'director', 'library', 'device', 'settings') { OpenDirector $tab; Start-Sleep -Seconds 2; if ($reader) { $null = HearFor { $_.kind -eq 'TabItem' } 10; $null = Heard }; $heard = (State).ui.reader; $ms = (State).ui.director_ms; CloseDirector; Start-Sleep -Milliseconds 500 }
+    Start-Sleep -Seconds 3
+    Dato "recorrido-$(if ($reader) { 'con' } else { 'sin' })-lector" @{ mb = Mem; lector = $heard; dibujo_ms = $ms; lector_tras_cerrar = (State).ui.reader }
+    $heard
+}
+$without = Tour $false; $with = Tour $true
+Check 'el-lector-solo-si-alguien-pregunta' (-not (@($without)[-1]) -and (@($with)[-1])) "sin: $(@($without)[-1]) · con: $(@($with)[-1])"
 
 # --- Tamaño del texto (Accesibilidad › Tamaño del texto) ---
 $key = 'HKCU:\Software\Microsoft\Accessibility'; $made = -not (Test-Path $key); if ($made) { New-Item $key -Force | Out-Null }
