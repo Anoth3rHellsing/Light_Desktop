@@ -92,14 +92,14 @@ impl UsageStore {
         list
     }
 
-    /// Últimos `n` días registrados: (etiqueta corta, segundos activos).
+    /// Últimos `n` días registrados: (día/mes, segundos activos).
     pub fn last_days(&self, n: usize) -> Vec<(String, f64)> {
         let mut list: Vec<(String, f64)> = self
             .days
             .iter()
             .rev()
             .take(n)
-            .map(|(k, v)| (k.get(5..).unwrap_or(k).replace('-', "/"), v.active_secs))
+            .map(|(k, v)| (k.get(5..).and_then(|rest| rest.split_once('-')).map_or_else(|| k.clone(), |(month, day)| format!("{day}/{month}")), v.active_secs))
             .collect();
         list.reverse();
         list
@@ -147,7 +147,7 @@ mod tests {
         assert_eq!(u.days.len(), KEEP_DAYS);
         assert!(u.days.contains_key("2026-01-45"));
         assert!(!u.days.contains_key("2026-01-01"));
-        assert_eq!(u.last_days(3).last().unwrap().0, "01/45");
+        assert_eq!(u.last_days(3).last().unwrap().0, "45/01");
     }
 
     #[test]

@@ -209,7 +209,7 @@ try {
     foreach ($y in [int]($h * 0.3), [int]($h * 0.5), [int]($h * 0.7)) { foreach ($x in 330, 340, 350, 360) { $c = $bmp.GetPixel($x, $y); $n++; if ($c.R + $c.G + $c.B -lt 30) { $dark++ } } }
     $bmp.Dispose()
     Check 'tema-de-contraste' ($set -and $dark -ge $n - 2) "puesto: $set · negro en $dark de $n puntos"
-} finally { $null = [HC]::Set($flags -band (-bnot 1)); $null = WaitFor { ([HC]::Get() -band 1) -eq 0 } 10 }
+} catch { Broken $_ } finally { $null = [HC]::Set($flags -band (-bnot 1)); $null = WaitFor { ([HC]::Get() -band 1) -eq 0 } 10 }
 CloseDirector; Start-Sleep -Seconds 2
 Check 'contraste-quitado' (([HC]::Get() -band 1) -eq 0)
 
