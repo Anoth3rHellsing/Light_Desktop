@@ -162,6 +162,12 @@ pub fn before_restart() {
     log("reinicio para usar la versión recién instalada");
 }
 
+/// La versión que no arrancaba se ha quitado: los intentos fallidos eran suyos.
+pub fn undone() {
+    write_early(0);
+    log("la versión nueva no arrancaba: vuelve la anterior");
+}
+
 /// Al terminar el proceso principal por las buenas: cerrar sesión o apagar no es una caída.
 pub fn on_exit() {
     if platform::session_ending() {
@@ -237,7 +243,10 @@ pub fn run_guard(pid: u32) -> i32 {
     }
     let intent = intent.as_deref();
     let shell_present = platform::instance_running() || platform::shell_window_exists();
-    let action = decide(intent, shell_present, read_early());
+    // Con una versión recién instalada no se rinde: al siguiente arranque vuelve la anterior.
+    let on_trial = crate::update::exe_path().map_or(false, |exe| crate::trial::pending(&exe));
+    let early = if on_trial { read_early().min(MAX_EARLY - 1) } else { read_early() };
+    let action = decide(intent, shell_present, early);
     if action != GuardAction::Leave {
         let _ = std::fs::remove_file(intent_path());
     }

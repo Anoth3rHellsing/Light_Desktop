@@ -344,6 +344,20 @@ fn startup_runner(shared: Arc<Shared>) {
     shared.repaint_all();
 }
 
+/// La versión recién instalada se da por buena cuando lleva un rato en marcha y dibujando.
+fn settle_trial(shared: &Shared, exe: &std::path::Path) {
+    while crate::trial::pending(exe) && !shared.quitting() {
+        std::thread::sleep(crate::trial::settled());
+        if shared.ui_beat.frames.load(Ordering::Relaxed) >= 2 {
+            crate::trial::confirm(exe);
+            if !crate::trial::pending(exe) {
+                crate::update::clean_leftovers(exe);
+            }
+            return;
+        }
+    }
+}
+
 /// Actualización automática. Duerme hasta la siguiente comprobación o hasta que se le pida una
 /// desde Ajustes: entre medias no hace nada.
 fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::update::Command>) {
@@ -354,8 +368,18 @@ fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::updat
     use std::sync::mpsc::RecvTimeoutError;
 
     let Some(exe) = update::exe_path() else { return };
-    // La versión anterior, si esta llegó por una actualización.
-    update::clean_leftovers(&exe);
+    // La versión anterior, si esta llegó por una actualización; mientras está a prueba, se guarda.
+    if crate::trial::pending(&exe) {
+        let (s, exe) = (shared.clone(), exe.clone());
+        spawn("ld-trial", move || settle_trial(&s, &exe));
+    } else {
+        update::clean_leftovers(&exe);
+    }
+    if let Some((version, true)) = crate::trial::rejected(&exe) {
+        let text = format!("Se cerraba al abrirse, así que ha vuelto la {}. Se instalará sola la siguiente que salga.", env!("CARGO_PKG_VERSION"));
+        shared.toast(&format!("La versión {version} no funciona en este equipo"), &text, ToastLevel::Warning, 20, Some(ToastLink::Tab(Tab::Settings)));
+        crate::trial::told(&exe, &version);
+    }
     // Con lo que hay ya instalado, aunque todavía no esté en uso.
     let mut current = Version::current();
     let mut pending: Option<String> = None;
@@ -394,7 +418,14 @@ fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::updat
             shared.repaint_all();
         };
         let source = update::Source::from_system();
-        let mut status = update::run(&source, &current, install, &exe, &|url, headers, max| crate::platform::http_get(url, headers, max), &publish);
+        let run = |install| update::run(&source, &current, install, &exe, &|url, headers, max| crate::platform::http_get(url, headers, max), &publish);
+        // La que no arrancó aquí no se vuelve a poner sola: solo si se pide.
+        let rejected = crate::trial::rejected(&exe).map(|(version, _)| version).filter(|_| command != Some(Command::Install));
+        let mut status = run(install && rejected.is_none());
+        let refused = rejected.is_some() && status.latest == rejected;
+        if install && !refused && status.phase == Phase::Available {
+            status = run(true);
+        }
         drop(source);
         match status.phase {
             Phase::Ready => {
@@ -404,7 +435,7 @@ fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::updat
                     shared.toast(&format!("LightDesktop {version} instalada"), "Entra en uso al reiniciar LightDesktop (Ajustes › Sistema).", ToastLevel::Success, 12, Some(ToastLink::Tab(Tab::Settings)));
                 }
             }
-            Phase::Available if before != Phase::Available => {
+            Phase::Available if before != Phase::Available && !refused => {
                 let version = status.latest.clone().unwrap_or_default();
                 shared.toast(&format!("Hay una versión nueva: {version}"), "Se instala desde Ajustes › Sistema.", ToastLevel::Info, 12, Some(ToastLink::Tab(Tab::Settings)));
             }

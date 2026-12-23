@@ -19,6 +19,7 @@ mod state;
 mod system;
 mod theme;
 mod toolkit;
+mod trial;
 mod ui;
 mod update;
 mod widgets;
@@ -76,6 +77,7 @@ fn main() {
             let code = args.get(1).and_then(|pid| pid.parse().ok()).map_or(2, shell::run_guard);
             std::process::exit(code);
         }
+        Some(trial::GUARD) => std::process::exit(trial::run_guard(&args[1..])),
         _ => {}
     }
 
@@ -240,6 +242,21 @@ fn main() {
         return;
     }
 
+    // Recién actualizado: si la versión nueva no consigue arrancar, vuelve la anterior.
+    let exe = update::exe_path().unwrap_or_default();
+    let on_trial = trial::on_start(&exe);
+    if on_trial == trial::Start::Undone {
+        shell::undone();
+        let mut again: Vec<&str> = args.iter().map(String::as_str).collect();
+        if let Some(at) = again.iter().position(|a| *a == update::AFTER_UPDATE) {
+            again.drain(at..(at + 2).min(again.len()));
+        }
+        let pid = std::process::id().to_string();
+        again.extend([update::AFTER_UPDATE, &pid]);
+        platform::spawn_detached(&exe, &again);
+        std::process::exit(shell::EXIT_CODE);
+    }
+
     let demo = has("--demo");
     let touch_shell = !has("--no-shell");
 
@@ -253,6 +270,8 @@ fn main() {
     }
     if shell_mode {
         platform::hide_minimized_windows();
+    } else if on_trial == trial::Start::Trying {
+        trial::spawn_guard(&exe, &args);
     }
 
     // Si algo revienta, la barra de Windows no puede quedarse escondida.
@@ -324,11 +343,13 @@ fn main() {
     mcp::close(&shared);
     if let Err(err) = result {
         // En modo shell no se bloquea aquí con un cuadro de diálogo: el guardián ya está relanzando.
-        if !shell_mode {
+        // Tampoco con una versión a prueba: se vuelve a intentar o vuelve la anterior.
+        if !shell_mode && on_trial != trial::Start::Trying {
             platform::show_error(&format!("LightDesktop no pudo iniciar la interfaz gráfica:\n{err}"));
         }
         std::process::exit(1);
     }
+    trial::closed_well(&exe);
     if shell_mode {
         shell::on_exit();
         // Nunca 0 (ver `shell::EXIT_CODE`); qué pasa ahora lo decide el guardián.

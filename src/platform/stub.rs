@@ -722,11 +722,12 @@ pub fn set_update_token(token: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) {
+pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) -> bool {
     let started = std::time::Instant::now();
     while std::path::Path::new(&format!("/proc/{pid}")).exists() && started.elapsed() < timeout {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    !std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
 pub fn show_error(message: &str) {
