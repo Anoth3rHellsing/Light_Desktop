@@ -153,8 +153,9 @@ pub(super) unsafe fn set_work_area(monitor: RECT, mut area: RECT) -> bool {
     if current == area {
         return true;
     }
-    // Windows aplica el cambio al monitor que contiene el rectángulo y recoloca las ventanas.
-    SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut area as *mut RECT as *mut c_void), SPIF_SENDCHANGE).is_ok()
+    // Windows aplica el cambio al monitor que contiene el rectángulo. El 1 le pide que recoloque las
+    // ventanas ya maximizadas, que si no se quedan donde estaban.
+    SystemParametersInfoW(SPI_SETWORKAREA, 1, Some(&mut area as *mut RECT as *mut c_void), SPIF_SENDCHANGE).is_ok()
 }
 
 /// Modo shell: el hueco de la barra lo reservaba Explorer (las AppBar son cosa suya). Sin él se

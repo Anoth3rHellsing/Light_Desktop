@@ -13,9 +13,15 @@ public static class Z {
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     // ¿Está `a` por encima de `b`?
     public static bool Above(IntPtr a, IntPtr b) { for (IntPtr h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero; h = GetWindow(h, 2)) { if (h == a) return true; if (h == b) return false; } return false; }
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint how);
+    public static IntPtr Under(int x, int y) { return GetAncestor(WindowFromPoint((long)y << 32 | (uint)x), 2); }
+    // La consola de la máquina tapa parte del escritorio: se minimiza y vuelve al acabar.
+    public static void Show(IntPtr h, bool on) { ShowWindow(h, on ? 4 : 7); }
 }
 "@
-# Tres iconos de colores lisos. Cada 0,2 s apunta dónde le dicen que está cada uno, y siempre, quién recibe un clic.
+# Dos iconos de colores lisos (con los de la máquina, los que caben sin desplegar la bandeja). Cada 0,2 s apunta dónde le dicen que está cada uno, y siempre, quién recibe un clic.
 $tray = BuildApp 'Iconos' @'
 using System; using System.Drawing; using System.IO; using System.Reflection; using System.Runtime.InteropServices; using System.Windows.Forms;
 static class P {
@@ -26,8 +32,8 @@ static class P {
     static object Field(NotifyIcon i, string name) { return typeof(NotifyIcon).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(i); }
     [STAThread] static void Main(string[] a) {
         SetProcessDpiAwarenessContext(new IntPtr(-4));
-        var colors = new[] { Color.FromArgb(230, 0, 200), Color.FromArgb(0, 200, 60), Color.FromArgb(240, 160, 0) }; var icons = new NotifyIcon[3];
-        for (int n = 0; n < 3; n++) {
+        var colors = new[] { Color.FromArgb(230, 0, 200), Color.FromArgb(0, 200, 60) }; var icons = new NotifyIcon[2];
+        for (int n = 0; n < 2; n++) {
             var bmp = new Bitmap(32, 32); using (var g = Graphics.FromImage(bmp)) g.Clear(colors[n]);
             int me = n; icons[n] = new NotifyIcon { Icon = Icon.FromHandle(bmp.GetHicon()), Text = "Color " + n, Visible = true };
             icons[n].MouseUp += (s, e) => File.AppendAllText(a[0], me + " " + e.Button + "\n");
@@ -87,18 +93,18 @@ function CheckTray([string]$name, [double]$zoom) {
     $log = Join-Path $Out 'clics.txt'; $file = Join-Path $Out 'sitios.txt'; Remove-Item $log, $file -ErrorAction SilentlyContinue
     $p = Start-Process $tray -ArgumentList "`"$log`"", "`"$file`"" -PassThru
     [T]::Move(960, 700)
-    $colors = @(@(230, 0, 200), @(0, 200, 60), @(240, 160, 0)); $size = "$(26 * $zoom)x$(32 * $zoom)"
+    $colors = @(@(230, 0, 200), @(0, 200, 60)); $size = "$(26 * $zoom)x$(32 * $zoom)"
     # El dibujo mide 16 puntos y va en el centro de su sitio: sus cuatro esquinas, del color; por fuera, no.
     $see = {
         $script:said = "$(Get-Content $file -Raw -ErrorAction SilentlyContinue)".Trim(); $script:places = @($script:said -split ' ')
-        if ($places.Count -ne 3 -or $places -contains 'no') { return $false }
+        if ($places.Count -ne 2 -or $places -contains 'no') { return $false }
         # Hasta que la barra se queda con la bandeja contesta Explorer, y sus sitios no están en ella.
         $b = BarNow; $script:wrong = foreach ($place in $places) { $r = [int[]]($place -split ','); if ($r[0] -lt 9 -or $r[2] -gt 1911 -or $r[1] -lt $b[1] -or $r[3] -gt $b[3]) { "$place no está en la barra ($($b -join ','))" } }
         if ($script:wrong) { return $false }
         $bmp = [System.Drawing.Bitmap]::new(1920, $b[3] - $b[1]); $g = [System.Drawing.Graphics]::FromImage($bmp)
         try {
             $g.CopyFromScreen(0, $b[1], 0, 0, $bmp.Size)
-            $script:wrong = for ($n = 0; $n -lt 3; $n++) {
+            $script:wrong = for ($n = 0; $n -lt 2; $n++) {
                 $r = [int[]]($places[$n] -split ','); if ("$($r[2] - $r[0])x$($r[3] - $r[1])" -ne $size) { "el $n mide $($r[2] - $r[0])x$($r[3] - $r[1]), no $size" }
                 $x = ($r[0] + $r[2]) / 2; $y = ($r[1] + $r[3]) / 2 - $b[1]; $half = 8 * $zoom
                 foreach ($corner in @(-1, -1), @(1, -1), @(-1, 1), @(1, 1)) {
@@ -115,15 +121,15 @@ function CheckTray([string]$name, [double]$zoom) {
     $ok = WaitFor $see 15; Shot "bandeja-$name"
     Check "bandeja-$name-sitio" $ok "$said · $($wrong -join ' · ')"
     $got = @()
-    if ($places.Count -eq 3 -and $places -notcontains 'no') {
-        foreach ($n in 0..2) {
+    if ($places.Count -eq 2 -and $places -notcontains 'no') {
+        foreach ($n in 0, 1, 1) {
             $r = [int[]]($places[$n] -split ','); $at = @([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)); $want = @(Get-Content $log -ErrorAction SilentlyContinue).Count
-            if ($n -lt 2) { [T]::Click($at[0], $at[1]) } else { [T]::RightClick($at[0], $at[1]) }
+            if ($want -lt 2) { [T]::Click($at[0], $at[1]) } else { [T]::RightClick($at[0], $at[1]) }
             [void](WaitFor { @(Get-Content $log -ErrorAction SilentlyContinue).Count -gt $want } 5)
         }
         $got = @(Get-Content $log -ErrorAction SilentlyContinue)
     }
-    Check "bandeja-$name-clics" (($got -join ', ') -eq '0 Left, 1 Left, 2 Right') ($got -join ', ')
+    Check "bandeja-$name-clics" (($got -join ', ') -eq '0 Left, 1 Left, 1 Right') ($got -join ', ')
     Stop-Process -Id $p.Id -Force; [T]::Move(960, 700)
 }
 
@@ -171,14 +177,19 @@ try {
     Check 'reposo' ($large.barra -le $plain.barra -and $large.escritorio -le $plain.escritorio) "dibujos en 12 s: al 100, $($plain.barra) de la barra y $($plain.escritorio) del escritorio; al 225, $($large.barra) y $($large.escritorio)"
     Check 'reposo-director' ($largeOpen.director -le $plainOpen.director) "al 100, $($plainOpen.director) dibujos en 12 s; al 225, $($largeOpen.director)"
     Mark 'reposo'
+    # Con LowEnd la barra se aparta del todo a pantalla completa: lo demás se mira sin él.
+    $quiet.performance.low_end = $false; StartLightDesktop $quiet
     CheckTray 'arriba' 1.5; CheckReveal 'arriba' 66; CheckZoomed 'arriba' @(@(225, 66), @(100, 44), @(225, 66))
     Mark 'arriba'
     # --- Un archivo del escritorio, a una carpeta: con el texto cambiado en marcha, cada icono está en otro sitio ---
     TextTo 100 44; TextTo 150 66
     function At([string]$name) { $r = ((State).shell.desktop.drawn.icons | Where-Object name -like "$name*" | Select-Object -First 1).rect; if ($r) { , @([int](($r[0] + $r[2]) / 2), [int](($r[1] + $r[3]) / 2)) } }
     Start-Sleep -Seconds 1; $from = At 'LDt-suelto'; $to = At 'LDt-carpeta'
+    # Lo que tape alguno de los dos, a un lado mientras tanto.
+    $aside = @(foreach ($at in $from, $to) { if ($at) { $over = [Z]::Under($at[0], $at[1]); if ($over -ne [T]::ByTitle('LightDesktop Desktop')) { [Z]::Show($over, $false); $over; Start-Sleep -Milliseconds 600 } } })
     if ($from -and $to) { [T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0], $to[1]); Start-Sleep -Milliseconds 600; Shot 'soltar'; [T]::Release() }
     Check 'soltar-en-carpeta' (WaitFor { Test-Path (Join-Path $folder 'LDt-suelto.txt') } 8) "de $($from -join ',') a $($to -join ',')"
+    foreach ($over in $aside) { [Z]::Show($over, $true) }
 
     # --- Con la barra abajo ---
     SetText 225; $bottom = $true; $quiet.bar.position = 'bottom'; StartLightDesktop $quiet
