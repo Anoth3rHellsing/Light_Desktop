@@ -48,6 +48,10 @@ public static class S {
     [StructLayout(LayoutKind.Sequential)] struct Bar { public int size; public IntPtr h; public uint msg, edge; public int l, t, r, b; public IntPtr p; }
     [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint m, ref Bar b);
     // Las barras de Windows y si están en «ocultar automáticamente».
+    // «Ocultar automáticamente» de las barras de Windows, y una barra ajena escondida abajo en el principal.
+    public static void Hide(bool on) { var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)), h = FindWindowW("Shell_TrayWnd", null), p = new IntPtr(on ? 1 : 2) }; SHAppBarMessage(10, ref bar); }
+    public static bool Claim(IntPtr h, bool on) { var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)), h = h, edge = 3, p = new IntPtr(on ? 1 : 0) }; return SHAppBarMessage(8, ref bar) != IntPtr.Zero; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
     public static string Trays() {
         var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)) }; var text = "estado " + SHAppBarMessage(4, ref bar);
         EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd")) { var r = new int[4]; GetWindowRect(h, r); text += " · " + s + " " + string.Join(",", r) + (IsWindowVisible(h) ? " a la vista" : ""); } return true; }, IntPtr.Zero);
@@ -312,7 +316,14 @@ Arrange @((Mon $real 0 0 1920 1080 150), (Mon $left 0 -900 1600 900 125), (Mon $
 CheckPlaces 'vuelve'; CheckPixels 'vuelve'; ShotAll 'vuelve' -Each; Mark 'quitar y poner'
 
 # Con la barra solo en el principal, los demás quedan enteros para las ventanas.
+# Y con la barra escondida de otro programa abajo: a Explorer no le deja esconder la suya y saca un
+# mensaje, que LightDesktop tiene que cerrar.
+CloseLightDesktop; [S]::Hide($false); $form = [System.Windows.Forms.Form]::new(); $form.ShowInTaskbar = $false; $form.Show()
+$claimed = [S]::Claim($form.Handle, $true)
 StartLightDesktop @{ bar = @{ all_monitors = $false } }; $bottom = $false; $all = $false
+$out = 0; $calm = 0; foreach ($i in 1..60) { Look; if ($script:messages) { $out++; $calm = 0 } else { $calm++ }; if ($calm -ge 20) { break }; Start-Sleep -Milliseconds 200 }
+Check 'mensaje-de-explorer' ($claimed -and $calm -ge 20) "barra ajena: $claimed · a la vista en $out miradas de 0,2 s · $($script:messages -join ', ')"
+[void][S]::Claim($form.Handle, $false); $form.Close(); $script:seen = $null; [S]::Hide($true)
 CheckPlaces 'solo-principal'; CheckZoomed 'maximizada-solo-principal'; CheckPixels 'solo-principal'; ShotAll 'solo-principal'; $all = $true
 
 # --- Como shell, la zona de trabajo la reserva LightDesktop ---

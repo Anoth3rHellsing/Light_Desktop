@@ -676,8 +676,10 @@ unsafe fn check_gap(bar: &mut BarState, placement: &BarPlacement, bounds: &RECT)
         dismiss_autohide_notice();
     }
     // Al cambiar de monitor principal, Explorer saca a veces sus barras del modo «ocultar
-    // automáticamente» y vuelven a guardarse sitio aunque no se vean.
-    let lost = placement.native_hidden && NATIVE.lock().original_autohide.is_some() && !taskbar_autohide();
+    // automáticamente» y vuelven a guardarse sitio aunque no se vean. El modo es de todas a la vez: se
+    // ocupa solo la barra del principal, y sin insistir, que cada negativa es otro mensaje.
+    let primary = bounds.left == 0 && bounds.top == 0;
+    let lost = primary && bar.fixes.1 < 2 && placement.native_hidden && NATIVE.lock().original_autohide.is_some() && !taskbar_autohide();
     if !(ours || theirs || lost) || bar.fixes.1 >= GAP_FIXES {
         bar.checks = (done + 1 < GAP_CHECKS).then_some((done + 1, next));
         return;
