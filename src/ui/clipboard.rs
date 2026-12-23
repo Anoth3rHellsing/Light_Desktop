@@ -136,6 +136,8 @@ pub struct ClipboardUi {
     retaken: u32,
     had_focus: bool,
     away: Option<Instant>,
+    /// La última vez que se pulsó el ratón.
+    pressed: Option<Instant>,
     /// El elegido. Va por identidad: copiar algo con la ventana abierta no cambia de elemento.
     selected: u64,
     /// Hay que llevar la lista hasta el elegido.
@@ -167,16 +169,20 @@ fn settle(ctx: &egui::Context, shared: &Shared, state: &mut ClipboardUi, open: O
         PanelFocus::Own => {
             state.had_focus = true;
             state.away = None;
-            platform::mouse_pressed(); // los clics de dentro no cuentan
+            // Al pulsar fuera, el clic se puede ver antes que el cambio de foco.
+            if platform::mouse_pressed() {
+                state.pressed = Some(Instant::now());
+            }
         }
         PanelFocus::Moving => {}
         focus => {
-            let pressed = platform::mouse_pressed();
+            let pressed = platform::mouse_pressed() || state.pressed.is_some_and(|at| at.elapsed() < Duration::from_millis(500));
             let away = state.away.get_or_insert_with(Instant::now).elapsed();
             // Recién abierta y sin que nadie haya pulsado nada, o si el foco se lo ha quedado la
             // barra por su cuenta, no es que se haya ido a otra cosa.
             let stolen = focus == PanelFocus::Lost || (state.retaken < 3 && open.at.elapsed() < Duration::from_secs(2));
-            if pressed || (!stolen && away > AWAY) {
+            // El escritorio solo se queda el foco con un clic, que a veces ni le llega.
+            if pressed || focus == PanelFocus::Desktop || (!stolen && away > AWAY) {
                 shared.close_clipboard("otra ventana delante", false);
                 return false;
             }

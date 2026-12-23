@@ -41,6 +41,12 @@ function WaitFor([scriptblock]$condition, [int]$seconds = 20) {
     for ($i = 0; $i -lt $seconds * 20; $i++) { [System.Windows.Forms.Application]::DoEvents(); if ($i % 5 -eq 0 -and (& $condition)) { return $true }; Start-Sleep -Milliseconds 50 }
     return $false
 }
+# Un clic en el Director, y a esperar a que lo haya dibujado: sin gráfica cada dibujo tarda, y dos clics
+# en el mismo fotograma son uno.
+function ClickUi([int]$x, [int]$y) {
+    $f = (State).ui.director_frames; [T]::Move($x - 5, $y); [T]::Click($x, $y)
+    [void](WaitFor { (State).ui.director_frames -gt $f + 2 } 4); Rest 700
+}
 function Rest([int]$ms) { for ($i = 0; $i -lt $ms / 50; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 } }
 $clips = [System.Windows.Forms.Clipboard]
 $text = 'Texto de prueba'; $director = 'LightDesktop Director'; $history = 'LightDesktop Portapapeles'; $capture = 'LightDesktop Captura'
@@ -99,8 +105,8 @@ LanguageCell 'explorer-idioma-en-la-barra' 1810
 Shot 'teclado-explorer-idioma'
 # Apagada desde Ajustes, sin reiniciar: vuelve el menú Inicio.
 ToFront $text; [K]::WinTap(60); [void](WaitFor { [T]::Seen($director) } 5); Start-Sleep -Seconds 1
-[T]::Click(1302, 38); Start-Sleep -Seconds 1; [T]::Click(190, 264); Start-Sleep -Seconds 1; Shot 'teclado-explorer-ajustes'
-[T]::Click(363, 180); $off = WaitFor { $null -eq (Key 'win') } 5
+ClickUi 1302 38; ClickUi 190 264; Shot 'teclado-explorer-ajustes'
+ClickUi 363 180; $off = WaitFor { $null -eq (Key 'win') } 5
 [T]::Tap(0x1B); [void](Gone $director); ToFront $text; [K]::WinTap(60); $start = WaitFor { StartMenu } 5
 Check 'explorer-se-apaga' ($off -and $start -and -not [T]::Seen($director)) "quitado: $off · sale Inicio: $start"
 [T]::Tap(0x1B); Start-Sleep -Milliseconds 500
@@ -171,7 +177,7 @@ Check 'devuelve-la-imagen' ($open -and $same -and $img.Width -eq 320 -and $img.H
 $open = OpenHistory; [T]::Tap(0x1B); $esc = (Gone $history) -and (Front $text)
 $again = OpenHistory; Press $WIN, 0x56; $twice = (Gone $history) -and (Front $text)
 $third = OpenHistory; [T]::Click(1500, 900); $out1 = Gone $history
-Check 'se-cierra' ($open -and $esc -and $again -and $twice -and $third -and $out1) "Esc: $esc · Win+V: $twice · clic fuera: $out1 · $((Clips).closed)"
+Check 'se-cierra' ($open -and $esc -and $again -and $twice -and $third -and $out1) "Esc: $esc · Win+V: $twice · abre: $third, clic fuera: $out1 · $((Clips).closed)"
 $n = (Clips).items; $open = OpenHistory; [T]::Tap(0x2E); $one = WaitFor { (Clips).items -eq $n - 1 } 4
 [T]::Tap(0x09); [T]::Tap(0x0D); $all = WaitFor { (Clips).items -eq 0 } 4; Start-Sleep -Milliseconds 600; Shot 'teclado-portapapeles-vacio'
 Check 'borra-uno-y-todo' ($open -and $one -and $all) "de $n a $($n - 1), y a $((Clips).items)"
@@ -192,11 +198,11 @@ Check 'captura-zona' ($done -and $img.Width -eq 300 -and $img.Height -eq 200 -an
 Start-Sleep -Milliseconds 500; Shot 'teclado-captura-aviso'
 
 # --- Un atajo apagado desde Ajustes, sin reiniciar ---
-ToFront $text; [K]::WinTap(60); [void](WaitFor { [T]::Seen($director) } 5); Start-Sleep -Seconds 1
-[T]::Click(1302, 38); Start-Sleep -Seconds 1; [T]::Click(190, 264); Start-Sleep -Seconds 1; [T]::Click(380, 589)
+$k = (State).shell.keys; ToFront $text; [K]::WinTap(60); $shown = WaitFor { [T]::Seen($director) } 5; Start-Sleep -Seconds 1; $k2 = (State).shell.keys
+ClickUi 1302 38; ClickUi 190 264; ClickUi 380 589
 $off = WaitFor { $null -eq (Key 'minimize') } 5; Start-Sleep -Milliseconds 600; Shot 'teclado-ajustes'
 [T]::Tap(0x1B); [void](Gone $director); ToFront $text; Press $WIN, 0x4D; Start-Sleep -Seconds 1; $still = -not [K]::IsIconic((Win $text))
-Check 'apagar-un-atajo' ($off -and $still -and (Key 'desktop').registered) "Win+M quitado: $off · no minimiza: $still · Win+D sigue: $((Key 'desktop').registered)"
+Check 'apagar-un-atajo' ($off -and $still -and (Key 'desktop').registered) "Director: $shown (Win bajó $($k2.win_down - $k.win_down), sola $($k2.win_taps - $k.win_taps); $((State).ui.director_ms) ms por dibujo) · Win+M quitado: $off · no minimiza: $still · Win+D sigue: $((Key 'desktop').registered)"
 
 # --- Como estaba ---
 Get-Process TextoLD, OtraLD -ErrorAction SilentlyContinue | Stop-Process -Force
