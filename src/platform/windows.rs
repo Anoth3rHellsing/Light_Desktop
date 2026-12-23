@@ -449,9 +449,8 @@ pub fn set_native_taskbar_hidden(hidden: bool) {
                 if peeking && Some(taskbar) == primary {
                     continue;
                 }
-                // Sin esperar a Explorer, que al cambiar los monitores tarda en contestar.
                 if IsWindowVisible(taskbar).as_bool() {
-                    let _ = ShowWindowAsync(taskbar, SW_HIDE);
+                    hide_taskbar(taskbar);
                 }
             }
         } else if native.hidden || native.original_autohide.is_some() {
@@ -469,12 +468,20 @@ unsafe fn hide_shown_taskbar(hwnd: HWND) -> bool {
     if !primary && class != "Shell_SecondaryTrayWnd" {
         return false;
     }
-    let native = NATIVE.lock();
-    let hide = native.hidden && !(native.peeking && primary);
+    let hide = {
+        let native = NATIVE.lock();
+        native.hidden && !(native.peeking && primary)
+    };
     if hide {
-        let _ = ShowWindowAsync(hwnd, SW_HIDE);
+        hide_taskbar(hwnd);
     }
     hide
+}
+
+/// Se espera a que Explorer lo haga: recolocando los monitores atiende antes lo que se le envía que
+/// lo que se le deja en la cola (medido: la mitad de tiempo a la vista). Colgado, no se le espera.
+unsafe fn hide_taskbar(hwnd: HWND) {
+    let _ = if IsHungAppWindow(hwnd).as_bool() { ShowWindowAsync(hwnd, SW_HIDE) } else { ShowWindow(hwnd, SW_HIDE) };
 }
 
 /// Devuelve la barra de Windows a como estaba. También sirve de salida de emergencia (`--restore`).
