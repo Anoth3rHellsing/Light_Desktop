@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::platform::{is_system_item, DeskDone, DeskHost, DeskKey, DeskOp, DeskWant, BIN, THIS_PC};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize};
 use std::sync::OnceLock;
@@ -18,6 +18,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::*;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Shell::Common::{ITEMIDLIST, STRRET};
 
 // ---------------------------------------------------------------------------
@@ -85,10 +86,17 @@ fn bin_folders() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Basta encontrar una ficha: preguntárselo a Windows las cuenta todas, y puede haber miles.
+/// Basta encontrar algo con su ficha: preguntárselo a Windows las cuenta todas, y puede haber miles.
+/// Una ficha (`$I…`) sin su archivo (`$R…`) no cuenta: Windows deja alguna al restaurar.
 fn bin_has_something() -> bool {
-    bin_folders().iter().filter_map(|dir| std::fs::read_dir(dir).ok()).any(|entries| {
-        entries.flatten().any(|entry| entry.file_name().to_string_lossy().to_uppercase().starts_with("$I"))
+    bin_folders().iter().any(|dir| {
+        std::fs::read_dir(dir).is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let card = name.get(..2).is_some_and(|start| start.eq_ignore_ascii_case("$I"));
+                card && dir.join(format!("$R{}", &name[2..])).symlink_metadata().is_ok()
+            })
+        })
     })
 }
 
@@ -214,6 +222,23 @@ pub(super) unsafe fn hand_back(owner: HWND) {
     }
 }
 
+thread_local! {
+    /// La última ventana que ha estado delante, si era la del progreso de una operación nuestra.
+    static PROGRESS: Cell<isize> = const { Cell::new(0) };
+}
+
+/// Al terminar, la ventana de progreso de Windows desaparece y el teclado pasa a la que haya detrás,
+/// que nunca es el escritorio: la tecla siguiente se la llevaría otro programa. Si sigue a la vista
+/// es que el usuario se ha ido a otra ventana, y allí se queda.
+unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
+    let own = pid_of(hwnd) == GetCurrentProcessId();
+    let progress = own && class_of(hwnd) == "OperationStatusWindow";
+    let before = PROGRESS.replace(if progress { id_of(hwnd) } else { 0 });
+    if before != 0 && !own && !IsWindowVisible(hwnd_of(before)).as_bool() && GetForegroundWindow() == hwnd {
+        take_focus(hwnd_of(FOCUSED.load(Ordering::Relaxed)));
+    }
+}
+
 unsafe extern "system" fn owner_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // Una pregunta de Windows está a punto de cerrarse: si no, el teclado pasaría a la ventana que
     // haya detrás y la tecla siguiente ya no sería para el escritorio.
@@ -268,6 +293,7 @@ fn on_own_thread(name: &str, work: impl FnOnce(HWND) -> Box<dyn FnMut() -> bool>
         let _ = SHCreateThreadRef(&mut *running, &mut thread_ref);
         let _ = SHSetThreadRef(thread_ref.as_ref());
         let owner = owner_window();
+        let hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_front), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut settled = work(owner);
         let ended = Instant::now();
         let mut done = false;
@@ -283,6 +309,7 @@ fn on_own_thread(name: &str, work: impl FnOnce(HWND) -> Box<dyn FnMut() -> bool>
             MsgWaitForMultipleObjectsEx(None, wait.as_millis() as u32, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             pump_messages();
         }
+        let _ = UnhookWinEvent(hook);
         let _ = DestroyWindow(owner);
         let _ = SHSetThreadRef(None);
         drop(thread_ref);
