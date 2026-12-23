@@ -576,6 +576,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                 let beat = &shared.ui_beat;
                 state["ui"] = json!({
                     "frames": beat.frames.load(Relaxed),
+                    "rastro": eframe::RASTRO.lock().map(|all| all.iter().cloned().collect::<Vec<_>>()).unwrap_or_default(),
                     "logic": beat.logic.load(Relaxed),
                     "idle_ms": beat.last_frame.lock().elapsed().as_millis() as u64,
                     "minimized": beat.minimized.load(Relaxed),

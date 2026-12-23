@@ -235,6 +235,7 @@ impl<T: WinitApp> WinitAppWrapper<T> {
                         // busy-loops a whole CPU core.
                         // See https://github.com/emilk/egui/issues/8326.
                         window.request_redraw();
+                        crate::rastro(format!("pide {window_id:?}"));
                         self.windows_redraw_deadlines
                             .entry(*window_id)
                             .or_insert(now + MISSED_REDRAW_TIMEOUT);
@@ -280,6 +281,7 @@ impl<T: WinitApp> WinitAppWrapper<T> {
             // `handle_event_result` re-enters `check_redraw_requests`, which may already
             // have handled this window, so only run it if the deadline is still there:
             if self.windows_redraw_deadlines.remove(&window_id).is_some() {
+                crate::rastro(format!("tarde {window_id:?}"));
                 log::trace!("RedrawRequested is overdue for {window_id:?}: running logic only");
                 let event_result =
                     self.winit_app

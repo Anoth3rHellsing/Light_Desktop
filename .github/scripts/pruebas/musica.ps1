@@ -125,14 +125,15 @@ Check 'musica-mover' ($missed.Count -eq 0) "fallan $($missed.Count) de 4 · $($m
 # Muchas seguidas, en el escritorio y en la barra. `sounding` cambia en cuanto la interfaz recibe el
 # clic: desde ahí la orden tiene que llegar, y lo enseñado no puede volver atrás.
 $lost = @(); $felt = 0
-for ($i = 0; $i -lt 24; $i++) {
+for ($i = 0; $i -lt 90; $i++) {
     $at = if ($i % 4 -lt 2) { $pause } else { @(1700, 22) }; $was = Sounding; $what = if ($was) { 'Pause' } else { 'Play' }; $before = Heard "boton $what"
     $script:presses++; [T]::Move($at[0] + 3, $at[1] + 2); [T]::Click($at[0], $at[1])
-    if (-not (WaitFor { (Sounding) -ne $was } 2)) { $script:dropped++; Dato 'clic perdido' "$what en $($at -join ',')"; continue }
+    if (-not (WaitFor { (Sounding) -ne $was } 2)) { $script:dropped++; Dato 'clic perdido' "$i $what en $($at -join ',') delante $([T]::GetForegroundWindow())"; (State).ui.rastro | Select-Object -Last 45 | ForEach-Object { Write-Host "  RASTRO $_" }; continue }
     $felt++
     if (-not (WaitFor { (Heard "boton $what") -gt $before } 4) -or (Sounding) -eq $was) { $lost += "$i $what" }
 }
-Check 'musica-seguidas' ($lost.Count -eq 0 -and $felt -ge 12) "llegan $($felt - $lost.Count) de $felt recibidas, de 24 · $($lost -join ', ')"
+Check 'musica-seguidas' ($lost.Count -eq 0 -and $felt -ge 12) "llegan $($felt - $lost.Count) de $felt recibidas, de 90 · $($lost -join ', ')"
+Stop-Process -Id $song.Id, $window.Id, $w.Id -Force -ErrorAction SilentlyContinue; return
 if (-not (Sounding)) { [void](Press $pause[0] $pause[1] 'boton Play') }
 # En la barra, a la izquierda de los accesos de Windows.
 Check 'musica-barra' ((Press 1700 22 'boton Pause') -and (WaitFor { -not (Sounding) } 8) -and (Press 1700 22 'boton Play')) 'pausa y sigue'

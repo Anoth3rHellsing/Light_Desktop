@@ -626,6 +626,7 @@ impl WgpuWinitRunning<'_> {
             return Ok(EventResult::Wait);
         };
 
+        crate::rastro(format!("turno {viewport_id:?} {window_id:?} {mode:?}"));
         profiling::finish_frame!();
 
         let Self {
@@ -972,6 +973,10 @@ impl WgpuWinitRunning<'_> {
         // AppKit can emit `Moved` events during top/left live resize because the window origin
         // changes along with the content size. Treat those as part of live resize on macOS.
         //
+        if !matches!(event, winit::event::WindowEvent::CursorMoved { .. } | winit::event::WindowEvent::RedrawRequested) {
+            let said: String = format!("{event:?}").chars().take(110).collect();
+            crate::rastro(format!("llega {viewport_id:?} {said}"));
+        }
         // See: https://github.com/emilk/egui/issues/903
         let event_keeps_resize_active = matches!(event, winit::event::WindowEvent::Resized(_))
             || (cfg!(target_os = "macos") && matches!(event, winit::event::WindowEvent::Moved(_)));

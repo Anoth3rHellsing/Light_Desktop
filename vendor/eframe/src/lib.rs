@@ -620,3 +620,13 @@ impl core::fmt::Display for Error {
 
 /// Short for `Result<T, eframe::Error>`.
 pub type Result<T = (), E = Error> = core::result::Result<T, E>;
+
+/// Diagnóstico temporal.
+pub static RASTRO: std::sync::Mutex<std::collections::VecDeque<String>> = std::sync::Mutex::new(std::collections::VecDeque::new());
+pub fn rastro(what: String) {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let at = START.get_or_init(std::time::Instant::now).elapsed().as_millis();
+    let mut all = RASTRO.lock().unwrap();
+    all.push_back(format!("{at} {what}"));
+    if all.len() > 90 { all.pop_front(); }
+}

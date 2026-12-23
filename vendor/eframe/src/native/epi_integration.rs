@@ -347,6 +347,10 @@ impl EpiIntegration {
 
         let is_root_viewport = viewport_ui_cb.is_none();
 
+        {
+            let some: Vec<String> = raw_input.events.iter().filter(|e| !matches!(e, egui::Event::MouseMoved(_))).map(|e| format!("{e:?}").chars().take(90).collect()).collect();
+            crate::rastro(format!("dibuja {:?} raiz={is_root_viewport} {}", raw_input.viewport_id, some.join(" ; ")));
+        }
         let mut full_output = self.egui_ctx.run_ui(raw_input, |ui| {
             if let Some(viewport_ui_cb) = viewport_ui_cb {
                 // Child viewport
