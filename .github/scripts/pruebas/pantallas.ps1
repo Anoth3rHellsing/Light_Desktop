@@ -222,10 +222,12 @@ function Blank([string]$title) {
     $w = $r[2] - $r[0]; $h = $r[3] - $r[1]; $bmp = [System.Drawing.Bitmap]::new($w, $h); $g = [System.Drawing.Graphics]::FromImage($bmp)
     try {
         $g.CopyFromScreen($r[0], $r[1], 0, 0, $bmp.Size)
-        foreach ($at in @([int]($w * 0.6), 8), @(($w - 8), 8), @(8, ($h - 8))) {
-            $c = $bmp.GetPixel($at[0], $at[1]); if ($c.R + $c.G + $c.B -le 480) { continue }
-            $script:blank += "$title en $($at -join ',') de $($r -join ',')"; $bmp.Save((Join-Path $Out "blanco-$(@($script:blank).Count)-$($title -replace '\W', '-').png")); return
-        }
+        # Por detrás pueden verse letras o widgets claros: cuenta una ventana casi toda blanca, o una franja
+        # blanca de lado a lado arriba (el título de Windows).
+        $white = { param($x, $y) $c = $bmp.GetPixel([int]$x, [int]$y); [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 200 }
+        $all = 0; $top = 0
+        foreach ($x in 1..12) { if (& $white ($w * $x / 13) 5) { $top++ }; foreach ($y in 1..12) { if (& $white ($w * $x / 13) ($h * $y / 13)) { $all++ } } }
+        if ($all -gt 72 -or $top -ge 9) { $script:blank += "$title ($all de 144 puntos, $top de 12 arriba)"; $bmp.Save((Join-Path $Out "blanco-$(@($script:blank).Count)-$($title -replace '\W', '-').png")) }
     } catch { } finally { $g.Dispose(); $bmp.Dispose() }
 }
 function CheckWindows([string]$name) {
@@ -233,15 +235,17 @@ function CheckWindows([string]$name) {
     for ($i = 0; $i -lt $mons.Count; $i++) {
         $m = $mons[$i]; $k = $m.scale / 100; $mid = @(($m.x + [int]($m.w / 2)), ($m.y + [int]($m.h * 0.7))); $bar = BarRect $i
         # Un clic en lo vacío de esa barra: Windows solo deja ponerse delante a quien recibe el último,
-        # y aquí el Director y el selector se abren sin tecla ni ratón.
-        [T]::Click($mid[0], [int](($bar[1] + $bar[3]) / 2)); [T]::Move($mid[0], $mid[1])
+        # y aquí el Director y el selector se abren sin tecla ni ratón. Uno para cada uno: al cerrarse,
+        # el Director devuelve el sitio a la ventana de antes, y con él ese derecho.
+        $claim = { [T]::Click($mid[0], [int](($bar[1] + $bar[3]) / 2)); [T]::Move($mid[0], $mid[1]); Start-Sleep -Milliseconds 300 }
+        & $claim
         # Director
         Post '/api/open' @{ tab = 'director' }
         $ok = WaitFor { Same (RectOf 'LightDesktop Director') (Whole $m) } 10; Blank 'LightDesktop Director'; Start-Sleep -Milliseconds 900
         Check "$name-director-$i" ($ok -and (Same (RectOf 'LightDesktop Director') (Whole $m))) "$((RectOf 'LightDesktop Director') -join ',') · monitor $((Whole $m) -join ',')"
         ShotAll "$name-director-$i"; Post '/api/close'; [void](Gone 'LightDesktop Director')
         # Selector
-        Post '/api/open' @{ tab = 'windows' }; [void](WaitFor { [T]::Seen('LightDesktop Ventanas') } 8); Blank 'LightDesktop Ventanas'; Start-Sleep -Milliseconds 700
+        & $claim; Post '/api/open' @{ tab = 'windows' }; [void](WaitFor { [T]::Seen('LightDesktop Ventanas') } 8); Blank 'LightDesktop Ventanas'; Start-Sleep -Milliseconds 700
         $r = RectOf 'LightDesktop Ventanas'; $sizes["selector$i"] = if ($r) { ($r[2] - $r[0]) / $k }
         $centred = $r -and [Math]::Abs(($r[0] + $r[2]) / 2 - $m.x - $m.w / 2) -le 2 -and [Math]::Abs(($r[1] + $r[3]) / 2 - $m.y - $m.h / 2) -le 2
         Check "$name-selector-$i" ((Inside $r $m) -and $centred) "$($r -join ',') · $((State).shell.switcher | ConvertTo-Json -Compress -Depth 4)"
