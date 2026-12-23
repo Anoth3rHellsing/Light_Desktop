@@ -170,14 +170,14 @@ Check 'cerrado-no-dibuja' ($idle -eq 0 -and $after -eq 0) "dibujos del Director 
 
 # --- Lo mismo recorrido sin nadie escuchando y con un lector: lo que cuesta de verdad ---
 function Tour([bool]$reader) {
-    Fresh @{ performance = @{ low_end = $true } }
-    foreach ($tab in 'director', 'library', 'device', 'settings') { OpenDirector $tab; Start-Sleep -Seconds 2; if ($reader) { $null = HearFor { $_.kind -eq 'TabItem' } 10; $null = Heard }; $heard = (State).ui.reader; $ms = (State).ui.director_ms; CloseDirector; Start-Sleep -Milliseconds 500 }
+    Fresh @{ performance = @{ low_end = $true } }; $odd = @()
+    foreach ($tab in 'director', 'library', 'device', 'settings') { OpenDirector $tab; Start-Sleep -Seconds 2; if ($reader) { $null = HearFor { $_.kind -eq 'TabItem' } 10; $null = Heard }; $heard = (State).ui.reader; if ($reader -ne $heard) { $odd += $tab }; $ms = (State).ui.director_ms; CloseDirector; Start-Sleep -Milliseconds 500 }
     Start-Sleep -Seconds 3
     Dato "recorrido-$(if ($reader) { 'con' } else { 'sin' })-lector" @{ mb = Mem; lector = $heard; dibujo_ms = $ms; lector_tras_cerrar = (State).ui.reader }
-    $heard
+    $odd
 }
 $without = Tour $false; $with = Tour $true
-Check 'el-lector-solo-si-alguien-pregunta' (-not (@($without)[-1]) -and (@($with)[-1])) "sin: $(@($without)[-1]) · con: $(@($with)[-1])"
+Check 'el-lector-solo-si-alguien-pregunta' (@($without).Count -eq 0 -and @($with).Count -eq 0) "de más sin lector: $(@($without) -join ', ') · de menos con él: $(@($with) -join ', ')"
 
 # --- Tamaño del texto (Accesibilidad › Tamaño del texto) ---
 $key = 'HKCU:\Software\Microsoft\Accessibility'; $made = -not (Test-Path $key); if ($made) { New-Item $key -Force | Out-Null }

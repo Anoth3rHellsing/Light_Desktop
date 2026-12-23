@@ -79,25 +79,32 @@ pub(super) unsafe fn attach(hwnd: HWND) {
     }
 }
 
+/// Lo que le toca a `hwnd`. Al cerrar y volver a abrir deprisa conviven dos ventanas del Director, y
+/// lo que diga la vieja no es para la nueva.
+fn with_adapter<T>(hwnd: HWND, f: impl FnOnce(&mut Adapter) -> Option<T>) -> Option<T> {
+    ADAPTER.with(|slot| slot.try_borrow_mut().ok()?.as_mut().filter(|(own, _)| *own == id_of(hwnd)).and_then(|(_, adapter)| f(adapter)))
+}
+
 unsafe extern "system" fn reader_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, _data: usize) -> LRESULT {
     match msg {
         WM_GETOBJECT => {
-            let answer = ADAPTER.with(|slot| slot.try_borrow_mut().ok().and_then(|mut slot| slot.as_mut().and_then(|(_, adapter)| adapter.handle_wm_getobject(wparam, lparam, &mut FirstAsk))));
+            let answer = with_adapter(hwnd, |adapter| adapter.handle_wm_getobject(wparam, lparam, &mut FirstAsk));
             if let Some(answer) = answer {
                 return answer.into();
             }
         }
         WM_SETFOCUS | WM_KILLFOCUS => {
-            let events = ADAPTER.with(|slot| slot.try_borrow_mut().ok().and_then(|mut slot| slot.as_mut().and_then(|(_, adapter)| adapter.update_window_focus_state(msg == WM_SETFOCUS))));
+            let events = with_adapter(hwnd, |adapter| adapter.update_window_focus_state(msg == WM_SETFOCUS));
             if let Some(events) = events {
                 events.raise();
             }
         }
         WM_NCDESTROY => {
             let _ = RemoveWindowSubclass(hwnd, Some(reader_proc), id);
-            ACTIVE.store(false, Ordering::Relaxed);
-            let gone = ADAPTER.with(|slot| slot.try_borrow_mut().ok().and_then(|mut slot| slot.take()));
-            drop(gone);
+            let gone = ADAPTER.with(|slot| slot.try_borrow_mut().ok().and_then(|mut slot| slot.take_if(|(own, _)| *own == id_of(hwnd))));
+            if gone.is_some() {
+                ACTIVE.store(false, Ordering::Relaxed);
+            }
         }
         _ => {}
     }
