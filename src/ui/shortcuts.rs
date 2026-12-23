@@ -3,7 +3,7 @@
 use super::components;
 use super::settings::note;
 use crate::config::Config;
-use crate::platform::shortcuts::{Keys, Registered, Shortcut, When, EMERGENCY, LOCK, SHORTCUTS};
+use crate::platform::shortcuts::{Keys, Registered, Shortcut, When, EMERGENCY, LOCK, SHORTCUTS, WIN};
 use crate::platform::{hotkey_report, is_shell};
 use crate::theme;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Ui};
@@ -59,6 +59,9 @@ pub fn section(ui: &mut Ui, edit: &mut Config, accent: Color32) {
     } else {
         ui.checkbox(&mut edit.keyboard.win_opens_director, "La tecla Windows abre el Director");
         note(ui, "En vez del menú Inicio, y solo si se pulsa sola: Win con otra tecla sigue siendo de Windows. Mientras la tienes pulsada, LightDesktop mira si tocas alguna otra; ni antes ni después mira el teclado, y no guarda qué teclas son. Con un programa de administrador delante, abre Inicio como siempre.");
+        if edit.keyboard.win_opens_director && hotkey_report().iter().any(|key| key.id == WIN && !key.ok) {
+            ui.label(egui::RichText::new("Otro programa tiene cogida la tecla Windows: mientras siga abierto, no funcionará.").font(theme::body(12.5)).color(theme::WARN));
+        }
         ui.checkbox(&mut edit.keyboard.language_in_bar, "Idioma del teclado en la barra");
         note(ui, "Sale si hay más de uno instalado. Un clic pasa al siguiente.");
     }
@@ -130,7 +133,6 @@ fn draw_row(ui: &mut Ui, row: &Shortcut, status: Status, on: &mut bool, fixed: b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::shortcuts::WIN;
     use crate::platform::Hotkey;
 
     #[test]
