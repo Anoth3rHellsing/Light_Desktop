@@ -362,6 +362,13 @@ impl UiBeat {
     }
 }
 
+/// Hace un rato. Windows cuenta desde que se enciende el equipo: antes de eso no hay nada, y restar
+/// sin mirar cerraría el programa en los primeros segundos.
+pub fn ago(time: Duration) -> Instant {
+    let now = Instant::now();
+    now.checked_sub(time).unwrap_or(now)
+}
+
 pub fn bar_viewport(monitor: usize) -> egui::ViewportId {
     if monitor == 0 {
         egui::ViewportId::ROOT
@@ -898,5 +905,12 @@ mod tests {
         for group in ["Accesos", "Documentos", "Imágenes", "Código", "Comprimidos", "Otros", "Carpetas", "Multimedia"] {
             assert!(DESKTOP_GROUPS.contains(&group));
         }
+    }
+
+    #[test]
+    fn ago_does_not_fall_before_the_clock_began() {
+        assert!(ago(Duration::from_secs(10)).elapsed() < Duration::from_secs(12));
+        // Más de lo que cabe en cualquier reloj.
+        assert!(ago(Duration::MAX).elapsed() < Duration::from_secs(2));
     }
 }

@@ -67,7 +67,7 @@ fn shell_poller(shared: Arc<Shared>) {
     let mut tick: u64 = 0;
     let mut last = Instant::now();
     let mut last_save = Instant::now();
-    let mut last_items = Instant::now() - Duration::from_secs(60);
+    let mut last_items: Option<Instant> = None;
     let mut games = GameIndex::default();
     let mut games_key = (u32::MAX, u64::MAX);
     let mut beat: u64 = 0;
@@ -153,8 +153,8 @@ fn shell_poller(shared: Arc<Shared>) {
         }
 
         // Los iconos del escritorio no se releen mientras se juega: nadie los ve.
-        if !playing && last_items.elapsed() >= Duration::from_secs(if low_end { 15 } else { 4 }) {
-            last_items = Instant::now();
+        if !playing && last_items.map_or(true, |at| at.elapsed() >= Duration::from_secs(if low_end { 15 } else { 4 })) {
+            last_items = Some(Instant::now());
             let items = crate::platform::desktop_items();
             let mut current = shared.desktop_items.write();
             if *current != items {

@@ -7,19 +7,22 @@
 //! - `GET  /api/state`  widgets y sesiones actuales.
 
 pub mod client;
+mod http;
 
 use crate::apps::{self, match_score, normalize};
 use crate::config::{data_dir, write_atomic, Accent, WallpaperStyle};
 use crate::state::Shared;
 use crate::system::{fmt_bytes, health};
 use crate::widgets::ToastLevel;
+use http::{Reply, Request};
 use serde_json::{json, Value};
-use std::io::Read;
+use std::net::TcpListener;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 pub const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const MAX_BODY: u64 = 1024 * 1024;
+/// Mensajes que se admiten en un lote: cada uno puede dar una respuesta larga.
+const MAX_BATCH: usize = 100;
 
 pub fn runtime_file() -> std::path::PathBuf {
     data_dir().join("runtime.json")
@@ -250,6 +253,9 @@ pub fn handle_payload(shared: &Arc<Shared>, body: &str) -> Option<String> {
             if items.is_empty() {
                 return Some(rpc_error(&Value::Null, -32600, "Lote vacío").to_string());
             }
+            if items.len() > MAX_BATCH {
+                return Some(rpc_error(&Value::Null, -32600, "Lote demasiado grande").to_string());
+            }
             let responses: Vec<Value> = items.iter().filter_map(|m| handle_message(shared, m)).collect();
             if responses.is_empty() {
                 None
@@ -432,125 +438,105 @@ fn call_tool(shared: &Arc<Shared>, name: &str, args: &Value) -> Result<String, S
 // Servidor HTTP
 // ---------------------------------------------------------------------------
 
-/// Solo aceptamos navegadores si la página es local: evita que una web cualquiera
-/// hable con el servidor mediante DNS rebinding.
+/// El nombre de una dirección, sin el puerto.
+fn host_name(host: &str) -> &str {
+    match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None => host.rsplit_once(':').map_or(host, |(name, _)| name),
+    }
+}
+
+/// Este equipo, llamado por uno de sus nombres: aquí no se atiende a nadie más.
+fn is_local(host: &str) -> bool {
+    let name = host_name(host);
+    name.eq_ignore_ascii_case("localhost") || matches!(name, "127.0.0.1" | "::1")
+}
+
+/// Un navegador dice siempre desde qué página pide las cosas; los demás programas, nunca. Solo
+/// valen las páginas de este equipo.
 fn origin_allowed(origin: Option<&str>) -> bool {
     let Some(origin) = origin else { return true };
-    let rest = origin.strip_prefix("http://").or_else(|| origin.strip_prefix("https://")).unwrap_or(origin);
-    let host = rest.split('/').next().unwrap_or("");
-    let host = if let Some(stripped) = host.strip_prefix('[') {
-        stripped.split(']').next().unwrap_or("")
-    } else {
-        host.rsplit_once(':').map_or(host, |(h, _)| h)
-    };
-    matches!(host, "localhost" | "127.0.0.1" | "::1")
+    origin.strip_prefix("http://").or_else(|| origin.strip_prefix("https://")).is_some_and(is_local)
 }
 
-fn header<'a>(request: &'a tiny_http::Request, name: &str) -> Option<&'a str> {
-    request.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str())
-}
-
-fn respond(request: tiny_http::Request, status: u16, body: String) {
-    let mut response = tiny_http::Response::from_string(body).with_status_code(status);
-    if let Ok(h) = tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json; charset=utf-8"[..]) {
-        response = response.with_header(h);
+/// Lo que se comprueba antes de leer el cuerpo. `Some`: rechazada (o ya contestada).
+fn gate(shared: &Shared, request: &Request) -> Option<Reply> {
+    if !request.header("Host").map_or(true, is_local) || !origin_allowed(request.header("Origin")) {
+        return Some(Reply::error(403, "origen no permitido"));
     }
-    let _ = request.respond(response);
-}
-
-fn respond_empty(request: tiny_http::Request, status: u16) {
-    let _ = request.respond(tiny_http::Response::empty(status));
-}
-
-fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
-    if !origin_allowed(header(&request, "Origin")) {
-        return respond(request, 403, json!({ "error": "origen no permitido" }).to_string());
+    // De una página, solo JSON.
+    let from_page = request.header("Origin").is_some() || request.header("Sec-Fetch-Site").is_some();
+    let json = request.header("Content-Type").and_then(|kind| kind.split(';').next()).is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"));
+    if request.method == "POST" && from_page && !json {
+        return Some(Reply::error(415, "se espera application/json"));
     }
-    let path = request.url().split('?').next().unwrap_or("").trim_end_matches('/').to_string();
-    let method = request.method().clone();
-
-    if method == tiny_http::Method::Get && (path == "/health" || path.is_empty()) {
-        return respond(request, 200, json!({ "name": "LightDesktop", "version": env!("CARGO_PKG_VERSION"), "mcp": "/mcp" }).to_string());
+    if request.method == "GET" && (request.path == "/health" || request.path.is_empty()) {
+        return Some(Reply::json(200, json!({ "name": "LightDesktop", "version": env!("CARGO_PKG_VERSION"), "mcp": "/mcp" }).to_string()));
     }
-
     let token = shared.config.read().mcp.token.clone();
-    if !token.is_empty() {
-        let expected = format!("Bearer {token}");
-        if header(&request, "Authorization").map(str::trim) != Some(expected.as_str()) {
-            return respond(request, 401, json!({ "error": "falta el token o no coincide" }).to_string());
-        }
+    if !token.is_empty() && request.header("Authorization") != Some(format!("Bearer {token}").as_str()) {
+        return Some(Reply::error(401, "falta el token o no coincide"));
     }
+    None
+}
 
-    let mut body = String::new();
-    if method == tiny_http::Method::Post {
-        let mut limited = request.as_reader().take(MAX_BODY + 1);
-        if limited.read_to_string(&mut body).is_err() {
-            return respond(request, 400, json!({ "error": "cuerpo ilegible (se espera UTF-8)" }).to_string());
-        }
-        if body.len() as u64 > MAX_BODY {
-            return respond(request, 413, json!({ "error": "cuerpo demasiado grande" }).to_string());
-        }
-    }
-
-    match (&method, path.as_str()) {
-        (tiny_http::Method::Post, "/mcp") => match handle_payload(shared, &body) {
-            Some(response) => respond(request, 200, response),
-            None => respond_empty(request, 202),
+fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
+    let Ok(body) = std::str::from_utf8(&request.body) else {
+        return Reply::error(400, "cuerpo ilegible (se espera UTF-8)");
+    };
+    match (request.method.as_str(), request.path.as_str()) {
+        ("POST", "/mcp") => match handle_payload(shared, body) {
+            Some(response) => Reply::json(200, response),
+            None => Reply::empty(202),
         },
         // No ofrecemos flujo SSE iniciado por el servidor ni sesiones.
-        (tiny_http::Method::Get, "/mcp") | (tiny_http::Method::Delete, "/mcp") => {
-            let mut response = tiny_http::Response::empty(405);
-            if let Ok(h) = tiny_http::Header::from_bytes(&b"Allow"[..], &b"POST"[..]) {
-                response = response.with_header(h);
-            }
-            let _ = request.respond(response);
-        }
-        (tiny_http::Method::Post, "/api/hook") => {
-            if let Ok(event) = serde_json::from_str::<Value>(&body) {
+        ("GET", "/mcp") | ("DELETE", "/mcp") => Reply::not_allowed("POST"),
+        ("POST", "/api/hook") => {
+            if let Ok(event) = serde_json::from_str::<Value>(body) {
                 let show_prompts = shared.config.read().mcp.show_prompts;
                 shared.widgets.write().apply_hook(&event, show_prompts);
                 shared.repaint_all();
             }
-            respond_empty(request, 204)
+            Reply::empty(204)
         }
-        (tiny_http::Method::Post, "/api/widget") => match serde_json::from_str::<Value>(&body) {
+        ("POST", "/api/widget") => match serde_json::from_str::<Value>(body) {
             Ok(args) => {
                 let result = shared.widgets.write().upsert_from_json(&args);
                 shared.repaint_all();
                 match result {
-                    Ok(id) => respond(request, 200, json!({ "ok": true, "id": id }).to_string()),
-                    Err(error) => respond(request, 400, json!({ "ok": false, "error": error }).to_string()),
+                    Ok(id) => Reply::json(200, json!({ "ok": true, "id": id }).to_string()),
+                    Err(error) => Reply::json(400, json!({ "ok": false, "error": error }).to_string()),
                 }
             }
-            Err(_) => respond(request, 400, json!({ "ok": false, "error": "JSON mal formado" }).to_string()),
+            Err(_) => Reply::json(400, json!({ "ok": false, "error": "JSON mal formado" }).to_string()),
         },
-        (tiny_http::Method::Post, "/api/notify") => match serde_json::from_str::<Value>(&body) {
+        ("POST", "/api/notify") => match serde_json::from_str::<Value>(body) {
             Ok(args) => match call_tool(shared, "notify", &args) {
-                Ok(_) => respond(request, 200, json!({ "ok": true }).to_string()),
-                Err(error) => respond(request, 400, json!({ "ok": false, "error": error }).to_string()),
+                Ok(_) => Reply::json(200, json!({ "ok": true }).to_string()),
+                Err(error) => Reply::json(400, json!({ "ok": false, "error": error }).to_string()),
             },
-            Err(_) => respond(request, 400, json!({ "ok": false, "error": "JSON mal formado" }).to_string()),
+            Err(_) => Reply::json(400, json!({ "ok": false, "error": "JSON mal formado" }).to_string()),
         },
         // Lo usa una segunda instancia para traer al frente la que ya está abierta.
-        (tiny_http::Method::Post, "/api/open") => {
+        ("POST", "/api/open") => {
             // Cuerpo opcional: {"tab": "library" | "agents" | "device" | "settings" | "director"}, o
             // "windows" para el selector de ventanas.
-            let tab = serde_json::from_str::<Value>(&body).ok().and_then(|v| v.get("tab").and_then(Value::as_str).map(str::to_string));
+            let tab = serde_json::from_str::<Value>(body).ok().and_then(|v| v.get("tab").and_then(Value::as_str).map(str::to_string));
             if tab.as_deref() == Some("windows") {
                 shared.switcher_show(crate::platform::cursor_monitor());
             } else {
                 shared.open_launcher(tab.as_deref().and_then(crate::state::Tab::parse));
             }
-            respond_empty(request, 204)
+            Reply::empty(204)
         }
-        (tiny_http::Method::Post, "/api/close") => {
+        ("POST", "/api/close") => {
             shared.close_launcher();
-            respond_empty(request, 204)
+            Reply::empty(204)
         }
         // Actualización: {"action": "check" | "install" | "restart"}.
-        (tiny_http::Method::Post, "/api/update") => {
+        ("POST", "/api/update") => {
             use crate::update::{Command, Phase};
-            let action = serde_json::from_str::<Value>(&body).ok().and_then(|v| v.get("action").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| "check".into());
+            let action = serde_json::from_str::<Value>(body).ok().and_then(|v| v.get("action").and_then(Value::as_str).map(str::to_string)).unwrap_or_else(|| "check".into());
             let result = match action.as_str() {
                 "check" | "install" => {
                     let command = if action == "install" { Command::Install } else { Command::Check };
@@ -562,11 +548,11 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 _ => Err("acción desconocida".to_string()),
             };
             match result {
-                Ok(()) => respond(request, 200, json!({ "ok": true }).to_string()),
-                Err(error) => respond(request, 400, json!({ "ok": false, "error": error }).to_string()),
+                Ok(()) => Reply::json(200, json!({ "ok": true }).to_string()),
+                Err(error) => Reply::json(400, json!({ "ok": false, "error": error }).to_string()),
             }
         }
-        (tiny_http::Method::Get, "/api/state") => {
+        ("GET", "/api/state") => {
             let mut state = shared.widgets.read().to_json();
             state["system"] = system_status_json(shared);
             state["shell"] = crate::shell::status_json();
@@ -642,9 +628,9 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 "active": crate::platform::tray_active(),
                 "icons": crate::platform::tray_icons().iter().map(|i| json!({ "tip": i.tip, "has_image": i.image != 0 })).collect::<Vec<_>>(),
             });
-            respond(request, 200, state.to_string())
+            Reply::json(200, state.to_string())
         }
-        _ => respond(request, 404, json!({ "error": "ruta desconocida" }).to_string()),
+        _ => Reply::error(404, "ruta desconocida"),
     }
 }
 
@@ -658,14 +644,7 @@ pub fn spawn_server(shared: Arc<Shared>) {
         return;
     }
     let _ = std::thread::Builder::new().name("ld-mcp".into()).spawn(move || {
-        let mut server = None;
-        for port in base..base.saturating_add(10) {
-            if let Ok(s) = tiny_http::Server::http(("127.0.0.1", port)) {
-                server = Some((s, port));
-                break;
-            }
-        }
-        let Some((server, port)) = server else {
+        let Some((listener, port)) = (base..base.saturating_add(10)).find_map(|port| Some((TcpListener::bind(("127.0.0.1", port)).ok()?, port))) else {
             eprintln!("MCP: no hay ningún puerto libre entre {base} y {}", base.saturating_add(9));
             shared.toast(
                 "MCP sin puerto libre",
@@ -679,19 +658,21 @@ pub fn spawn_server(shared: Arc<Shared>) {
         shared.mcp_port.store(port, Ordering::Relaxed);
         let _ = write_atomic(&runtime_file(), json!({ "port": port, "pid": std::process::id() }).to_string().as_bytes());
 
-        loop {
-            match server.recv_timeout(std::time::Duration::from_millis(500)) {
-                Ok(Some(request)) => serve(&shared, request),
-                Ok(None) => {
-                    if shared.quitting() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            }
-        }
-        let _ = std::fs::remove_file(runtime_file());
+        // Se reciben varias a la vez, pero se atienden de una en una.
+        let turn = parking_lot::Mutex::new(());
+        let doorman = shared.clone();
+        http::run(listener, http::Limits::default(), move |request| gate(&doorman, request), move |request| {
+            let _turn = turn.lock();
+            serve(&shared, request)
+        });
     });
+}
+
+/// Al salir: que nadie busque ya el servidor en ese puerto.
+pub fn close(shared: &Shared) {
+    if shared.mcp_port.load(Ordering::Relaxed) != 0 {
+        let _ = std::fs::remove_file(runtime_file());
+    }
 }
 
 #[cfg(test)]
@@ -820,6 +801,20 @@ mod tests {
         let body = r#"[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"}]"#;
         let r: Value = serde_json::from_str(&handle_payload(&s, body).unwrap()).unwrap();
         assert_eq!(r.as_array().unwrap().len(), 1);
+
+        let many = json!(vec![json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }); MAX_BATCH + 1]).to_string();
+        let r: Value = serde_json::from_str(&handle_payload(&s, &many).unwrap()).unwrap();
+        assert_eq!(r["error"]["code"], -32600);
+    }
+
+    #[test]
+    fn only_this_machine_by_name() {
+        for host in ["localhost", "LOCALHOST:47821", "127.0.0.1", "127.0.0.1:47821", "[::1]", "[::1]:47821"] {
+            assert!(is_local(host), "{host}");
+        }
+        for host in ["", "example.com", "example.com:47821", "localhost.example.com", "127.0.0.1.example.com:47821", "192.168.1.2:47821", "localhost@example.com", "[fe80::1]:47821"] {
+            assert!(!is_local(host), "{host}");
+        }
     }
 
     #[test]
@@ -831,5 +826,72 @@ mod tests {
         assert!(!origin_allowed(Some("https://evil.example")));
         assert!(!origin_allowed(Some("http://localhost.evil.example")));
         assert!(!origin_allowed(Some("null")));
+    }
+
+    /// El servidor de verdad, en un puerto libre.
+    fn live(token: &str) -> (Arc<Shared>, u16) {
+        let s = shared();
+        {
+            let mut cfg = s.config.write();
+            cfg.mcp.port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+            cfg.mcp.token = token.into();
+        }
+        spawn_server(s.clone());
+        for _ in 0..500 {
+            match s.mcp_port.load(Ordering::Relaxed) {
+                0 => std::thread::sleep(std::time::Duration::from_millis(10)),
+                port => return (s, port),
+            }
+        }
+        panic!("el servidor no arranca");
+    }
+
+    fn ask(port: u16, line: &str, headers: &str, body: &str) -> u16 {
+        let request = format!("{line} HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{body}", body.len());
+        http::tests::status(&http::tests::send(port, request.as_bytes()))
+    }
+
+    #[test]
+    fn server_answers_programs_and_not_pages() {
+        let (s, port) = live("");
+        let host = format!("Host: 127.0.0.1:{port}\r\n");
+        let widget = r#"{"id":"backup","title":"Copia de seguridad","progress":0.4}"#;
+        // Como lo piden curl, PowerShell, los hooks y un programa sin más.
+        assert_eq!(ask(port, "GET /api/state", &host, ""), 200);
+        assert_eq!(ask(port, "GET /health", "", ""), 200);
+        for kind in ["Content-Type: application/json\r\n", "Content-Type: application/x-www-form-urlencoded\r\n", ""] {
+            assert_eq!(ask(port, "POST /api/widget", &format!("{host}{kind}"), widget), 200, "{kind}");
+        }
+        assert_eq!(s.widgets.read().widgets.len(), 1);
+        assert_eq!(client::http_post(port, "/mcp", r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#, "", std::time::Duration::from_secs(5)).unwrap().0, 200);
+        assert_eq!(ask(port, "GET /mcp", &host, ""), 405);
+        assert_eq!(ask(port, "GET /nada", &host, ""), 404);
+        // Mirar no cambia nada: las órdenes van solo por POST.
+        for path in ["/api/open", "/api/close", "/api/update", "/api/widget", "/api/notify", "/api/hook"] {
+            assert_eq!(ask(port, &format!("GET {path}"), &host, ""), 404, "{path}");
+        }
+
+        s.close_launcher();
+        let other = format!("Host: example.com:{port}\r\n");
+        for line in ["GET /api/state", "GET /health", "POST /api/open", "POST /mcp"] {
+            assert_eq!(ask(port, line, &other, ""), 403, "{line}");
+        }
+        assert_eq!(ask(port, "POST /api/open", &format!("{host}Origin: https://example.com\r\nContent-Type: application/json\r\n"), ""), 403);
+        // Una página de este equipo, solo con JSON.
+        let page = format!("{host}Origin: http://localhost:3000\r\n");
+        assert_eq!(ask(port, "POST /api/widget", &format!("{page}Content-Type: text/plain\r\n"), widget), 415);
+        assert_eq!(ask(port, "POST /api/widget", &format!("{host}Sec-Fetch-Site: cross-site\r\n"), widget), 415);
+        assert_eq!(ask(port, "POST /api/widget", &format!("{page}Content-Type: application/json; charset=utf-8\r\n"), widget), 200);
+        assert_eq!(ask(port, "OPTIONS /api/widget", &page, ""), 404);
+        assert!(!s.ui.lock().launcher_open);
+    }
+
+    #[test]
+    fn token_is_required_when_set() {
+        let (_s, port) = live("secreto");
+        assert_eq!(ask(port, "GET /api/state", "", ""), 401);
+        assert_eq!(ask(port, "GET /api/state", "Authorization: Bearer otro\r\n", ""), 401);
+        assert_eq!(ask(port, "GET /api/state", "Authorization: Bearer secreto\r\n", ""), 200);
+        assert_eq!(ask(port, "GET /health", "", ""), 200);
     }
 }
