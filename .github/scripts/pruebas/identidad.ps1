@@ -197,10 +197,16 @@ foreach ($browser in $browsers) {
     # Así se instala una web sin nadie delante. Con el perfil de siempre: con otro cambian los identificadores.
     New-ItemProperty $browser.policy -Name WebAppInstallForceList -Force -Value "[{`"url`":`"http://localhost:$port/index.html`",`"default_launch_container`":`"window`",`"create_desktop_shortcut`":true}]" | Out-Null
     $common = @('--no-first-run', '--no-default-browser-check', '--disable-gpu', '--hide-crash-restore-bubble')
-    Start-Process $browser.path -ArgumentList ($common + @('--window-size=900,600', 'about:blank')); [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', '')).Count -ge 1 } 25)
-    $normal = @([I]::Find('Chrome_WidgetWin_1', ''))[0]
-    Start-Process $browser.path -ArgumentList ($common + @('--window-size=700,500', "--app=http://localhost:$port/index.html"))
-    [void](WaitFor { (Webs).Count -ge 1 } 25); $app = (Webs)[0]
+    # En el ejecutor el navegador se queda colgado a veces nada más abrirse («Chrome is unresponsive»): otra vez desde el principio.
+    for ($try = 1; $try -le 3; $try++) {
+        Start-Process $browser.path -ArgumentList ($common + @('--window-size=900,600', 'about:blank')); [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', '')).Count -ge 1 } 25)
+        $normal = @([I]::Find('Chrome_WidgetWin_1', ''))[0]
+        Start-Process $browser.path -ArgumentList ($common + @('--window-size=700,500', "--app=http://localhost:$port/index.html"))
+        if (WaitFor { @(Webs).Count -ge 1 } 25) { break }
+        Dato "$name no abre la web" "intento $try"
+        if ($try -lt 3) { Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', '')).Count -eq 0 } 10); Start-Sleep -Seconds 2 }
+    }
+    $app = @(Webs)[0]
     [void](WaitFor { (ButtonOf $app) -and (ButtonOf $normal) -and (ButtonOf $app).key -ne (ButtonOf $normal).key } 10)
     $n = ButtonOf $normal; $w = ButtonOf $app
     Check "$name`: una web no es el navegador" ($n -and $w -and $n.key -ne $w.key -and $n.app -and -not $w.app -and $w.name -eq 'localhost') ("navegador: {0} | web: {1}" -f (Show $n), (Show $w))

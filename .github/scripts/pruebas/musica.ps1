@@ -137,8 +137,8 @@ Check 'musica-seguidas' ($lost.Count -eq 0 -and $felt -ge 12) "llegan $($felt - 
 if (-not (Sounding)) { [void](Press $pause[0] $pause[1] 'boton Play') }
 # En la barra, a la izquierda de los accesos de Windows.
 Check 'musica-barra' ((Press 1700 22 'boton Pause') -and (WaitFor { -not (Sounding) } 8) -and (Press 1700 22 'boton Play')) 'pausa y sigue'
-[void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 2; $bad = Hue @cover; Shot 'musica-sin-caratula'
-[void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 3; $big = Hue @cover
+[void](Press $next[0] $next[1] 'boton Next'); [void](WaitFor { (Hue @cover) -eq 'ninguna' } 10); Start-Sleep -Seconds 1; $bad = Hue @cover; Shot 'musica-sin-caratula'
+[void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 3; [void](WaitFor { (Hue @cover) -eq 'ninguna' } 10); $big = Hue @cover
 Check 'musica-caratulas-malas' ($bad -eq 'ninguna' -and $big -eq 'ninguna' -and (Sounding)) "rota: $bad, enorme: $big"
 Check 'musica-vuelta' ((Press $next[0] $next[1] 'boton Next') -and (WaitFor { (Hue @cover) -eq 'roja' } 10)) 'la siguiente vuelve a tenerla'
 
@@ -179,6 +179,13 @@ Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
 Stop-Process -Id $song.Id -Force
 Check 'musica-se-va' ((WaitFor { -not (Sounding) } 10) -and (WaitFor { (Hue @cover) -eq 'ninguna' } 10)) "$(Hue @cover)"
 Shot 'musica-cerrada'
+# Varias veces: Windows puede avisar de que se va antes de quitarlo de su lista.
+$stuck = 0
+foreach ($i in 1..5) {
+    StartPlayer; $on = WaitFor { Sounding } 20; Stop-Process -Id $song.Id -Force
+    if (-not ($on -and (WaitFor { -not (Sounding) } 10))) { $stuck++; Dato 'no se va' "vez $i, sonaba: $on" }
+}
+Check 'musica-se-va-siempre' ($stuck -eq 0) "$stuck de 5 se quedan"
 
 # --- Como shell, con LowEnd, y el reproductor abierto de antes ---
 StartPlayer
