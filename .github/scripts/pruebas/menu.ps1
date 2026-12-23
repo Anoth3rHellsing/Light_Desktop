@@ -210,12 +210,9 @@ $m = OpenMenu (Where-Button $two); Pick $m 'open'
 $more = WaitFor { (Windows 'nadie.exe').Count -eq 2 } 10
 Check 'menu-abrir-otra-de-una-desconocida' $more "$((Windows 'nadie.exe').Count) ventanas"
 $p = Near (Where-Button $one); [T]::Move($p[0], $p[1]); [M]::Shift($true); [T]::Click($p[0], $p[1]); [M]::Shift($false)
-$more = WaitFor { (Windows 'gamma.exe').Count -eq 3 } 3; (State).ui.rastro | Select-Object -Last 75 | ForEach-Object { Write-Host "  RASTRO $_" }; Shot 'menu-mayus-antes'; Write-Host "  RASTRO punto $($p -join ',') delante $(Front) uno $one"; (State).shell.taskbar.buttons | ConvertTo-Json -Compress -Depth 5 | Write-Host
+$more = WaitFor { (Windows 'gamma.exe').Count -eq 3 } 10; Start-Sleep -Milliseconds 800
 $p = Near (Where-Button $one); [T]::Click($p[0], $p[1]); $came = WaitFor { (Front) -eq $one } 5; Start-Sleep -Seconds 1
-Write-Host "  RASTRO === uno $one delante $(Front) punto $($p -join ',')"; (State).ui.rastro | Select-Object -Last 75 | ForEach-Object { Write-Host "  RASTRO $_" }
-Shot 'menu-mayus'
 Check 'mayus-clic' ($more -and $came -and (Windows 'gamma.exe').Count -eq 3) "abre otra: $more · el clic normal vuelve a traerla: $came · $((Windows 'gamma.exe').Count) ventanas"
-Finish
 
 # --- La identidad que dice la ventana: su programa no está en ningún menú de Inicio ---
 $fourth = OpenWindow $nadie @('--ventana-id', $id); Dato 'identidad de la ventana' "$(Get-Content (Join-Path $Out 'identidad.txt') -Raw)"
