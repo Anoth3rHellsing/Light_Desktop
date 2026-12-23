@@ -114,9 +114,35 @@ pub fn named(resp: &egui::Response, role: egui::accesskit::Role, name: impl ToSt
 
 /// ¿Se está manteniendo pulsado, con el ratón o con Intro o Espacio? `going`: ya se estaba. La
 /// tecla tiene que empezar aquí: si venía apretada de antes, no cuenta.
-pub fn held(ui: &Ui, resp: &egui::Response, going: bool) -> bool {
+fn held(ui: &Ui, resp: &egui::Response, going: bool) -> bool {
     let fresh = |e: &Event| matches!(e, Event::Key { key: Key::Enter | Key::Space, pressed: true, repeat: false, .. });
     resp.is_pointer_button_down_on() || (resp.has_focus() && ui.input(|i| (i.key_down(Key::Enter) || i.key_down(Key::Space)) && (going || i.events.iter().any(fresh))))
+}
+
+/// Lo que solo actúa tras mantenerlo pulsado `secs`: cuánto lleva, de 0 a 1, y si acaba de
+/// cumplirse, una sola vez aunque se siga pulsando.
+pub fn hold(ui: &Ui, resp: &egui::Response, secs: f32) -> (f32, bool) {
+    #[derive(Clone, Copy)]
+    struct Held {
+        since: f64,
+        pass: u64,
+        fired: bool,
+    }
+    let id = resp.id.with("pulsado");
+    // Del reloj y no sumando fotogramas: en un equipo lento hay pocos, y tardaría de más.
+    let (now, pass) = (ui.input(|i| i.time), ui.ctx().cumulative_pass_nr());
+    // Lo de antes solo vale si no se ha dejado de dibujar entretanto.
+    let before = ui.data(|d| d.get_temp::<Held>(id)).filter(|h| pass <= h.pass + 1);
+    if !held(ui, resp, before.is_some()) {
+        ui.data_mut(|d| d.remove::<Held>(id));
+        return (0.0, false);
+    }
+    let now_held = before.unwrap_or(Held { since: now, pass, fired: false });
+    let progress = if now_held.fired { 0.0 } else { ((now - now_held.since) as f32 / secs).clamp(0.0, 1.0) };
+    let done = progress >= 1.0;
+    ui.data_mut(|d| d.insert_temp(id, Held { pass, fired: now_held.fired || done, ..now_held }));
+    ui.ctx().request_repaint();
+    (progress, done)
 }
 
 #[cfg(test)]

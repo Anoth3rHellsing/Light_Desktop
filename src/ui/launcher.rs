@@ -115,10 +115,8 @@ pub struct LauncherUi {
     copied: Option<(&'static str, Instant)>,
     /// Cuándo se miraron los hooks instalados en Claude Code y si pasan por un shell.
     hooks_checked: Option<(Instant, bool)>,
-    pub quit_hold: f32,
-    /// Menú de sesión y energía: abierto, y qué acción se está manteniendo pulsada y cuánto.
+    /// ¿Está abierto el menú de sesión y energía?
     power_open: bool,
-    power_hold: Option<(crate::platform::PowerAction, f32)>,
     pub system_message: Option<(String, bool)>,
     /// Estado del modo shell; se relee del registro cada pocos segundos, no en cada fotograma.
     pub shell_status: Option<(Instant, crate::shell::Status)>,
@@ -163,9 +161,7 @@ impl Default for LauncherUi {
             image: None,
             copied: None,
             hooks_checked: None,
-            quit_hold: 0.0,
             power_open: false,
-            power_hold: None,
             system_message: None,
             shell_status: None,
             shell_ui: Default::default(),
@@ -390,7 +386,6 @@ fn answer_keys(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
                     let left_field = state.last_focus.take().is_some_and(|(id, text)| text && id != search_id());
                     if state.power_open {
                         state.power_open = false;
-                        state.power_hold = None;
                         at = keys::spots(ui, ui.layer_id()).iter().find(|s| s.rect == power_button).map(|s| s.id);
                     } else if left_field {
                         // Escape en un campo solo sale del campo.
@@ -461,9 +456,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         state.open_when_found = None;
         state.answer_copied = None;
         state.inspected = None;
-        state.quit_hold = 0.0;
         state.power_open = false;
-        state.power_hold = None;
         state.slow_frames = 0;
         state.system_motion = crate::platform::animations_enabled();
     }

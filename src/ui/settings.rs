@@ -210,6 +210,21 @@ pub fn note(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).font(theme::body(12.5)).color(theme::text_faint()));
 }
 
+/// Botón que solo actúa tras mantenerlo pulsado `secs`, con el ratón, Intro o Espacio.
+pub fn hold_button(ui: &mut egui::Ui, label: &str, secs: f32, color: Color32) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(460.0), 36.0), Sense::click_and_drag());
+    keys::named(&resp, Role::Button, label);
+    let (progress, done) = keys::hold(ui, &resp, secs);
+    let lit = resp.hovered() || resp.has_focus();
+    let p = ui.painter();
+    p.rect(rect, theme::radius(7.0), theme::alpha(color, 0.10), Stroke::new(1.0, theme::alpha(color, if lit { 0.8 } else { 0.45 })), StrokeKind::Inside);
+    if progress > 0.0 {
+        p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height())), theme::radius(7.0), theme::alpha(color, 0.35));
+    }
+    p.text(rect.center(), Align2::CENTER_CENTER, label, theme::bold(13.0), theme::text());
+    done
+}
+
 pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg: &Config, content: Rect, accent: Color32) {
     let mut edit = cfg.clone();
     let monitor_count = shared.monitor_count();
@@ -528,24 +543,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             let as_shell = crate::platform::is_shell();
             note(ui, if as_shell { "Cierra LightDesktop y arranca Explorer en su lugar." } else { "Cierra LightDesktop y devuelve la barra de tareas de Windows." });
             // Mantener pulsado: salir sin querer dejaría el escritorio "desnudo" de golpe.
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click_and_drag());
-            let label = if as_shell { "Mantén pulsado para volver a Explorer" } else { "Mantén pulsado para salir" };
-            keys::named(&resp, Role::Button, label);
-            let dt = ui.input(|i| i.stable_dt).min(0.1);
-            if keys::held(ui, &resp, state.quit_hold > 0.0) {
-                state.quit_hold += dt;
-                ui.ctx().request_repaint();
-            } else {
-                state.quit_hold = 0.0;
-            }
-            let progress = (state.quit_hold / 0.9).clamp(0.0, 1.0);
-            let p = ui.painter();
-            p.rect(rect, theme::radius(7.0), theme::alpha(theme::BAD, 0.10), Stroke::new(1.0, theme::alpha(theme::BAD, if resp.hovered() { 0.8 } else { 0.45 })), StrokeKind::Inside);
-            if progress > 0.0 {
-                p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height())), 7.0, theme::alpha(theme::BAD, 0.35));
-            }
-            p.text(rect.center(), Align2::CENTER_CENTER, label, theme::bold(13.0), theme::text());
-            if progress >= 1.0 {
+            if hold_button(ui, if as_shell { "Mantén pulsado para volver a Explorer" } else { "Mantén pulsado para salir" }, 0.9, theme::BAD) {
                 // Como shell, salir es pasarle el relevo a Explorer: lo arranca el guardián.
                 if as_shell {
                     crate::shell::request_exit_to_explorer();
@@ -553,5 +551,69 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 shared.request_quit();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Event, Key, Modifiers};
+
+    /// Cuándo actúa un botón de 1,5 s con lo que se va pulsando. `focus`: en qué dibujo recibe el teclado.
+    fn fired(focus: Option<usize>, frames: Vec<(f64, Vec<Event>)>) -> Vec<f64> {
+        let (ctx, mut fired) = (egui::Context::default(), Vec::new());
+        for (n, (time, events)) in frames.into_iter().enumerate() {
+            let input = egui::RawInput { time: Some(time), events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 200.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                if focus == Some(n) {
+                    ui.memory_mut(|m| m.request_focus(ui.next_auto_id()));
+                }
+                if hold_button(ui, "Probar", 1.5, Color32::WHITE) {
+                    fired.push(time);
+                }
+            });
+            out.textures_delta.clear();
+        }
+        fired
+    }
+
+    #[test]
+    fn holding_works_with_few_frames_and_fires_once() {
+        let at = egui::pos2(40.0, 30.0);
+        let press = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let frames = vec![
+            (0.0, vec![]),
+            (0.1, vec![Event::PointerMoved(at)]),
+            // Un clic suelto no hace nada, aunque el siguiente fotograma tarde mucho.
+            (0.2, vec![press(true)]),
+            (3.0, vec![press(false)]),
+            // A dos fotogramas por segundo.
+            (4.0, vec![press(true)]),
+            (4.5, vec![]),
+            (5.0, vec![]),
+            (5.5, vec![]),
+            (6.0, vec![]),
+            (9.0, vec![]),
+        ];
+        assert_eq!(fired(None, frames), [5.5]);
+    }
+
+    #[test]
+    fn holding_works_with_the_keyboard_too() {
+        let key = |pressed, repeat| Event::Key { key: Key::Enter, physical_key: None, pressed, repeat, modifiers: Modifiers::NONE };
+        let frames = vec![
+            (0.0, vec![]),
+            // Una pulsación corta no hace nada.
+            (0.1, vec![key(true, false)]),
+            (0.3, vec![key(false, false)]),
+            (1.0, vec![key(true, false)]),
+            (1.7, vec![key(true, true)]),
+            (2.4, vec![key(true, true)]),
+            (2.6, vec![key(true, true)]),
+            (5.0, vec![key(false, false)]),
+        ];
+        assert_eq!(fired(Some(0), frames), [2.6]);
+        // Si ya venía apretada de otro sitio, no cuenta.
+        assert!(fired(Some(1), vec![(0.0, vec![key(true, false)]), (0.1, vec![]), (0.2, vec![key(true, true)]), (2.0, vec![key(true, true)])]).is_empty());
     }
 }
