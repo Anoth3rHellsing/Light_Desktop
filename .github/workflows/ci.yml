@@ -37,7 +37,7 @@ jobs:
       version: ${{ steps.numero.outputs.version }}
       partes: ${{ steps.partes.outputs.partes }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Rust estable
         shell: bash
@@ -46,7 +46,7 @@ jobs:
           rustup default stable
           rustc --version && cargo --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # La compilación tarda; que se guarde aunque luego falle la prueba de humo.
           cache-on-failure: true
@@ -94,7 +94,7 @@ jobs:
           ls -la target/release/LightDesktop.exe
 
       - name: Guardar LightDesktop.exe para las pruebas
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: LightDesktop-${{ github.sha }}
           path: target/release/LightDesktop.exe
@@ -104,7 +104,7 @@ jobs:
       - name: Subir informe y capturas
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: informe-compilar
           path: ci-out
@@ -124,10 +124,10 @@ jobs:
       matrix:
         parte: ${{ fromJSON(needs.compilar.outputs.partes) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Traer LightDesktop.exe
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: LightDesktop-${{ github.sha }}
           path: target/release
@@ -164,7 +164,7 @@ jobs:
       - name: Subir informe y capturas
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: informe-${{ strategy.job-index }}
           path: ci-out
@@ -181,17 +181,17 @@ jobs:
     permissions:
       contents: write # para publicar la rama ci-results y las releases
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Traer LightDesktop.exe
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: LightDesktop-${{ github.sha }}
           path: target/release
 
       - name: Traer los informes
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: informe-*
           path: ci-out
@@ -233,8 +233,10 @@ jobs:
           # Las notas, desde la versión anterior (y no desde `ci-latest`, que es este mismo commit).
           previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           .github/scripts/notas.sh "$previous" > dist/notas.md
+          # Relanzar una ejecución vieja no puede quitarle el sitio a una más nueva.
+          newest=$(printf '%s\n%s\n' "$previous" "$tag" | sort -V | tail -1)
           gh release create "$tag" dist/LightDesktop.exe dist/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --latest --title "LightDesktop $tag" \
+            --target "$GITHUB_SHA" --latest=$([ "$newest" = "$tag" ] && echo true || echo false) --title "LightDesktop $tag" \
             --notes-file dist/notas.md
 
       # Una prueba suelta deja sus capturas como archivo de una prerelease: con su nombre, dos a la vez no se pisan.

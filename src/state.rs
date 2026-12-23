@@ -1106,41 +1106,29 @@ impl Shared {
             self.save_config();
             return Some(name);
         }
-        let failed = |shared: &Self, name: &str| {
-            shared.widgets.write().toast("No se pudo abrir", name, crate::widgets::ToastLevel::Error, 5);
-            shared.repaint_all();
-        };
-        if crate::platform::is_shell() && matches!(launch, Launch::AppsFolder(_)) {
-            // Sin Explorer, abrir por aquí puede tardar o no volver: que no congele la barra.
-            let (shared, title) = (self.clone(), name.clone());
-            let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(move || {
-                let seen = |shared: &Self| shared.shell.read().windows.iter().map(|w| w.hwnd).collect::<Vec<_>>();
-                let before = seen(&shared);
-                if !crate::platform::launch(&launch) {
-                    failed(&shared, &title);
+        // Windows puede tardar en volver, o esperar a que se conteste un aviso: que no congele la barra.
+        let (shared, title, id) = (self.clone(), name.clone(), id.to_string());
+        let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(move || {
+            let seen = |shared: &Self| shared.shell.read().windows.iter().map(|w| w.hwnd).collect::<Vec<_>>();
+            let before = seen(&shared);
+            if !crate::platform::launch(&launch) {
+                shared.toast("No se pudo abrir", &title, crate::widgets::ToastLevel::Error, 5, None);
+                return;
+            }
+            shared.config.write().note_launch(&id);
+            shared.save_config();
+            // Windows dice que la ha abierto aunque su ventana no vaya a verse nunca: se mira, y si
+            // no sale nada se cuenta el motivo.
+            let Some(why) = hidden.filter(|_| crate::platform::is_shell()) else { return };
+            let started = Instant::now();
+            while started.elapsed() < Duration::from_secs(8) {
+                std::thread::sleep(Duration::from_millis(500));
+                if seen(&shared).iter().any(|hwnd| !before.contains(hwnd)) {
                     return;
                 }
-                // Windows dice que la ha abierto aunque su ventana no vaya a verse nunca: se mira,
-                // y si no sale nada se cuenta el motivo.
-                let Some(why) = hidden else { return };
-                let started = Instant::now();
-                while started.elapsed() < Duration::from_secs(8) {
-                    std::thread::sleep(Duration::from_millis(500));
-                    if seen(&shared).iter().any(|hwnd| !before.contains(hwnd)) {
-                        return;
-                    }
-                }
-                shared.toast(&format!("{title} no se puede abrir así"), why, crate::widgets::ToastLevel::Warning, 10, None);
-            });
-        } else if !crate::platform::launch(&launch) {
-            failed(self, &name);
-            return Some(name);
-        }
-        {
-            let mut cfg = self.config.write();
-            cfg.note_launch(id);
-        }
-        self.save_config();
+            }
+            shared.toast(&format!("{title} no se puede abrir así"), why, crate::widgets::ToastLevel::Warning, 10, None);
+        });
         self.close_launcher();
         Some(name)
     }

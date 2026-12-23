@@ -788,7 +788,8 @@ unsafe extern "system" fn on_drag(_hook: HWINEVENTHOOK, event: u32, hwnd: HWND, 
             return;
         }
         *DRAG.lock() = Some(Drag { hwnd: hwnd.0 as isize, start, zoomed: IsZoomed(hwnd).as_bool() });
-        DRAG_TIMER.store(SetTimer(None, 0, 50, None), Ordering::Relaxed);
+        // El de antes sigue en marcha si aquel programa murió a mitad del arrastre.
+        let _ = KillTimer(None, DRAG_TIMER.swap(SetTimer(None, 0, 50, None), Ordering::Relaxed));
         return;
     }
     let _ = KillTimer(None, DRAG_TIMER.swap(0, Ordering::Relaxed));
@@ -840,6 +841,12 @@ unsafe fn drop_target(drag: &Drag) -> Option<(RECT, Option<(Place, HMONITOR)>)> 
 
 /// Durante el arrastre: enseña el hueco en el que caería.
 unsafe fn drag_tick() {
+    if DRAG.lock().as_ref().is_none_or(|drag| !IsWindow(Some(hwnd_of(drag.hwnd))).as_bool()) {
+        // Su programa ha muerto a mitad del arrastre: no va a llegar el aviso de que ha acabado.
+        *DRAG.lock() = None;
+        let _ = KillTimer(None, DRAG_TIMER.swap(0, Ordering::Relaxed));
+        return show_hint(None);
+    }
     let target = DRAG.lock().as_ref().and_then(|drag| drop_target(drag)).and_then(|(_, target)| target);
     show_hint(target.and_then(|(place, monitor)| {
         let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };

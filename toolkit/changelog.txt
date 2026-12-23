@@ -1,6 +1,14 @@
 ANOTHER'S TOOLBOX - CHANGELOG
 =============================
 
+[En LightDesktop] — 2026-12
+
+- Temporales del usuario: solo lo de más de 7 días, como los de Windows.
+- Deshacer el bloqueo de dominios quita solo ese bloque del archivo hosts.
+- La limpieza no pasa por carpetas que en realidad están en otro sitio.
+- El diario de cambios aguanta un corte de luz, y un servicio que no se puede
+  apuntar vuelve a como estaba.
+
 [0.4.0] — 2026-11 (tanda 2: interfaz)
 
 AÑADIDO:

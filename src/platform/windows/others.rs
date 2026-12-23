@@ -64,6 +64,11 @@ pub(super) unsafe fn covers_monitor(hwnd: HWND) -> bool {
     }
     let r = window_rect(hwnd);
     let m = info.rcMonitor;
+    // Maximizada donde no hay barra también lo tapa todo, pero no es pantalla completa: conserva el
+    // título, y sus bordes se salen del monitor.
+    if IsZoomed(hwnd).as_bool() && GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 && r.left < m.left && r.right > m.right {
+        return false;
+    }
     r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
 }
 
@@ -188,7 +193,8 @@ pub fn front_window() -> String {
     }
 }
 
-/// Clic en una ventana de la barra: la trae al frente, o la minimiza si ya era la activa.
+/// Clic en una ventana de la barra: la trae al frente, o la minimiza si ya era la activa. Sin
+/// esperarla: si su programa no contesta, se pararían la barra y los atajos.
 pub fn activate_window(hwnd: isize) {
     unsafe {
         let hwnd = hwnd_of(hwnd);
@@ -196,11 +202,11 @@ pub fn activate_window(hwnd: isize) {
             return;
         }
         if GetForegroundWindow() == hwnd && !IsIconic(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, SW_MINIMIZE);
+            let _ = ShowWindowAsync(hwnd, SW_MINIMIZE);
             return;
         }
         if IsIconic(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
         }
         if !SetForegroundWindow(hwnd).as_bool() {
             SwitchToThisWindow(hwnd, true);

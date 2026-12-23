@@ -123,7 +123,7 @@ pub fn eject(mount: &str) -> Result<(), String> {
         };
         let volume = CreateFileW(&HSTRING::from(format!("\\\\.\\{letter}:")), access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)
             .map_err(|err| format!("Windows no deja abrirla ({})", err.message()))?;
-        let order = |code: u32| DeviceIoControl(volume, code, None, 0, None, 0, None, None);
+        let order = |code: u32| DeviceIoControl(volume, code, None, 0, None, 0, Some(&mut 0), None);
         // El antivirus o el indizador pueden tenerla cogida un momento.
         let locked = (0..10).any(|attempt| {
             if attempt > 0 {

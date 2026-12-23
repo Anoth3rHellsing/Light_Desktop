@@ -395,6 +395,12 @@ pub fn apply_keyboard(shared: &Arc<Shared>) {
     shared.clipboard.switch(history, move || s.repaint_clipboard());
 }
 
+/// Lo que abre un programa puede quedarse esperando a un aviso de Windows: fuera del hilo de los
+/// atajos, que tienen que seguir contestando.
+fn aside(open: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new().name("ld-launch".into()).spawn(open);
+}
+
 /// Los atajos llegan en su propio hilo, no en el de la interfaz: la salida de emergencia del
 /// modo shell tiene que funcionar aunque la interfaz esté colgada.
 fn on_hotkey(shared: &Arc<Shared>, hotkey: crate::platform::Hotkey) {
@@ -403,16 +409,16 @@ fn on_hotkey(shared: &Arc<Shared>, hotkey: crate::platform::Hotkey) {
         Hotkey::Director => shared.toggle_launcher(),
         Hotkey::Emergency => crate::shell::exit_now(),
         Hotkey::Run => platform::run_dialog(),
-        Hotkey::Files => {
+        Hotkey::Files => aside(|| {
             platform::open_files();
-        }
+        }),
         Hotkey::ShowDesktop => platform::toggle_show_desktop(),
         Hotkey::MinimizeAll => {
             platform::minimize_all();
         }
-        Hotkey::Settings => {
+        Hotkey::Settings => aside(|| {
             platform::open_windows_settings();
-        }
+        }),
         Hotkey::System => shared.open_launcher(Some(crate::state::Tab::Device)),
         Hotkey::Lock => shared.power(PowerAction::Lock),
         Hotkey::Snap(arrow) => platform::snap_window(arrow),
@@ -581,8 +587,8 @@ fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::updat
             }
             _ => {}
         }
-        // Si falló (sin red, por ejemplo) se reintenta antes.
-        wait = if status.phase == Phase::Failed && !status.needs_token { Duration::from_secs(1800).min(interval) } else { interval };
+        // Si falló por la red, se reintenta antes.
+        wait = if status.phase == Phase::Failed && status.retry_soon && !status.needs_token { Duration::from_secs(1800).min(interval) } else { interval };
         status.keep_pending(pending.as_deref());
         publish(status);
     }

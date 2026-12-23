@@ -213,6 +213,7 @@ function Initialize-EmiCore {
             Result   = $null
         })
     }
+    [void](Enable-EmiRedirectionGuard)
     if ($script:DataWarning) { Write-EmiLog $script:DataWarning Warn }
     try { Import-EmiLegacyData }
     catch { Write-EmiLog "No se pudieron migrar los datos antiguos de $($script:OldData): $($_.Exception.Message)" Warn }
@@ -243,6 +244,22 @@ function Test-EmiHostsContent {
         }
         return $true
     } catch { return $false }
+}
+
+function Remove-EmiHostsBlockText {
+    <#  El hosts sin el bloque de la herramienta y con todo lo demas, tambien lo
+        que se anadiera despues. $null si el bloque esta a medias. #>
+    param([Parameter(Mandatory)][AllowEmptyString()][string] $Text)
+    $open = '# --- EmiToolkit: bloqueo de telemetria ---'; $close = '# --- fin EmiToolkit ---'
+    $a = $Text.IndexOf($open)
+    if ($a -lt 0) { return $Text }
+    $b = $Text.IndexOf($close, $a)
+    if ($b -lt 0) { return $null }
+    # El salto de antes y los dos de despues tambien los puso la herramienta
+    $before = $Text.Substring(0, $a) -replace '\r?\n\z', ''
+    $after  = $Text.Substring($b + $close.Length) -replace '\A(\r?\n){1,2}', ''
+    if ($after -and $before -and -not $before.EndsWith("`n")) { $before += "`r`n" }
+    return $before + $after
 }
 
 function Import-EmiLegacyData {
@@ -366,6 +383,38 @@ function Get-EmiFolderSize {
     } catch { return 0 }
 }
 
+function Test-EmiLinkedPath {
+    <#  Cierto si la ruta, o cualquiera de las carpetas que llevan a ella, es una
+        union o un enlace: lo que hay dentro esta en realidad en otro sitio. #>
+    param([Parameter(Mandatory)][string] $Path)
+    $d = New-Object IO.DirectoryInfo $Path
+    while ($d) {
+        if ($d.Exists -and ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $true }
+        $d = $d.Parent
+    }
+    return $false
+}
+
+function Enable-EmiRedirectionGuard {
+    <#  Como administrador, este proceso deja de seguir las uniones creadas por
+        quien no lo es. Windows 11 y Server 2022; donde no existe, no hace nada y
+        queda Test-EmiLinkedPath. La llamada se declara en memoria: Add-Type
+        compilaria dejando archivos en TEMP. #>
+    if (-not (Test-EmiWindows) -or -not (Test-EmiAdmin)) { return $false }
+    try {
+        $name = New-Object Reflection.AssemblyName 'EmiRedirectionGuard'
+        $run  = [Reflection.Emit.AssemblyBuilderAccess]::Run
+        $asm  = if ($PSVersionTable.PSVersion.Major -ge 6) { [Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($name, $run) }
+                else { [AppDomain]::CurrentDomain.DefineDynamicAssembly($name, $run) }
+        $type = $asm.DefineDynamicModule('m').DefineType('EmiNativeGuard', 'Public,Class')
+        $m = $type.DefinePInvokeMethod('SetProcessMitigationPolicy', 'kernel32.dll', 'Public,Static,PinvokeImpl', 'Standard',
+            [bool], [Type[]]@([int], [uint32].MakeByRefType(), [IntPtr]), 'Winapi', 'Auto')
+        $m.SetImplementationFlags('PreserveSig')
+        $flags = [uint32]1   # EnforceRedirectionTrust
+        return [bool]$type.CreateType()::SetProcessMitigationPolicy(16, [ref]$flags, [IntPtr]4)   # ProcessRedirectionTrustPolicy
+    } catch { return $false }
+}
+
 function Remove-EmiTreeSafe {
     <#  Borra una carpeta (o solo su contenido, con -ContentsOnly) SIN seguir
         uniones, enlaces simbolicos ni otros reparse points. En Windows
@@ -377,6 +426,7 @@ function Remove-EmiTreeSafe {
     param([Parameter(Mandatory)][string] $Path, [switch] $ContentsOnly)
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
     $rp = [IO.FileAttributes]::ReparsePoint
+    if ($ContentsOnly -and (Test-EmiLinkedPath $item.FullName)) { Write-EmiLog "$Path pasa por un enlace a otra carpeta: no se vacia." Warn; return }
     if ($item.Attributes -band $rp) {
         if ($ContentsOnly) { Write-EmiLog "$Path es un enlace a otra carpeta: no se vacia." Warn; return }
         if ($item.PSIsContainer) { [IO.Directory]::Delete($item.FullName, $false) } else { [IO.File]::Delete($item.FullName) }
@@ -727,7 +777,17 @@ function Add-EmiJournalEntry {
         } catch { }
     }
     $line = ConvertTo-Json -InputObject ([pscustomobject]$Entry) -Depth 8 -Compress
-    [System.IO.File]::AppendAllText($script:Journal, $line + "`r`n", $script:JournalUtf8)
+    $fs = New-Object IO.FileStream($script:Journal, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+    try {
+        # Si un corte dejo la ultima linea a medias, que esta no se pegue a ella
+        if ($fs.Length -gt 0) {
+            [void]$fs.Seek(-1, [IO.SeekOrigin]::End)
+            if ($fs.ReadByte() -ne 10) { $line = "`r`n" + $line }
+        }
+        $bytes = $script:JournalUtf8.GetBytes($line + "`r`n")
+        $fs.Write($bytes, 0, $bytes.Length)
+        $fs.Flush($true)
+    } finally { $fs.Dispose() }
 }
 
 function Get-EmiJournal {
@@ -774,7 +834,9 @@ function Set-EmiJournalContent {
     $sb = New-Object System.Text.StringBuilder
     foreach ($e in $Entries) { [void]$sb.Append((ConvertTo-Json -InputObject $e -Depth 8 -Compress) + "`r`n") }
     $tmp = $script:Journal + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, $sb.ToString(), $script:JournalUtf8)
+    $bytes = $script:JournalUtf8.GetBytes($sb.ToString())
+    $fs = New-Object IO.FileStream($tmp, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush($true) } finally { $fs.Dispose() }
     Move-Item -LiteralPath $tmp -Destination $script:Journal -Force -ErrorAction Stop
 
     $legacy = Get-EmiLegacyJournalPath
@@ -1137,6 +1199,7 @@ function Set-EmiService {
 
     $running = ([string]$svc.Status -eq 'Running')
     $stopped = $false
+    $changed = $null
     try {
         $wmi  = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction SilentlyContinue
         $old  = if ($wmi) { [string]$wmi.StartMode } else { 'Unknown' }
@@ -1148,7 +1211,10 @@ function Set-EmiService {
             Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue
             $stopped = $true
         }
-        if ($old -ne $want) { Set-Service -Name $Name -StartupType $StartupType -ErrorAction Stop }
+        if ($old -ne $want) {
+            Set-Service -Name $Name -StartupType $StartupType -ErrorAction Stop
+            $changed = @{ Auto = 'Automatic'; Manual = 'Manual'; Disabled = 'Disabled' }[$old]
+        }
 
         Add-EmiJournalEntry @{
             Kind = 'Service'; Name = $Name; OldStartMode = $old; OldDelayed = [bool]$delayed
@@ -1158,7 +1224,13 @@ function Set-EmiService {
     }
     catch {
         Write-EmiLog "Servicio '$Name': $($_.Exception.Message)" Warn
-        # Sin entrada en el diario: se vuelve a arrancar si se paro
+        # Sin entrada en el diario no se podria deshacer: vuelve a como estaba
+        if ($changed) {
+            try {
+                Set-Service -Name $Name -StartupType $changed -ErrorAction Stop
+                if ($delayed) { & "$env:SystemRoot\System32\sc.exe" config $Name start= delayed-auto | Out-Null }
+            } catch { Write-EmiLog "Servicio '$Name': no se pudo devolver a $changed." Warn }
+        }
         if ($stopped) { try { Start-Service -Name $Name -ErrorAction SilentlyContinue } catch { } }
         return $false
     }
@@ -1453,7 +1525,19 @@ function Invoke-EmiUndoEntry {
                 Write-EmiLog "La copia $($e.Backup) no parece un archivo hosts: no se restaura." Warn
                 return 'Failed'
             }
-            Copy-Item -LiteralPath (Get-EmiHostsBackupPath) -Destination (Get-EmiHostsPath) -Force -ErrorAction Stop
+            $hosts = Get-EmiHostsPath
+            if (Test-Path -LiteralPath $hosts) {
+                # Byte a byte (Latin-1): lo que no es del bloque queda tal cual
+                $latin = [Text.Encoding]::GetEncoding(28591)
+                $now = [IO.File]::ReadAllText($hosts, $latin)
+                $clean = Remove-EmiHostsBlockText $now
+                if ($null -ne $clean) {
+                    if ($clean -ne $now) { [IO.File]::WriteAllText($hosts, $clean, $latin) }
+                    return 'Reverted'
+                }
+            }
+            # Sin archivo, o con el bloque a medias: la copia
+            Copy-Item -LiteralPath (Get-EmiHostsBackupPath) -Destination $hosts -Force -ErrorAction Stop
             return 'Reverted'
         }
         'Command' {

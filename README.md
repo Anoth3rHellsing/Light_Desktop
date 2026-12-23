@@ -61,7 +61,7 @@ LightDesktop.exe                 Inicia LightDesktop
   --open <pestaña>               Arranca con el Director abierto (director, biblioteca, agentes, dispositivo, ajustes)
   --no-shell                     No toca la barra de Windows ni reserva espacio en pantalla
   --restore                      Devuelve la barra de tareas de Windows
-  --install / --uninstall        Instala o desinstala en tu perfil
+  --install / --uninstall        Instala o desinstala en tu perfil (y deja de ser el shell)
   --shell                        Arranca como shell de Windows si Explorer no está en marcha (experimental)
   --shell-try                    Lo prueba como shell sin dejar nada cambiado
   --shell-install / --shell-uninstall   Apunta o quita LightDesktop como shell de este usuario

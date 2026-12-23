@@ -34,7 +34,7 @@ function Get-EmiCleanupTargets {
     $u = $env:USERPROFILE
     $la = $env:LOCALAPPDATA
     $t = @(
-        @{ Id='TempUser';   Name='Archivos temporales del usuario';   Path=$env:TEMP;                                                Safe=$true;  Info='Basura de instaladores y apps' }
+        @{ Id='TempUser';   Name='Archivos temporales del usuario';   Path=$env:TEMP;                                                Safe=$true;  OlderThanDays=7; Info='Solo archivos de mas de 7 dias (un documento abierto desde un ZIP o un correo esta aqui)' }
         @{ Id='TempWin';    Name='Temporales de Windows';             Path="$env:SystemRoot\Temp";                                   Safe=$true;  OlderThanDays=7; Info='Solo archivos de mas de 7 dias (un instalador en marcha los usa)' }
         @{ Id='Prefetch';   Name='Prefetch';                          Path="$env:SystemRoot\Prefetch";                               Safe=$false; Info='No acelera nada: Windows lo usa para abrir antes las apps y el proximo arranque ira mas lento' }
         @{ Id='WU';         Name='Cache de Windows Update';           Path="$env:SystemRoot\SoftwareDistribution\Download";          Safe=$true;  OlderThanDays=7; Info='Solo descargas de mas de 7 dias; se omite si hay un reinicio pendiente'; NeedsService='wuauserv' }
@@ -158,6 +158,7 @@ function Clear-EmiOldFiles {
     param([Parameter(Mandatory)][string] $Path, [int] $Days = 7)
 
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return 0 }
+    if (Test-EmiLinkedPath $Path) { Write-EmiLog "$Path pasa por un enlace a otra carpeta: no se vacia." Warn; return 0 }
     $now   = Get-Date
     $freed = [long]0
     $dirs  = New-Object System.Collections.ArrayList
@@ -240,7 +241,7 @@ function Invoke-EmiCleanup {
                     $freed += $f
                     Write-EmiLog "Cache de Windows Update (mas de $($t.OlderThanDays) dias): $(Format-EmiSize $f)" Ok
                 }
-                'TempWin' {
+                { $_ -in 'TempUser', 'TempWin' } {
                     $f = Clear-EmiOldFiles -Path $t.Path -Days $t.OlderThanDays
                     $freed += $f
                     Write-EmiLog "$($t.Name) (mas de $($t.OlderThanDays) dias): $(Format-EmiSize $f)" Ok
@@ -263,6 +264,7 @@ function Invoke-EmiCleanup {
                 }
                 'Thumbs' {
                     $f = 0
+                    if (Test-EmiLinkedPath $t.Path) { Write-EmiLog "$($t.Path) pasa por un enlace a otra carpeta: no se toca." Warn; break }
                     Get-ChildItem -LiteralPath $t.Path -Filter '*cache*.db' -Force -ErrorAction SilentlyContinue | ForEach-Object {
                         $f += $_.Length
                         try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch { }

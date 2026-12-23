@@ -3,6 +3,8 @@
 use super::*;
 
 pub(super) unsafe fn shell_open(file: &str, params: Option<&str>) -> bool {
+    // Se llama desde hilos sueltos, y hay extensiones de Windows que lo necesitan.
+    com_init();
     let file = HSTRING::from(file);
     let params = params.map(HSTRING::from);
     let params_ptr = params.as_ref().map_or(PCWSTR::null(), |p| PCWSTR(p.as_ptr()));

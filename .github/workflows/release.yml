@@ -7,15 +7,17 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
-    name: Publicar ${{ github.ref_name }}
+  compilar:
+    name: Compilar ${{ github.ref_name }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: La etiqueta coincide con Cargo.toml
         shell: bash
@@ -32,7 +34,7 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Tests
         shell: bash
@@ -51,10 +53,32 @@ jobs:
           (cd dist && 7z a -tzip "LightDesktop-${GITHUB_REF_NAME}-windows-x64.zip" LightDesktop.exe README.md LICENSE > /dev/null)
           (cd dist && sha256sum LightDesktop.exe "LightDesktop-${GITHUB_REF_NAME}-windows-x64.zip" > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
+      - name: Guardar lo compilado
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: version
+          path: dist
+          retention-days: 5
+
+  # Aparte: lo que compila no puede escribir en el repositorio.
+  publicar:
+    name: Publicar ${{ github.ref_name }}
+    needs: compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: version
+          path: dist
+
       - name: Crear la release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac

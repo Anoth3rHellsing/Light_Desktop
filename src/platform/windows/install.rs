@@ -55,8 +55,10 @@ pub fn install_self() -> Result<String, String> {
     Ok(target.to_string_lossy().to_string())
 }
 
-/// Quita el arranque automático y el acceso directo (el ejecutable en uso no se puede borrar).
+/// Quita el arranque automático, el modo shell y el acceso directo (el ejecutable en uso no se puede
+/// borrar). El shell, lo primero: apuntar a un programa borrado deja la sesión sin escritorio.
 pub fn uninstall_self() -> Result<(), String> {
+    shell_uninstall()?;
     set_autostart(false)?;
     if let Some(shortcut) = start_menu_shortcut() {
         let _ = std::fs::remove_file(shortcut);
