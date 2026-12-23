@@ -113,18 +113,31 @@ function HoldButton([int]$x, [int]$from, [int]$to) {
     -1
 }
 # Desde Ajustes, como lo haría una persona: un clic no basta, hay que mantenerlo pulsado.
-Start-Process $Exe -ArgumentList '--open', 'settings'
-$null = WaitFor { [T]::Seen('LightDesktop Director') } 40; Start-Sleep -Seconds 5
-[T]::Click(130, 396); Start-Sleep -Seconds 2
+# El Director se cierra al perder el foco, y aquí cualquier ventana se lo puede quitar: se insiste.
+function OpenPage() {
+    foreach ($try in 1..5) {
+        Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -Body '{"tab":"settings"}' -ContentType 'application/json' -TimeoutSec 10 | Out-Null
+        if (-not (WaitFor { [T]::Seen('LightDesktop Director') } 15)) { continue }
+        Start-Sleep -Seconds 2; [T]::Click(130, 396); Start-Sleep -Seconds 2
+        $y = HoldButton 370 300 1000
+        if ($y -gt 0) { return $y }
+        Write-Host ("Intento {0}: Director a la vista {1}, delante {2}" -f $try, [T]::Seen('LightDesktop Director'), [S]::Exe([T]::GetForegroundWindow()))
+    }
+    -1
+}
+Start-Process $Exe
+$null = WaitFor { [T]::Seen('LightDesktop Bar') } 40; Start-Sleep -Seconds 3
+$button = OpenPage
 Shot '0-ajustes'
-$button = HoldButton 370 300 1000
 Dato 'botón de probar' "y = $button"
 [T]::Click(586, $button + 18); Start-Sleep -Seconds 3
 Check 'un clic suelto no hace nada' ([S]::Shell() -eq 'explorer' -and [T]::Seen('LightDesktop Director'))
+$button = if ([T]::Seen('LightDesktop Director')) { $button } else { OpenPage }
 [T]::Press(586, $button + 18); Start-Sleep -Milliseconds 2600; [T]::Release()
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $ok = WaitFor { [S]::Shell() -eq 'LightDesktop' } 45
 Check 'probar: LightDesktop ocupa el sitio de Explorer' $ok ("{0} en {1:n1} s" -f [S]::Shell(), $clock.Elapsed.TotalSeconds)
+if (-not $ok) { Dato 'shell.log' (ShellLog); Finish }
 Start-Sleep -Seconds 6
 Check 'Windows no vuelve a levantar Explorer' ([S]::Shell() -eq 'LightDesktop' -and -not (Get-Process explorer -ErrorAction SilentlyContinue)) "explorer: $(@(Get-Process explorer -ErrorAction SilentlyContinue).Count)"
 Check 'el registro sigue igual' ((Get-ItemProperty $winlogon -ErrorAction SilentlyContinue).Shell -eq $before)
@@ -224,6 +237,7 @@ Start-Sleep -Seconds 3
 Shot '8-vuelta'
 
 # --- Una caída en plena prueba la termina: Explorer, y LightDesktop encima ---
+CloseLightDesktop
 Start-Process $Exe -ArgumentList '--shell-try'
 Check 'segunda prueba, desde la línea de órdenes' (WaitFor { [S]::Shell() -eq 'LightDesktop' } 45) ([S]::Shell())
 Start-Sleep -Seconds 4
