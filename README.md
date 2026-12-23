@@ -28,6 +28,8 @@ Lleva dentro un servidor **MCP** local: Claude Code y cualquier otra aplicación
 
 ![El Director: categorías, apps sugeridas y lo que está pasando ahora](docs/director.jpg)
 
+**El Director, con el teclado y para cualquiera.** Ábrelo y escribe: busca aplicaciones, archivos y ajustes aunque haya erratas, y resuelve cuentas («15% de 80») y conversiones; Intro abre o copia el resultado. Las flechas se mueven por lo que se ve y Escape vuelve un paso. Respeta el tamaño de texto y los temas de contraste de Windows, y da nombre y papel a sus controles para los lectores de pantalla.
+
 ![Biblioteca: todas las apps por categoría, con su ficha](docs/biblioteca.jpg)
 
 ## Instalar

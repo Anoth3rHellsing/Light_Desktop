@@ -502,6 +502,8 @@ pub struct KeyboardConfig {
 #[serde(default)]
 pub struct Config {
     pub first_run_done: bool,
+    /// Las últimas novedades de las que se ha avisado (ver `news`).
+    pub news_seen: String,
     pub autostart: bool,
     pub accent: Accent,
     pub style: UiStyle,
@@ -521,6 +523,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             first_run_done: false,
+            news_seen: String::new(),
             autostart: false,
             accent: Accent::Lumen,
             style: UiStyle::Lumen,
@@ -544,6 +547,7 @@ impl Config {
     pub fn with_settings(&self, edit: &Config) -> Config {
         Config {
             first_run_done: self.first_run_done,
+            news_seen: self.news_seen.clone(),
             // Pueden haber cambiado por MCP o por un lanzamiento mientras tanto.
             apps: self.apps.clone(),
             ..edit.clone()

@@ -143,6 +143,10 @@ fn follow(shared: &Arc<Shared>, link: ToastLink) {
     let open = |open: Box<dyn FnOnce() -> bool + Send>| drop(std::thread::Builder::new().name("ld-toast".into()).spawn(open));
     match link {
         ToastLink::Tab(tab) => shared.open_launcher(Some(tab)),
+        ToastLink::Settings(section) => {
+            shared.ui.lock().settings_section = Some(section);
+            shared.open_launcher(Some(crate::state::Tab::Settings));
+        }
         ToastLink::TrayIcon(id) => platform::tray_balloon_click(id),
         ToastLink::Path(path) => open(Box::new(move || platform::open_path(&path))),
         ToastLink::Drive(letter) => open(Box::new(move || platform::open_drive(letter))),

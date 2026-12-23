@@ -1,6 +1,6 @@
 //! Paleta, tipografías y estilo de los controles.
 
-use crate::config::{Accent, UiStyle};
+use crate::config::{Accent, UiStyle, WallpaperStyle};
 use eframe::egui::{self, Color32, FontFamily, FontId};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -58,6 +58,29 @@ const GRAPHITE: Palette = Palette {
     line_hi: 0.24,
 };
 
+/// Con un tema de contraste de Windows: negro, blanco y líneas que se ven, sin nada translúcido.
+const CONTRAST: Palette = Palette {
+    bg0: Color32::BLACK,
+    bg1: Color32::BLACK,
+    panel: Color32::BLACK,
+    panel_hi: Color32::from_rgb(44, 44, 44),
+    text: Color32::WHITE,
+    text_dim: Color32::from_rgb(236, 236, 236),
+    text_faint: Color32::from_rgb(212, 212, 212),
+    line: 0.55,
+    line_hi: 0.85,
+};
+
+static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
+
+pub fn high_contrast() -> bool {
+    HIGH_CONTRAST.load(Ordering::Relaxed)
+}
+
+pub fn set_high_contrast(on: bool) {
+    HIGH_CONTRAST.store(on, Ordering::Relaxed);
+}
+
 /// Estilo en uso. Lo fija la ventana principal al empezar cada fotograma.
 static STYLE: AtomicU8 = AtomicU8::new(0);
 
@@ -109,6 +132,10 @@ pub fn set_style(style: UiStyle) {
 }
 
 pub fn style() -> UiStyle {
+    // El alto contraste se dibuja como Grafito: opaco y con líneas.
+    if high_contrast() {
+        return UiStyle::Graphite;
+    }
     match STYLE.load(Ordering::Relaxed) {
         1 => UiStyle::Glass,
         2 => UiStyle::Graphite,
@@ -125,7 +152,7 @@ pub fn palette_of(style: UiStyle) -> &'static Palette {
 }
 
 pub fn palette() -> &'static Palette {
-    palette_of(style())
+    if high_contrast() { &CONTRAST } else { palette_of(style()) }
 }
 
 pub fn bg0() -> Color32 {
@@ -179,7 +206,11 @@ pub fn rounded(radius: f32) -> f32 {
 
 /// Opacidad real de un panel que en el estilo original tendría `base`.
 pub fn panel_opacity(base: f32) -> f32 {
-    match style() {
+    panel_opacity_of(style(), base)
+}
+
+pub fn panel_opacity_of(style: UiStyle, base: f32) -> f32 {
+    match style {
         UiStyle::Lumen => base,
         // El vidrio deja pasar más fondo; el brillo y los bordes hacen el resto.
         UiStyle::Glass => base * 0.80,
@@ -187,20 +218,38 @@ pub fn panel_opacity(base: f32) -> f32 {
     }
 }
 
-/// Cuánto se atenúa el fondo detrás del Director (0 = nada, 1 = casi negro).
-pub fn backdrop_dim() -> f32 {
-    match style() {
-        UiStyle::Lumen => 0.72,
-        UiStyle::Glass => 0.52,
-        UiStyle::Graphite => 1.0,
+/// Cuánto se atenúa el fondo detrás del Director (0 = nada, 1 = casi negro). Encima va texto: los
+/// fondos claros se atenúan más, y una imagen, que puede ser blanca, más todavía.
+pub fn backdrop_dim(over: WallpaperStyle) -> f32 {
+    backdrop_dim_of(style(), over)
+}
+
+pub fn backdrop_dim_of(style: UiStyle, over: WallpaperStyle) -> f32 {
+    let [plain, bright, image] = match style {
+        UiStyle::Lumen => [0.72, 0.86, 0.96],
+        UiStyle::Glass => [0.58, 0.76, 0.96],
+        UiStyle::Graphite => [1.0; 3],
+    };
+    match over {
+        WallpaperStyle::Terrain | WallpaperStyle::Solstice => bright,
+        WallpaperStyle::Image => image,
+        _ => plain,
     }
 }
 
+/// Cuánta luz cae sobre el borde de arriba de un panel de Cristal.
+pub const SHEEN_LIGHT: f32 = 0.12;
+
 /// Con qué color se atenúa: Cristal tiñe el fondo de azul en vez de apagarlo.
 pub fn backdrop_tint() -> Color32 {
-    match style() {
+    backdrop_tint_of(style())
+}
+
+pub fn backdrop_tint_of(style: UiStyle) -> Color32 {
+    match style {
         UiStyle::Glass => Color32::from_rgb(15, 31, 60),
-        _ => bg0(),
+        _ if high_contrast() => Color32::BLACK,
+        _ => palette_of(style).bg0,
     }
 }
 
@@ -398,5 +447,7 @@ mod tests {
             assert!(contrast(p.text_dim, p.panel) >= 4.5, "{style:?}: texto secundario");
             assert!(contrast(p.text_faint, p.panel) >= 4.5, "{style:?}: texto tenue");
         }
+        // 7 es lo que pide el nivel más exigente.
+        assert!(contrast(CONTRAST.text, CONTRAST.panel_hi) >= 7.0 && contrast(CONTRAST.text_faint, CONTRAST.panel_hi) >= 7.0);
     }
 }

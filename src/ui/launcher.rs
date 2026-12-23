@@ -3,15 +3,18 @@
 //! Las dos últimas están en `optimize.rs` y `settings.rs`.
 
 use super::components::{self, Icon};
+use super::keys::{self, named, Grid, Press};
 use super::settings::note;
 use super::{cards, desktop, jump, solid, wallpaper};
-use crate::apps::{self, match_score, normalize, Source, CATEGORIES};
+use crate::apps::{self, normalize, Source, CATEGORIES};
+use crate::calc;
 use crate::config::{Config, WallpaperStyle};
 use crate::search;
 use crate::state::{Shared, Tab};
 use crate::system::{self, health, Sampling};
 use crate::theme;
 use crate::widgets::AgentStatus;
+use eframe::egui::accesskit::Role;
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Modifiers, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, UiBuilder};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -39,7 +42,23 @@ pub struct LauncherUi {
     category: Option<&'static str>,
     show_hidden: bool,
     inspected: Option<String>,
-    first_result: Option<String>,
+    first_result: Option<First>,
+    /// Intro llegó antes que los resultados: se abre lo primero que aparezca de esta búsqueda.
+    open_when_found: Option<String>,
+    /// La cuenta que se acaba de copiar.
+    answer_copied: Option<(String, Instant)>,
+    /// Teclas de este dibujo, en su orden, y las que esperan al siguiente (ver `keys`).
+    presses: Vec<Press>,
+    pending: Vec<egui::Event>,
+    /// Dónde estaba el teclado al acabar el dibujo anterior y si era un campo de texto.
+    last_focus: Option<(egui::Id, bool)>,
+    /// A dónde baja la flecha desde el buscador, y las rejillas de esta pestaña.
+    entry: Option<egui::Id>,
+    grids: Vec<Grid>,
+    power_layer: Option<egui::LayerId>,
+    /// De dónde se viene, para que Escape vuelva: pestaña y categoría.
+    trail: Vec<(Tab, Option<&'static str>)>,
+    searched_from: Option<Tab>,
     time: f64,
     last_frame: Instant,
     image: Option<(String, Option<egui::TextureHandle>)>,
@@ -79,6 +98,16 @@ impl Default for LauncherUi {
             show_hidden: false,
             inspected: None,
             first_result: None,
+            open_when_found: None,
+            answer_copied: None,
+            presses: Vec::new(),
+            pending: Vec::new(),
+            last_focus: None,
+            entry: None,
+            grids: Vec::new(),
+            power_layer: None,
+            trail: Vec::new(),
+            searched_from: None,
             time: 0.0,
             last_frame: Instant::now(),
             image: None,
@@ -99,6 +128,26 @@ impl Default for LauncherUi {
             onboarding_low_end: false,
         }
     }
+}
+
+/// Lo que abre Intro desde el buscador.
+#[derive(Clone, PartialEq, Debug)]
+enum First {
+    Answer(calc::Answer),
+    App(String),
+    Hit(search::Hit),
+}
+
+impl LauncherUi {
+    /// Salta a otra pestaña dejando apuntado de dónde se viene, para que Escape vuelva.
+    fn jump(&mut self, shared: &Shared, from: Tab, to: Tab) {
+        self.trail.push((from, self.category));
+        shared.ui.lock().launcher_tab = to;
+    }
+}
+
+fn search_id() -> egui::Id {
+    egui::Id::unique("director-buscar")
 }
 
 /// Lo que hace falta de una app para dibujar su tesela, copiado fuera del candado del catálogo.
@@ -141,23 +190,39 @@ fn collect_tiles(shared: &Shared, cfg: &Config) -> Vec<Tile> {
         .collect()
 }
 
-/// Tesela de aplicación: clic abre, clic derecho ordena.
-/// Un resultado que no es una aplicación: ajuste, archivo, reciente o algo que ejecutar.
-fn search_row(ui: &mut egui::Ui, shared: &Arc<Shared>, hit: &search::Hit, index: usize, width: f32, accent: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
-    if !ui.is_rect_visible(rect) {
-        return;
+/// Las aplicaciones que encajan, de mejor a peor y, a igualdad, la que más se abre. Los parecidos
+/// solo cuentan si no hay ningún acierto.
+fn found<'a>(tiles: impl Iterator<Item = &'a Tile> + Clone, query: &str) -> Vec<&'a Tile> {
+    let rank = |score: fn(&str, &str) -> u32| {
+        let mut list: Vec<(u32, &Tile)> = tiles.clone().map(|t| (score(&t.search_key, query), t)).filter(|(score, _)| *score > 0).collect();
+        list.sort_by(|(a, x), (b, y)| b.cmp(a).then(y.launches.cmp(&x.launches)).then_with(|| x.search_key.cmp(&y.search_key)));
+        list
+    };
+    let mut list = rank(apps::key_score);
+    if list.is_empty() {
+        list = rank(apps::close_score);
     }
-    let resp = ui.interact(rect, ui.scope_id().with(("hit", index)), Sense::click());
+    list.into_iter().map(|(_, tile)| tile).collect()
+}
+
+/// Un resultado que no es una aplicación: ajuste, archivo, reciente o algo que ejecutar.
+fn search_row(ui: &mut egui::Ui, hit: &search::Hit, id: egui::Id, first: bool, width: f32, accent: Color32) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
+    let focused = ui.memory(|m| m.has_focus(id));
+    if !ui.is_rect_visible(rect) && !focused {
+        return false;
+    }
+    let resp = ui.interact(rect, id, Sense::click());
+    named(&resp, Role::Button, format!("{}, {}", hit.title, hit.kind.label()));
     let p = ui.painter().clone();
-    components::surface(&p, rect, 6.0, components::State::of(&resp), accent);
+    components::surface(&p, rect, 6.0, components::State::of(&resp).selected(first), accent);
     let icon = match hit.kind {
         search::Kind::Run => Icon::ChevronRight,
-        search::Kind::Setting => Icon::Sliders,
+        search::Kind::Own | search::Kind::Setting => Icon::Sliders,
         search::Kind::Folder => Icon::Folder,
         search::Kind::Recent | search::Kind::File => Icon::File,
     };
-    let color = if resp.hovered() { accent } else { theme::text_dim() };
+    let color = if resp.hovered() || focused || first { accent } else { theme::text_dim() };
     components::icon(&p, icon, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(15.0, 15.0)), color);
     let kind = p.text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, hit.kind.label(), theme::body(12.0), theme::text_dim());
     let x = rect.left() + 42.0;
@@ -168,25 +233,68 @@ fn search_row(ui: &mut egui::Ui, shared: &Arc<Shared>, hit: &search::Hit, index:
         components::text_block(&p, pos2(x, rect.top() + 4.0), w, 1, &hit.title, theme::body(13.5), theme::text(), Align::Min);
         components::text_block(&p, pos2(x, rect.top() + 22.0), w, 1, &hit.detail, theme::body(11.0), theme::text_dim(), Align::Min);
     }
-    if resp.clicked() {
-        open_hit(shared, hit);
+    resp.clicked()
+}
+
+/// El resultado de una cuenta, en grande. Pulsarlo lo copia.
+fn answer_row(ui: &mut egui::Ui, answer: &calc::Answer, id: egui::Id, copied: bool, first: bool, width: f32, accent: Color32) -> bool {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 68.0), Sense::hover());
+    let resp = ui.interact(rect, id, Sense::click());
+    named(&resp, Role::Button, format!("{} es {}. {}", answer.note, answer.value, if copied { "Copiado" } else { "Copiar" }));
+    let p = ui.painter().clone();
+    components::surface(&p, rect, 10.0, components::State::of(&resp).selected(first), accent);
+    let hint = if copied { "Copiado" } else if first { "Intro copia" } else { "Copiar" };
+    let hint = p.text(pos2(rect.right() - 16.0, rect.center().y), Align2::RIGHT_CENTER, hint, theme::body(12.5), if copied { theme::text() } else { theme::text_dim() });
+    if copied {
+        components::icon(&p, Icon::Check, Rect::from_center_size(pos2(hint.left() - 13.0, hint.center().y), vec2(11.0, 11.0)), theme::OK);
+    }
+    let (x, w) = (rect.left() + 18.0, hint.left() - rect.left() - 54.0);
+    components::text_fit(&p, pos2(x, rect.top() + 17.0), Align2::LEFT_CENTER, w, &format!("{} =", answer.note), theme::body(12.5), theme::text_dim());
+    components::text_fit(&p, pos2(x, rect.top() + 43.0), Align2::LEFT_CENTER, w, &answer.value, theme::display(28.0), theme::text());
+    resp.clicked()
+}
+
+fn open_first(ctx: &egui::Context, shared: &Arc<Shared>, state: &mut LauncherUi, first: First) {
+    match first {
+        First::Answer(answer) => {
+            ctx.copy_text(answer.copy.clone());
+            state.answer_copied = Some((answer.copy, Instant::now()));
+            ctx.request_repaint();
+        }
+        First::App(id) => {
+            shared.launch_app(&id);
+        }
+        First::Hit(hit) => open_hit(shared, state, &hit),
     }
 }
 
-fn open_hit(shared: &Arc<Shared>, hit: &search::Hit) {
-    if search::open(hit) {
+fn open_hit(shared: &Arc<Shared>, state: &mut LauncherUi, hit: &search::Hit) {
+    if hit.kind == search::Kind::Own {
+        if let Some(section) = super::settings::Section::ALL.into_iter().find(|s| s.label() == hit.target) {
+            state.settings = section;
+            state.system_message = None;
+        }
+        // Escape desde Ajustes vuelve a donde se empezó a buscar.
+        state.search.clear();
+        let from = state.searched_from.take().unwrap_or(Tab::Library);
+        state.jump(shared, from, Tab::Settings);
+        shared.repaint_all();
+    } else if search::open(hit) {
         shared.close_launcher();
     } else {
         shared.toast("No se pudo abrir", &hit.title, crate::widgets::ToastLevel::Error, 6, None);
     }
 }
 
-fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, tile: &Tile, rect: Rect) {
+/// Tesela de aplicación: clic abre, clic derecho ordena. `first`: es la que abre Intro.
+fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, tile: &Tile, id: egui::Id, first: bool, rect: Rect) {
     let p = ui.painter().clone();
     let color = theme::rgb(apps::category(tile.category).color);
-    let resp = ui.interact(rect, ui.scope_id().with(("tile", &tile.id)), Sense::click());
+    let resp = ui.interact(rect, id, Sense::click());
+    named(&resp, Role::Button, [tile.name.as_str(), &marks(tile).join(", ")].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", "));
     let hovered = resp.hovered();
-    let lift = ui.ctx().animate_bool_with_time(resp.id, hovered, theme::secs(0.10));
+    let hot = hovered || resp.has_focus() || first;
+    let lift = ui.ctx().animate_bool_with_time(resp.id, hot, theme::secs(0.10));
 
     // Con el ratón encima se levanta y se inclina hacia él; el icono, que está más cerca, se mueve más.
     let pointer = ui.input(|i| i.pointer.hover_pos()).filter(|_| hovered && theme::motion());
@@ -220,7 +328,7 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
         resp.clone().on_hover_text(why);
     }
 
-    if hovered {
+    if resp.gained_focus() || (hovered && ui.input(|i| i.pointer.is_moving())) {
         state.inspected = Some(tile.id.clone());
     }
     if resp.clicked() {
@@ -254,7 +362,7 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
             }
         });
         ui.separator();
-        if ui.button(if tile.hidden { "Volver a mostrar" } else { "Ocultar del lanzador" }).clicked() {
+        if ui.button(if tile.hidden { "Volver a mostrar" } else { "Ocultar del Director" }).clicked() {
             shared.update_config(|c| {
                 if !c.apps.hidden.remove(&id) {
                     c.apps.hidden.insert(id.clone());
@@ -265,14 +373,23 @@ fn app_tile(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, til
     });
 }
 
-/// Fila de teselas que caben en `width`. Devuelve cuántas dibujó.
-fn tile_row(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, tiles: &[&Tile], origin: Pos2, width: f32) -> usize {
-    let fit = ((width + TILE_GAP) / (TILE.x + TILE_GAP)).floor().max(0.0) as usize;
-    for (i, tile) in tiles.iter().take(fit).enumerate() {
-        let rect = Rect::from_min_size(pos2(origin.x + i as f32 * (TILE.x + TILE_GAP), origin.y), TILE);
-        app_tile(ui, shared, state, tile, rect);
+fn marks(tile: &Tile) -> Vec<&'static str> {
+    [(tile.favorite, "favorita"), (tile.pinned, "fijada en la barra"), (tile.hidden, "oculta")].into_iter().filter_map(|(on, name)| on.then_some(name)).collect()
+}
+
+fn per_row(width: f32) -> usize {
+    ((width + TILE_GAP) / (TILE.x + TILE_GAP)).floor().max(1.0) as usize
+}
+
+/// Teselas en `lines` filas como mucho. `row` distingue la misma app en dos sitios.
+fn tile_rows(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, row: &str, tiles: &[&Tile], origin: Pos2, width: f32, lines: usize) {
+    let fit = per_row(width);
+    for (i, tile) in tiles.iter().take(fit * lines).enumerate() {
+        let at = vec2((i % fit) as f32 * (TILE.x + TILE_GAP), (i / fit) as f32 * (TILE.y + TILE_GAP));
+        let id = ui.scope_id().with(("tile", row, &tile.id));
+        state.entry.get_or_insert(id);
+        app_tile(ui, shared, state, tile, id, false, Rect::from_min_size(origin + at, TILE));
     }
-    fit.min(tiles.len())
 }
 
 fn section_title(p: &Painter, pos: Pos2, title: &str, accent: Color32) {
@@ -317,7 +434,7 @@ fn category_stage(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherU
         .map(|(i, category)| {
             let area = Rect::from_min_max(pos2(rect.left() + i as f32 * slot, rect.top() + 18.0), pos2(rect.left() + (i as f32 + 1.0) * slot, rect.bottom()));
             let resp = ui.interact(area, ui.scope_id().with(("node", category.id)), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, category.name));
+            named(&resp, Role::Button, format!("Categoría {}", category.name));
             resp
         })
         .collect();
@@ -348,8 +465,8 @@ fn category_stage(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherU
         let label = if count == 1 { "1 app".to_string() } else { format!("{count} apps") };
         p.text(pos2(foot.x, rect.bottom() - 13.0), Align2::CENTER_CENTER, label, theme::body(12.0), theme::text_faint());
         if resp.clicked() {
+            state.jump(shared, Tab::Director, Tab::Library);
             state.category = Some(category.id);
-            shared.ui.lock().launcher_tab = Tab::Library;
         }
     }
 
@@ -376,70 +493,76 @@ fn tab_director(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi,
     let mut most_used: Vec<&Tile> = visible.iter().copied().filter(|t| t.launches > 0).collect();
     most_used.sort_by_key(|t| std::cmp::Reverse(t.launches));
 
-    let rows_data: [(&str, &Vec<&Tile>); 3] = [("Favoritas y fijadas", &favorites), ("Recientes", &recent), ("Más usadas", &most_used)];
-    let mut drawn = 0;
-    for (title, list) in rows_data {
-        if list.is_empty() || drawn == 3 || y + 30.0 + TILE.y > main.bottom() + 4.0 {
-            continue;
-        }
-        section_title(&p, pos2(main.left(), y + 8.0), title, accent);
-        tile_row(ui, shared, state, list, pos2(main.left(), y + 26.0), main.width());
-        y += 30.0 + TILE.y + 18.0;
-        drawn += 1;
-    }
-    if drawn == 0 && y + 30.0 + TILE.y <= main.bottom() + 4.0 {
+    const ROW_H: f32 = TILE.y + 48.0;
+    let mut suggested: Vec<&Tile> = Vec::new();
+    let mut rows: Vec<(&str, &[&Tile])> = [("Favoritas y fijadas", &favorites), ("Recientes", &recent), ("Más usadas", &most_used)].into_iter().filter(|(_, list)| !list.is_empty()).map(|(title, list)| (title, &list[..])).collect();
+    let fresh = rows.is_empty();
+    if fresh {
         // Sin historial todavía: una app de cada categoría, por turnos, para que haya por dónde empezar.
-        let mut suggested: Vec<&Tile> = Vec::new();
         for round in 0..4 {
             for category in CATEGORIES.iter().filter(|c| c.id != "other" && c.id != "system") {
-                if let Some(tile) = visible.iter().copied().filter(|t| t.category == category.id).nth(round) {
-                    suggested.push(tile);
-                }
+                suggested.extend(visible.iter().copied().filter(|t| t.category == category.id).nth(round));
             }
         }
-        section_title(&p, pos2(main.left(), y + 8.0), "Para empezar", accent);
-        tile_row(ui, shared, state, &suggested, pos2(main.left(), y + 26.0), main.width());
-        y += 30.0 + TILE.y + 18.0;
-        if y + 20.0 < main.bottom() {
-            p.text(
-                pos2(main.left(), y + 6.0),
-                Align2::LEFT_CENTER,
-                "Con clic derecho sobre una app puedes marcarla como favorita, fijarla en la barra o cambiarla de categoría.",
-                theme::body(12.5),
-                theme::text_faint(),
-            );
+        if !suggested.is_empty() {
+            rows.push(("Para empezar", &suggested));
         }
     }
-
-    // Columna "ahora": lo mismo que en el escritorio, a mano mientras el lanzador lo tapa.
-    if side_w > 0.0 {
-        let x = content.right() - side_w;
-        let mut wy = content.top();
-        section_title(&p, pos2(x, wy + 8.0), "Ahora", accent);
-        wy += 28.0;
-        let widgets: [(desktop_fn, Tab); 4] = [
-            (desktop::w_agents, Tab::Agents),
-            (desktop::w_health, Tab::Device),
-            (desktop::w_system, Tab::Device),
-            (desktop::w_usage, Tab::Device),
-        ];
-        let ghost = p.with_clip_rect(Rect::NOTHING);
-        for (i, (draw_widget, tab)) in widgets.into_iter().enumerate() {
-            let h = draw_widget(&ghost, shared, pos2(0.0, 0.0), accent, state.time);
-            if wy + h > content.bottom() {
-                break;
-            }
-            draw_widget(&p, shared, pos2(x, wy), accent, state.time);
-            let rect = Rect::from_min_size(pos2(x, wy), vec2(side_w, h));
-            let resp = ui.interact(rect, ui.scope_id().with(("now", i)), Sense::click());
-            if resp.hovered() {
-                p.rect_stroke(rect, theme::radius(10.0), Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
-            }
-            if resp.clicked() {
-                shared.ui.lock().launcher_tab = tab;
-            }
-            wy += h + 14.0;
+    let fit = per_row(main.width());
+    // Lo que sobra de alto se reparte: lo que no cabe en una fila sigue en la de abajo.
+    let mut spare = ((main.bottom() + 4.0 - y - rows.len() as f32 * ROW_H + 18.0) / (TILE.y + TILE_GAP)).floor().max(0.0) as usize;
+    for (title, list) in rows {
+        if y + 30.0 + TILE.y > main.bottom() + 4.0 {
+            break;
         }
+        let extra = (list.len().div_ceil(fit) - 1).min(spare).min(2);
+        spare -= extra;
+        section_title(&p, pos2(main.left(), y + 8.0), title, accent);
+        tile_rows(ui, shared, state, title, list, pos2(main.left(), y + 26.0), main.width(), 1 + extra);
+        y += ROW_H + extra as f32 * (TILE.y + TILE_GAP);
+    }
+    if tiles.is_empty() {
+        let text = if shared.catalog.read().scanning { "Leyendo las aplicaciones del equipo…" } else { "No se ha encontrado ninguna aplicación. Prueba a buscarlas otra vez en Ajustes › Inicio y actualizaciones." };
+        components::text_block(&p, pos2(main.left(), y + 6.0), main.width(), 2, text, theme::body(14.0), theme::text_dim(), Align::Min);
+    } else if fresh && y + 20.0 < main.bottom() {
+        let text = "Con clic derecho sobre una app puedes marcarla como favorita, fijarla en la barra o cambiarla de categoría.";
+        components::text_block(&p, pos2(main.left(), y), main.width(), 2, text, theme::body(12.5), theme::text_faint(), Align::Min);
+    }
+
+    // "Ahora": lo mismo que en el escritorio, a mano mientras el lanzador lo tapa. A la derecha si hay
+    // ancho; en una pantalla de pie, debajo si sobra alto.
+    let (left, mut wy, across) = if side_w > 0.0 { (content.right() - side_w, content.top(), 1) } else { (main.left(), y + 6.0, ((main.width() + 14.0) / (desktop::WIDGET_W + 14.0)) as usize) };
+    if across == 0 || wy + 240.0 > content.bottom() {
+        return;
+    }
+    section_title(&p, pos2(left, wy + 8.0), "Ahora", accent);
+    wy += 28.0;
+    let widgets: [(desktop_fn, Tab, &str); 4] = [
+        (desktop::w_agents, Tab::Agents, "Agentes"),
+        (desktop::w_health, Tab::Device, "Salud del equipo"),
+        (desktop::w_system, Tab::Device, "Sistema"),
+        (desktop::w_usage, Tab::Device, "Uso de hoy"),
+    ];
+    let ghost = p.with_clip_rect(Rect::NOTHING);
+    let mut columns = vec![wy; across];
+    for (i, (draw_widget, tab, name)) in widgets.into_iter().enumerate() {
+        let h = draw_widget(&ghost, shared, pos2(0.0, 0.0), accent, state.time);
+        let col = (0..across).min_by(|a, b| columns[*a].total_cmp(&columns[*b])).unwrap_or(0);
+        let at = pos2(left + col as f32 * (desktop::WIDGET_W + 14.0), columns[col]);
+        if at.y + h > content.bottom() {
+            break;
+        }
+        draw_widget(&p, shared, at, accent, state.time);
+        let rect = Rect::from_min_size(at, vec2(desktop::WIDGET_W, h));
+        let resp = ui.interact(rect, ui.scope_id().with(("now", i)), Sense::click());
+        named(&resp, Role::Button, format!("{name}: ver más"));
+        if resp.hovered() {
+            p.rect_stroke(rect, theme::radius(10.0), Stroke::new(1.0, theme::alpha(accent, 0.45)), StrokeKind::Inside);
+        }
+        if resp.clicked() {
+            state.jump(shared, Tab::Director, tab);
+        }
+        columns[col] += h + 14.0;
     }
 }
 
@@ -468,11 +591,14 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
 
     // --- Carril de categorías ---
     components::panel(&p, rail, 0.55);
+    // En una pantalla baja las filas se juntan antes que pisarse.
+    let step = ((rail.height() - 104.0) / CATEGORIES.len() as f32).clamp(26.0, 38.0);
     let mut y = rail.top() + 12.0;
     let rail_item = |ui: &mut egui::Ui, id: Option<&'static str>, name: &str, color: Color32, count: usize, y: f32| -> bool {
-        let rect = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail_w - 16.0, 36.0));
+        let rect = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail_w - 16.0, step - 2.0));
         let resp = ui.interact(rect, ui.scope_id().with(("rail", id.unwrap_or("all"))), Sense::click());
         let selected = !searching && current == id;
+        resp.widget_info(|| egui::WidgetInfo::selected(Role::Button, true, selected, format!("{name}, {}", app_count(count))));
         let text_color = components::surface(&p, rect, 6.0, components::State::of(&resp).selected(selected), color);
         let at = pos2(rect.left() + 20.0, rect.center().y);
         match id {
@@ -485,9 +611,14 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
     };
 
     let total = tiles.iter().filter(|t| shown(t)).count();
-    if rail_item(ui, None, "Todas", theme::text_dim(), total, y) {
-        state.category = None;
+    // Elegir una categoría ya es estar aquí: Escape no deshace una búsqueda que se ha dejado atrás.
+    let choose = |state: &mut LauncherUi, category| {
+        state.category = category;
         state.search.clear();
+        state.searched_from = None;
+    };
+    if rail_item(ui, None, "Todas", theme::text_dim(), total, y) {
+        choose(state, None);
     }
     y += 40.0;
     p.hline((rail.left() + 16.0)..=(rail.right() - 16.0), y, Stroke::new(1.0, theme::line()));
@@ -495,10 +626,9 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
     for category in CATEGORIES {
         let count = tiles.iter().filter(|t| shown(t) && t.category == category.id).count();
         if rail_item(ui, Some(category.id), category.name, theme::rgb(category.color), count, y) {
-            state.category = Some(category.id);
-            state.search.clear();
+            choose(state, Some(category.id));
         }
-        y += 38.0;
+        y += step;
     }
     let hidden_count = tiles.iter().filter(|t| t.hidden).count();
     if hidden_count > 0 {
@@ -509,21 +639,9 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
     }
 
     // --- Resultados ---
-    let mut list: Vec<(&Tile, u32)> = tiles
-        .iter()
-        .filter(|t| shown(t))
-        .filter(|t| searching || state.category.map_or(true, |c| t.category == c))
-        .filter_map(|t| {
-            let score = if searching {
-                match_score_key(&t.search_key, &query)
-            } else {
-                1
-            };
-            (score > 0).then_some((t, score))
-        })
-        .collect();
-    list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.search_key.cmp(&b.0.search_key)));
-    state.first_result = if searching { list.first().map(|(t, _)| t.id.clone()) } else { None };
+    let candidates = tiles.iter().filter(|t| shown(t));
+    let list: Vec<&Tile> = if searching { found(candidates, &query) } else { candidates.filter(|t| state.category.map_or(true, |c| t.category == c)).collect() };
+    let answer = if searching { calc::answer(&state.search) } else { None };
     // Archivos, ajustes y recientes: llegan un momento después que las aplicaciones.
     let (hits, busy) = if searching {
         shared.search_for(&state.search);
@@ -532,56 +650,121 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
     } else {
         (Vec::new(), false)
     };
+    state.first_result = if searching {
+        answer.clone().map(First::Answer).or_else(|| list.first().map(|t| First::App(t.id.clone()))).or_else(|| hits.first().cloned().map(First::Hit))
+    } else {
+        None
+    };
+    // Mientras se escribe, lo que abre Intro se ve señalado; con el teclado en otra cosa, no.
+    let in_search = searching && ui.memory(|m| m.has_focus(search_id()));
+    if in_search {
+        state.inspected = if let Some(First::App(id)) = &state.first_result { Some(id.clone()) } else { None };
+    }
 
+    let count = list.len() + hits.len() + answer.is_some() as usize;
     let (title, subtitle) = if searching {
-        (format!("“{}”", state.search.trim()), "Enter abre el primer resultado".to_string())
+        let what = match &state.first_result {
+            _ if count == 0 => String::new(),
+            Some(First::Answer(_)) => "Intro copia el resultado".to_string(),
+            _ => format!("{}{}", if count == 1 { "1 resultado".to_string() } else { format!("{count} resultados") }, if in_search { " · Intro abre el primero" } else { "" }),
+        };
+        (format!("“{}”", state.search.trim()), what)
     } else {
         match state.category {
-            Some(id) => (apps::category(id).name.to_string(), apps::category(id).tagline.to_string()),
-            None => ("Todas las aplicaciones".to_string(), "Todo lo instalado en este equipo".to_string()),
+            Some(id) => (apps::category(id).name.to_string(), format!("{} · {}", app_count(count), apps::category(id).tagline)),
+            None => ("Todas las aplicaciones".to_string(), app_count(count)),
         }
     };
-    let title_rect = p.text(pos2(grid_area.left(), grid_area.top() + 16.0), Align2::LEFT_CENTER, title, theme::display(26.0), theme::text());
-    p.text(pos2(title_rect.right() + 14.0, grid_area.top() + 20.0), Align2::LEFT_CENTER, format!("{} · {subtitle}", list.len() + hits.len()), theme::body(12.5), theme::text_dim());
+    let title_rect = components::text_fit(&p, pos2(grid_area.left(), grid_area.top() + 16.0), Align2::LEFT_CENTER, grid_area.width() * 0.62, &title, theme::display(26.0), theme::text());
+    components::text_fit(&p, pos2(title_rect.right() + 14.0, grid_area.top() + 20.0), Align2::LEFT_CENTER, grid_area.right() - title_rect.right() - 14.0, &subtitle, theme::body(12.5), theme::text_dim());
+
+    if in_search {
+        // El foco no sale del buscador: quien no ve la pantalla necesita oír qué ha salido.
+        let first = match &state.first_result {
+            Some(First::Answer(a)) => a.value.clone(),
+            Some(First::App(id)) => tiles.iter().find(|t| t.id == *id).map(|t| t.name.clone()).unwrap_or_default(),
+            Some(First::Hit(hit)) => hit.title.clone(),
+            None if busy => String::new(),
+            None => "Nada coincide".to_string(),
+        };
+        let told = ui.interact(title_rect, ui.scope_id().with("resultado"), Sense::hover());
+        named(&told, Role::Status, if subtitle.is_empty() { first } else { format!("{first}. {subtitle}") });
+        ui.ctx().accesskit_node_builder(told.id, |node| node.set_live(egui::accesskit::Live::Polite));
+    }
 
     let scroll_rect = Rect::from_min_max(pos2(grid_area.left(), grid_area.top() + 46.0), grid_area.max);
-    if list.is_empty() && hits.is_empty() {
+    if count == 0 {
         let scanning = shared.catalog.read().scanning;
-        let message = if scanning { "Leyendo las aplicaciones del equipo…" } else if busy { "Buscando…" } else if searching { "Nada coincide con la búsqueda." } else { "Esta categoría está vacía. Mueve apps aquí con clic derecho › Mover a…" };
-        p.text(pos2(scroll_rect.left(), scroll_rect.top() + 24.0), Align2::LEFT_CENTER, message, theme::body(14.0), theme::text_dim());
+        let message = if scanning {
+            "Leyendo las aplicaciones del equipo…"
+        } else if busy {
+            "Buscando…"
+        } else if searching {
+            "Nada coincide con la búsqueda. Aquí se buscan aplicaciones, archivos y ajustes, y también se hacen cuentas: 12*7, 15% de 80, 10 km a millas."
+        } else {
+            "Esta categoría está vacía. Para traer una aplicación aquí: clic derecho sobre ella › Mover a…"
+        };
+        components::text_block(&p, pos2(scroll_rect.left(), scroll_rect.top() + 14.0), scroll_rect.width().min(560.0), 3, message, theme::body(14.0), theme::text_dim(), Align::Min);
     } else {
         ui.scope_builder(UiBuilder::new().max_rect(scroll_rect), |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // Cada búsqueda y cada categoría empieza arriba del todo.
+            egui::ScrollArea::vertical().id_salt(("biblioteca", &query, state.category)).auto_shrink([false, false]).show(ui, |ui| {
                 let width = ui.available_width() - 12.0;
-                let cols = (((width + TILE_GAP) / (TILE.x + TILE_GAP)).floor() as usize).max(1);
+                let cols = per_row(width);
                 // Las columnas se reparten el ancho sobrante para no dejar un hueco a la derecha.
                 let tile_w = (width - TILE_GAP * (cols as f32 - 1.0)) / cols as f32;
                 let rows = list.len().div_ceil(cols);
+                let base = ui.scope_id();
+                let focused = ui.memory(|m| m.focused());
                 // Aire arriba: la primera fila también se levanta.
                 ui.add_space(8.0);
+                if let Some(answer) = &answer {
+                    let id = base.with("cuenta");
+                    state.entry.get_or_insert(id);
+                    let copied = state.answer_copied.as_ref().is_some_and(|(text, at)| *text == answer.copy && at.elapsed() < Duration::from_secs(3));
+                    if answer_row(ui, answer, id, copied, in_search, width, accent) {
+                        open_first(ui.ctx(), shared, state, First::Answer(answer.clone()));
+                    }
+                    ui.add_space(14.0);
+                }
                 let (area, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (TILE.y + TILE_GAP)), Sense::hover());
-                for (i, (tile, _)) in list.iter().enumerate() {
+                let ids: Vec<egui::Id> = list.iter().map(|t| base.with(("tile", &t.id))).collect();
+                for (i, tile) in list.iter().enumerate() {
                     let rect = Rect::from_min_size(
                         pos2(area.left() + (i % cols) as f32 * (tile_w + TILE_GAP), area.top() + (i / cols) as f32 * (TILE.y + TILE_GAP)),
                         vec2(tile_w, TILE.y),
                     );
-                    if ui.is_rect_visible(rect) {
-                        app_tile(ui, shared, state, tile, rect);
+                    // Lo que tiene el foco existe aunque aún no se vea: se está trayendo a la vista.
+                    if ui.is_rect_visible(rect) || focused == Some(ids[i]) {
+                        app_tile(ui, shared, state, tile, ids[i], i == 0 && in_search && answer.is_none(), rect);
                     }
                 }
+                state.entry = state.entry.or(ids.first().copied());
+                state.grids.push(Grid { ids, cols });
                 if !hits.is_empty() {
                     ui.add_space(if rows > 0 { 14.0 } else { 0.0 });
                     let (head, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
                     components::caps(ui.painter(), head.left_center(), Align2::LEFT_CENTER, "En el equipo", 10.5, theme::text_dim());
+                    let ids: Vec<egui::Id> = (0..hits.len()).map(|i| base.with(("hit", i))).collect();
                     for (i, hit) in hits.iter().enumerate() {
-                        search_row(ui, shared, hit, i, width, accent);
+                        let first = i == 0 && in_search && answer.is_none() && list.is_empty();
+                        if search_row(ui, hit, ids[i], first, width, accent) {
+                            open_hit(shared, state, hit);
+                        }
                     }
+                    state.entry = state.entry.or(ids.first().copied());
+                    state.grids.push(Grid { ids, cols: 1 });
                 }
+                if busy {
+                    ui.add_space(8.0);
+                    note(ui, "Buscando en los archivos…");
+                }
+                keys::follow(ui);
             });
         });
     }
 
-    // --- Ficha de la app bajo el cursor ---
+    // --- Ficha de la app señalada ---
     if inspector_w > 0.0 {
         let rect = Rect::from_min_max(pos2(content.right() - inspector_w, content.top()), content.max);
         components::panel(&p, rect, 0.55);
@@ -590,7 +773,7 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
         match state.inspected.as_ref().and_then(|id| tiles.iter().find(|t| &t.id == id)) {
             None => {
                 components::caps(&p, pos2(x, rect.top() + 26.0), Align2::LEFT_CENTER, "Ficha", 10.5, theme::text_dim());
-                components::text_block(&p, pos2(x, rect.top() + 48.0), w, 4, "Pasa el cursor por una aplicación para ver de dónde sale y cómo está clasificada.", theme::body(13.0), theme::text_faint(), Align::Min);
+                components::text_block(&p, pos2(x, rect.top() + 48.0), w, 4, "Señala una aplicación, con el ratón o con las flechas, para ver de dónde sale y cómo está clasificada.", theme::body(13.0), theme::text_faint(), Align::Min);
             }
             Some(tile) => {
                 let category = apps::category(tile.category);
@@ -620,43 +803,19 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
                 if let Some(why) = tile.blocked {
                     row("En modo shell", why, 4, &mut y);
                 }
-                let mut marks = Vec::new();
-                if tile.favorite {
-                    marks.push("favorita");
-                }
-                if tile.pinned {
-                    marks.push("fijada en la barra");
-                }
-                if tile.hidden {
-                    marks.push("oculta");
-                }
+                let marks = marks(tile);
                 if !marks.is_empty() {
                     row("Marcas", &marks.join(" · "), 2, &mut y);
                 }
-                p.text(pos2(x, rect.bottom() - 40.0), Align2::LEFT_CENTER, "Clic · abrir", theme::body(12.0), theme::text_faint());
-                p.text(pos2(x, rect.bottom() - 22.0), Align2::LEFT_CENTER, "Clic derecho · favorita, fijar, mover, ocultar", theme::body(12.0), theme::text_faint());
+                let help = "Clic derecho o la tecla Menú: favorita, fijar, mover u ocultar.";
+                components::text_block(&p, pos2(x, rect.bottom() - 46.0), w, 2, help, theme::body(12.0), theme::text_faint(), Align::Min);
             }
         }
     }
-    let _ = accent;
 }
 
-fn match_score_key(search_key: &str, query: &str) -> u32 {
-    // Reutiliza la puntuación del catálogo sin reconstruir la entrada completa.
-    let probe = apps::AppEntry {
-        id: String::new(),
-        name: String::new(),
-        launch: apps::Launch::Path(String::new()),
-        target: String::new(),
-        folder: String::new(),
-        source: Source::Demo,
-        icon_key: String::new(),
-        auto_category: "other",
-        noise: false,
-        needs_explorer: false,
-        search_key: search_key.to_string(),
-    };
-    match_score(&probe, query)
+fn app_count(n: usize) -> String {
+    if n == 1 { "1 aplicación".to_string() } else { format!("{n} aplicaciones") }
 }
 
 // ---------------------------------------------------------------------------
@@ -748,7 +907,7 @@ fn code_box(ui: &mut egui::Ui, state: &mut LauncherUi, key: &'static str, title:
     ui.label(egui::RichText::new(title).font(theme::bold(13.5)).color(theme::text()));
     ui.label(egui::RichText::new(note).font(theme::body(12.0)).color(theme::text_dim()));
     egui::Frame::new()
-        .fill(Color32::from_rgb(8, 11, 16))
+        .fill(theme::alpha(theme::bg0(), 0.85))
         .stroke(Stroke::new(1.0, theme::line()))
         .corner_radius(6)
         .inner_margin(egui::Margin::same(8))
@@ -759,7 +918,10 @@ fn code_box(ui: &mut egui::Ui, state: &mut LauncherUi, key: &'static str, title:
             ui.label(egui::RichText::new(if more { format!("{preview}\n…") } else { preview }).font(theme::mono(11.0)).color(theme::text_dim()));
         });
     let copied = state.copied.map_or(false, |(k, at)| k == key && at.elapsed() < Duration::from_secs(2));
-    if ui.button(if copied { "Copiado" } else { "Copiar" }).clicked() {
+    let copy = ui.button(if copied { "Copiado" } else { "Copiar" });
+    // Hay varios iguales: a quien no ve la pantalla se le dice cuál es.
+    named(&copy, Role::Button, format!("{}: {title}", if copied { "Copiado" } else { "Copiar" }));
+    if copy.clicked() {
         ui.ctx().copy_text(code.to_string());
         state.copied = Some((key, Instant::now()));
     }
@@ -829,7 +991,7 @@ fn tab_agents(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, c
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 5.0;
             if port == 0 {
-                let text = if cfg.mcp.enabled { "El servidor MCP está arrancando…" } else { "El servidor MCP está desactivado (Ajustes › MCP)." };
+                let text = if cfg.mcp.enabled { "El servidor MCP está arrancando…" } else { "El servidor MCP está apagado. Se enciende en Ajustes › Agentes y MCP." };
                 ui.label(egui::RichText::new(text).color(theme::WARN));
                 return;
             }
@@ -852,11 +1014,12 @@ fn tab_agents(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, c
                 ui,
                 state,
                 "stdio",
-                "3 · Claude Desktop y otros clientes (stdio)",
-                "Para clientes que solo admiten servidores por línea de comandos.",
+                "3 · Claude Desktop y otros programas (stdio)",
+                "Para los que solo admiten servidores por línea de comandos.",
                 &serde_json::to_string_pretty(&serde_json::json!({ "mcpServers": { "lightdesktop": { "command": exe, "args": ["mcp"] } } })).unwrap_or_default(),
             );
             code_box(ui, state, "curl", "4 · Scripts y otras aplicaciones", "Sin MCP: una petición HTTP local basta para crear un widget.", &rest_snippet(port, &cfg.mcp.token, cfg!(windows)));
+            keys::follow(ui);
         });
     });
 }
@@ -865,38 +1028,80 @@ fn tab_agents(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, c
 // DISPOSITIVO
 // ---------------------------------------------------------------------------
 
+/// Los paneles a su tamaño; si no caben en la pantalla, se desplazan.
 fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Color32) {
+    ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
+        egui::ScrollArea::vertical().id_salt("dispositivo").auto_shrink([false, false]).show(ui, |ui| {
+            let memory = ui.scope_id().with("alto-total");
+            let needed = ui.data(|d| d.get_temp::<f32>(memory)).unwrap_or(0.0);
+            let bar = if needed > content.height() + 1.0 { 14.0 } else { 0.0 };
+            let (rect, _) = ui.allocate_exact_size(vec2(content.width() - bar, needed), Sense::hover());
+            let height = device_panels(ui, shared, Rect::from_min_size(rect.min, vec2(rect.width(), content.height())), accent);
+            if (height - needed).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(memory, height));
+                ui.ctx().request_repaint();
+            }
+            keys::follow(ui);
+        });
+    });
+}
+
+/// Devuelve el alto que ocupan.
+fn device_panels(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Color32) -> f32 {
     shared.want_detail();
     let p = ui.painter().clone();
     let m = shared.metrics.read().clone();
     let report = health::evaluate(&m, &shared.probe.read());
     let gap = 16.0;
-    let col_w = (content.width() - gap * 2.0) / 3.0;
-    let column = |i: usize| Rect::from_min_size(pos2(content.left() + i as f32 * (col_w + gap), content.top()), vec2(col_w, content.height()));
+    // Cada panel mide lo que ocupa su contenido, que se sabe del dibujo anterior: sin medio panel vacío.
+    let memory = ui.scope_id().with("altos");
+    let ctx = ui.ctx().clone();
+    let tall = |i: usize| ctx.data(|d| d.get_temp::<f32>(memory.with(i)));
+    let measured = |i: usize, height: f32| {
+        if tall(i).is_none_or(|h| (h - height).abs() > 0.5) {
+            ctx.data_mut(|d| d.insert_temp(memory.with(i), height));
+            ctx.request_repaint();
+        }
+    };
+    const CARE_H: f32 = 154.0;
+    // De pie (una pantalla girada), dos columnas y dos pisos; si no, tres columnas.
+    let upright = content.width() < 1080.0 && content.height() > 1300.0;
+    let col_w = if upright { (content.width() - gap) / 2.0 } else { (content.width() - gap * 2.0) / 3.0 };
+    let below = |i: usize| content.top() + tall(i).unwrap_or(content.height() / 2.0) + gap;
+    let column = |i: usize| {
+        let (x, top) = match i {
+            1 if upright => (0, below(0)),
+            2 if upright => (1, content.top()),
+            _ => (i, content.top()),
+        };
+        let room = content.bottom() - top - if i == 2 { CARE_H + gap } else { 0.0 };
+        Rect::from_min_size(pos2(content.left() + x as f32 * (col_w + gap), top), vec2(col_w, tall(i).unwrap_or(room)))
+    };
     let pad = 22.0;
 
     // --- Salud ---
     let rect = column(0);
     components::panel(&p, rect, 0.60);
-    let mut y = components::section_header(&p, rect, "Salud del dispositivo", accent) + 6.0;
+    let mut y = components::section_header(&p, rect, "Salud del equipo", accent) + 6.0;
     let color = desktop::level_color(report.level());
     let center = pos2(rect.left() + pad + 56.0, y + 56.0);
     components::ring(&p, center, 52.0, 8.0, report.score as f32 / 100.0, color);
     p.text(pos2(center.x, center.y - 4.0), Align2::CENTER_CENTER, report.score.to_string(), theme::display(38.0), theme::text());
     components::caps(&p, pos2(center.x, center.y + 24.0), Align2::CENTER_CENTER, "de 100", 8.5, theme::text_faint());
     p.text(pos2(center.x + 78.0, y + 40.0), Align2::LEFT_CENTER, report.verdict(), theme::display(28.0), theme::text());
-    components::text_block(&p, pos2(center.x + 78.0, y + 60.0), col_w - pad * 2.0 - 134.0, 3, "Nota calculada con las comprobaciones de abajo. Nada sale de este equipo.", theme::body(12.0), theme::text_dim(), Align::Min);
+    let room = col_w - pad * 2.0 - 134.0;
+    if room > 100.0 {
+        components::text_block(&p, pos2(center.x + 78.0, y + 60.0), room, 4, "Nota calculada con las comprobaciones de abajo. Nada sale de este equipo.", theme::body(12.0), theme::text_dim(), Align::Min);
+    }
     y += 132.0;
     for check in &report.checks {
-        if y + 44.0 > rect.bottom() - 8.0 {
-            break;
-        }
         p.hline((rect.left() + pad)..=(rect.right() - pad), y, Stroke::new(1.0, theme::line()));
-        components::dot(&p, pos2(rect.left() + pad + 5.0, y + 22.0), 3.5, desktop::level_color(check.level));
+        level_mark(&p, pos2(rect.left() + pad + 6.0, y + 22.0), check.level);
         components::text_fit(&p, pos2(rect.left() + pad + 22.0, y + 15.0), Align2::LEFT_CENTER, col_w - pad * 2.0 - 22.0, &check.label, theme::bold(13.0), theme::text());
         components::text_fit(&p, pos2(rect.left() + pad + 22.0, y + 31.0), Align2::LEFT_CENTER, col_w - pad * 2.0 - 22.0, &check.detail, theme::body(12.0), theme::text_dim());
         y += 44.0;
     }
+    measured(0, y + 10.0 - rect.top());
 
     // --- Rendimiento ---
     let rect = column(1);
@@ -918,7 +1123,8 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
     let cpu_color = components::load_color(m.cpu / 100.0, accent);
     let value = p.text(pos2(x, y + 18.0), Align2::LEFT_CENTER, format!("{:.0} %", m.cpu), theme::display(30.0), theme::text());
     components::caps(&p, pos2(value.right() + 10.0, y + 22.0), Align2::LEFT_CENTER, "CPU", 10.0, theme::text_dim());
-    components::text_fit(&p, pos2(x + w, y + 22.0), Align2::RIGHT_CENTER, w - value.width() - 60.0, &format!("{} · {} hilos", m.cpu_name, m.cores), theme::body(11.5), theme::text_faint());
+    let cpu_name = m.cpu_name.replace("(R)", "").replace("(TM)", "").replace(" CPU", "").replace(" Processor", "");
+    components::text_fit(&p, pos2(x + w, y + 22.0), Align2::RIGHT_CENTER, w - value.width() - 50.0, &format!("{} · {} hilos", cpu_name.split_whitespace().collect::<Vec<_>>().join(" "), m.cores), theme::body(11.5), theme::text_faint());
     let cpu: Vec<f32> = m.cpu_history.iter().copied().collect();
     components::sparkline(&p, Rect::from_min_size(pos2(x, y + 42.0), vec2(w, 60.0)), &cpu, cpu_color);
     y += 120.0;
@@ -971,19 +1177,19 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
         p.text(pos2(x, y), Align2::LEFT_CENTER, "Midiendo…", theme::body(12.0), theme::text_faint());
     }
     for proc in &m.top_procs {
-        if y + 22.0 > rect.bottom() - 8.0 {
-            break;
-        }
         components::text_fit(&p, pos2(x, y), Align2::LEFT_CENTER, w - 150.0, &system::usage::pretty_exe(&proc.name), theme::body(12.5), theme::text_dim());
         p.text(pos2(x + w - 80.0, y), Align2::RIGHT_CENTER, format!("{:.0} %", proc.cpu / m.cores.max(1) as f32), theme::body(12.0), theme::text_faint());
         p.text(pos2(x + w, y), Align2::RIGHT_CENTER, system::fmt_bytes(proc.mem), theme::body(12.0), theme::text_dim());
         y += 22.0;
     }
+    if m.top_procs.is_empty() {
+        y += 22.0;
+    }
+    measured(1, y + 6.0 - rect.top());
 
     // --- Mantenimiento ---
-    let mut rect = column(2);
-    let care = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 154.0), rect.max);
-    rect.max.y = care.top() - gap;
+    let rect = column(2);
+    let care = Rect::from_min_size(pos2(rect.left(), rect.bottom() + gap), vec2(col_w, CARE_H));
     toolkit_panel(ui, shared, care, accent);
 
     // --- Espacio y uso ---
@@ -995,7 +1201,9 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
         let name = d.mount.trim_end_matches(['\\', '/']);
         let name = if name.is_empty() { "/" } else { name };
         let kind = if d.removable { "extraíble".to_string() } else { d.kind.clone() };
-        let named = components::text_fit(&p, pos2(x, y + 6.0), Align2::LEFT_CENTER, w * 0.45, &format!("{name}  {kind}"), theme::bold(13.0), theme::text());
+        let free = p.text(pos2(x + w, y + 6.0), Align2::RIGHT_CENTER, format!("{} libres de {}", system::fmt_bytes(d.free), system::fmt_bytes(d.total)), theme::body(12.0), theme::text_dim());
+        let room = free.left() - x - 12.0 - if d.removable { 74.0 } else { 0.0 };
+        let named = components::text_fit(&p, pos2(x, y + 6.0), Align2::LEFT_CENTER, room, &format!("{name}  {kind}"), theme::bold(13.0), theme::text());
         if d.removable {
             let r = Rect::from_min_size(pos2(named.right() + 10.0, y - 5.0), vec2(64.0, 22.0));
             let resp = ui.interact(r, ui.scope_id().with(("expulsar", &d.mount)), Sense::click());
@@ -1006,14 +1214,13 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
                 shared.eject(&d.mount);
             }
         }
-        p.text(pos2(x + w, y + 6.0), Align2::RIGHT_CENTER, format!("{} libres de {}", system::fmt_bytes(d.free), system::fmt_bytes(d.total)), theme::body(12.0), theme::text_dim());
         components::meter(&p, Rect::from_min_size(pos2(x, y + 20.0), vec2(w, 6.0)), used, if health::counts(d) { components::disk_color(used, accent) } else { accent });
         y += 44.0;
     }
     y += 6.0;
     p.hline((rect.left() + pad)..=(rect.right() - pad), y, Stroke::new(1.0, theme::line()));
     y += 20.0;
-    components::caps(&p, pos2(x, y), Align2::LEFT_CENTER, "Uso del dispositivo", 10.5, theme::text_dim());
+    components::caps(&p, pos2(x, y), Align2::LEFT_CENTER, "Uso de hoy", 10.5, theme::text_dim());
     y += 28.0;
 
     let today = system::usage::today_key();
@@ -1026,9 +1233,6 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
     y += 30.0;
     let max = top.first().map(|(_, s)| *s).unwrap_or(1.0).max(1.0);
     for (name, secs) in &top {
-        if y + 12.0 > rect.bottom() {
-            break;
-        }
         components::text_fit(&p, pos2(x, y), Align2::LEFT_CENTER, 120.0, name, theme::body(12.5), theme::text_dim());
         let time = p.text(pos2(x + w, y), Align2::RIGHT_CENTER, system::fmt_duration(*secs as u64), theme::body(12.0), theme::text_faint());
         components::meter(&p, Rect::from_min_max(pos2(x + 130.0, y - 2.5), pos2(time.left() - 10.0, y + 2.5)), (*secs / max) as f32, theme::alpha(accent, 0.85));
@@ -1036,7 +1240,7 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
     }
 
     // Últimos 7 días en barras.
-    if days.len() > 1 && y + 110.0 < rect.bottom() {
+    if days.len() > 1 {
         y += 12.0;
         components::caps(&p, pos2(x, y), Align2::LEFT_CENTER, "Últimos días", 9.5, theme::text_faint());
         y += 16.0;
@@ -1049,6 +1253,26 @@ fn tab_device(ui: &mut egui::Ui, shared: &Arc<Shared>, content: Rect, accent: Co
             let last = i + 1 == days.len();
             p.rect_filled(bar, 3.0, theme::alpha(accent, if last { 0.95 } else { 0.45 }));
             p.text(pos2(bar.center().x, chart.bottom() + 12.0), Align2::CENTER_CENTER, label, theme::body(10.0), theme::text_faint());
+        }
+        y = chart.bottom() + 26.0;
+    }
+    measured(2, y + 6.0 - rect.top());
+    (0..3).map(|i| column(i).bottom() + if i == 2 { CARE_H + gap } else { 0.0 }).fold(0.0, f32::max) - content.top()
+}
+
+/// Cómo va una comprobación: la forma lo dice igual que el color.
+fn level_mark(p: &Painter, center: Pos2, level: health::Level) {
+    let color = desktop::level_color(level);
+    let at = Rect::from_center_size(center, vec2(11.0, 11.0));
+    match level {
+        health::Level::Ok => components::icon(p, Icon::Check, at, color),
+        health::Level::Bad => components::icon(p, Icon::Close, at.shrink(1.0), color),
+        health::Level::Warn => {
+            p.circle_filled(center, 7.0, theme::alpha(color, 0.20));
+            p.text(center, Align2::CENTER_CENTER, "!", theme::bold(12.0), color);
+        }
+        health::Level::Unknown => {
+            p.hline((center.x - 4.0)..=(center.x + 4.0), center.y, Stroke::new(1.5, color));
         }
     }
 }
@@ -1075,7 +1299,11 @@ fn toolkit_panel(ui: &mut egui::Ui, shared: &Arc<Shared>, rect: Rect, accent: Co
     if ui.add_enabled_ui(!opening, |ui| ui.put(button, egui::Button::new(label))).inner.clicked() {
         shared.open_toolkit();
     }
-    components::text_fit(&p, pos2(button.right() + 12.0, button.center().y), Align2::LEFT_CENTER, rect.right() - 22.0 - button.right() - 12.0, "Pide administrador", theme::body(12.0), theme::text_faint());
+    let room = rect.right() - 22.0 - button.right() - 12.0;
+    let hint = if room > 122.0 { "Pide administrador" } else { "Pide permiso" };
+    if room > 70.0 {
+        components::text_fit(&p, pos2(button.right() + 12.0, button.center().y), Align2::LEFT_CENTER, room, hint, theme::body(12.0), theme::text_faint());
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1163,9 +1391,10 @@ fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, f
 
     let button = Rect::from_min_size(pos2(card.right() - 40.0 - 170.0, card.bottom() - 70.0), vec2(170.0, 42.0));
     let resp = ui.interact(button, ui.scope_id().with("start"), if ready { Sense::click() } else { Sense::hover() });
-    let fill = if !ready { theme::white(0.06) } else if resp.hovered() { theme::mix(accent, Color32::WHITE, 0.15) } else { accent };
+    named(&resp, Role::Button, if ready { "Empezar" } else { "Leyendo las aplicaciones del equipo" });
+    let fill = if !ready { theme::white(0.06) } else if resp.hovered() || resp.has_focus() { theme::mix(accent, Color32::WHITE, 0.15) } else { accent };
     p.rect_filled(button, theme::radius(8.0), fill);
-    p.text(button.center(), Align2::CENTER_CENTER, if ready { "Empezar" } else { "Analizando…" }, theme::bold(14.5), if ready { theme::bg0() } else { theme::text_faint() });
+    p.text(button.center(), Align2::CENTER_CENTER, if ready { "Empezar" } else { "Un momento…" }, theme::bold(14.5), if ready { theme::bg0() } else { theme::text_faint() });
     p.text(pos2(x, button.center().y), Align2::LEFT_CENTER, "Ctrl+Alt+Espacio abre este panel cuando quieras", theme::body(12.0), theme::text_faint());
 
     if ready && resp.clicked() {
@@ -1181,6 +1410,7 @@ fn onboarding(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, f
         }
         shared.update_config(|c| {
             c.first_run_done = true;
+            c.news_seen = crate::news::latest().id().to_string();
             c.bar.hide_native_taskbar = hide;
             c.autostart = autostart;
             c.performance.low_end |= low_end;
@@ -1198,13 +1428,15 @@ fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, b
     const ROW_H: f32 = 38.0;
     let p = ui.painter().clone();
     let resp = ui.interact(button, ui.scope_id().with("power-button"), Sense::click()).on_hover_text("Sesión y energía");
-    let lit = state.power_open || resp.hovered();
+    named(&resp, Role::Button, "Sesión y energía");
+    let lit = state.power_open || resp.hovered() || resp.has_focus();
     p.rect(button, theme::radius(8.0), theme::alpha(theme::panel(), 0.85), Stroke::new(1.0, if lit { theme::alpha(accent, 0.8) } else { theme::line_hi() }), StrokeKind::Inside);
     components::icon(&p, Icon::Power, Rect::from_center_size(button.center(), vec2(15.0, 15.0)), if lit { theme::text() } else { theme::text_dim() });
     if resp.clicked() {
         state.power_open = !state.power_open;
         state.power_hold = None;
     }
+    state.power_layer = None;
     if !state.power_open {
         return;
     }
@@ -1216,7 +1448,7 @@ fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, b
     let menu = Rect::from_min_size(pos2(button.right() - width, button.bottom() + 8.0), vec2(width, height));
     // Tapa lo que hay debajo: un clic en el menú no puede abrir la app que queda detrás.
     let area = egui::Area::new(ui.scope_id().with("power-menu")).order(egui::Order::Foreground).fixed_pos(menu.min).show(ui.ctx(), |ui| {
-        let (_, backdrop) = ui.allocate_exact_size(menu.size(), Sense::click());
+        let (_, backdrop) = ui.allocate_exact_size(menu.size(), Sense::CLICK);
         let p = ui.painter().clone();
         components::shadow(&p, menu, 10.0);
         p.rect_filled(menu, theme::radius(10.0), theme::bg0());
@@ -1229,12 +1461,14 @@ fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, b
             let resp = ui.interact(row, ui.scope_id().with(("power", action.id())), Sense::click_and_drag());
             let hold = action.needs_hold();
             let color = if hold { theme::BAD } else { accent };
-            if resp.hovered() {
+            named(&resp, Role::MenuItem, if hold { format!("{}: mantén pulsado", action.label()) } else { action.label().to_string() });
+            if resp.hovered() || resp.has_focus() {
                 p.rect(row, theme::radius(6.0), theme::alpha(color, 0.10), Stroke::new(1.0, theme::alpha(color, 0.55)), StrokeKind::Inside);
             }
             let mut fire = !hold && resp.clicked();
-            if hold && resp.is_pointer_button_down_on() {
-                let held = state.power_hold.filter(|(held, _)| held == action).map_or(0.0, |(_, secs)| secs) + dt;
+            let going = state.power_hold.filter(|(held, _)| held == action).map(|(_, secs)| secs);
+            if hold && keys::held(ui, &resp, going.is_some()) {
+                let held = going.unwrap_or(0.0) + dt;
                 holding = Some((*action, held));
                 p.rect_filled(Rect::from_min_size(row.min, vec2(row.width() * (held / HOLD_SECS).min(1.0), row.height())), theme::radius(6.0), theme::alpha(color, 0.35));
                 fire = held >= HOLD_SECS;
@@ -1242,7 +1476,7 @@ fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, b
             }
             p.text(pos2(row.left() + 12.0, row.center().y), Align2::LEFT_CENTER, action.label(), theme::bold(13.5), theme::text());
             if hold {
-                p.text(pos2(row.right() - 10.0, row.center().y), Align2::RIGHT_CENTER, "mantén pulsado", theme::body(10.5), theme::text_faint());
+                p.text(pos2(row.right() - 10.0, row.center().y), Align2::RIGHT_CENTER, "mantén pulsado", theme::body(11.5), theme::text_faint());
             }
             if fire {
                 holding = None;
@@ -1252,7 +1486,7 @@ fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, b
             y += ROW_H;
         }
         state.power_hold = holding;
-        p.text(pos2(menu.left() + 20.0, y + 10.0), Align2::LEFT_CENTER, "Win+L bloquea desde cualquier sitio", theme::body(10.5), theme::text_faint());
+        p.text(pos2(menu.left() + 20.0, y + 10.0), Align2::LEFT_CENTER, "Win+L bloquea desde cualquier sitio", theme::body(11.5), theme::text_faint());
         if let Some(error) = &error {
             components::text_fit(&p, pos2(menu.left() + 20.0, y + 36.0), Align2::LEFT_CENTER, width - 40.0, error, theme::body(11.5), theme::BAD);
         }
@@ -1264,7 +1498,7 @@ fn power_menu(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, b
         state.power_open = false;
         state.power_hold = None;
     }
-    let _ = area;
+    state.power_layer = Some(area.response.layer_id);
 }
 
 /// Cadencia de las animaciones del Director.
@@ -1282,6 +1516,205 @@ fn next_pause(frame_cost: &mut f64, last_pause: &mut f64, dt: f64) -> f64 {
     }
     *last_pause = FRAME_PAUSE.max(*frame_cost * 1.3);
     *last_pause
+}
+
+/// Apunta las teclas de este dibujo, en su orden, y aparta las que se resuelven al final
+/// (`answer_keys`). Con un menú abierto manda el menú.
+fn listen(ui: &mut egui::Ui, state: &mut LauncherUi) {
+    let ctx = ui.ctx().clone();
+    state.presses.clear();
+    let mut waiting = std::mem::take(&mut state.pending);
+    if egui::Popup::is_any_open(&ctx) {
+        ui.input_mut(|i| i.events.splice(0..0, waiting).for_each(drop));
+        return;
+    }
+    let mut later = Vec::new();
+    let focus = ctx.memory(|m| m.focused());
+    let (typing, in_search) = (ctx.text_edit_focused(), focus == Some(search_id()));
+    // Un deslizador se mueve con las flechas de lado; un campo de texto, también.
+    let sideways = !in_search && focus.is_some_and(|id| ctx.read_response(id).is_some_and(|r| r.sense.senses_drag() && !state.power_open));
+    let mut presses = Vec::new();
+    let mut typed = String::new();
+    let mut erased = false;
+    ui.input_mut(|i| {
+        waiting.append(&mut i.events);
+        // Escape cambia lo que hay (borra, vuelve): lo que se teclea detrás espera al dibujo siguiente.
+        // Si no, un «Escape» y una palabra seguidos se borrarían juntos.
+        let plain = |event: &egui::Event, wanted| matches!(event, egui::Event::Key { key, pressed: true, modifiers, .. } if modifiers.is_none() && *key == wanted);
+        if let Some(at) = waiting.iter().position(|event| plain(event, Key::Escape)) {
+            let (typed, rest): (Vec<_>, Vec<_>) = waiting.drain(at + 1..).partition(|event| matches!(event, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_)));
+            later = typed;
+            waiting.extend(rest);
+        }
+        waiting.retain(|event| match event {
+            egui::Event::Key { key, pressed: true, modifiers, .. } if modifiers.is_none() => match key {
+                key if keys::is_arrow(*key) => {
+                    let mine = !(sideways && matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::Home | Key::End));
+                    if mine {
+                        presses.push(Press::Move(*key));
+                    }
+                    true
+                }
+                // Si solo es un Intro sobre algo enfocado, egui ya lo cuenta como un clic.
+                Key::Enter if in_search || focus.is_none() || !presses.is_empty() => {
+                    presses.push(Press::Enter);
+                    false
+                }
+                Key::Escape => {
+                    presses.push(Press::Escape);
+                    true
+                }
+                Key::Backspace if !typing && (!typed.is_empty() || !state.search.is_empty()) => {
+                    if typed.pop().is_none() {
+                        state.search.pop();
+                    }
+                    erased = true;
+                    presses.push(Press::Text);
+                    false
+                }
+                _ => true,
+            },
+            egui::Event::Text(text) | egui::Event::Paste(text) => {
+                // El espacio pulsa lo que tiene el foco, salvo en mitad de una palabra.
+                if typing || (text.trim().is_empty() && typed.is_empty()) {
+                    if in_search {
+                        presses.push(Press::Text);
+                    }
+                    return true;
+                }
+                typed.push_str(text);
+                presses.push(Press::Text);
+                false
+            }
+            _ => true,
+        });
+        i.events = waiting;
+    });
+    if !later.is_empty() {
+        state.pending = later;
+        ctx.request_repaint();
+    }
+    if !typed.is_empty() || erased {
+        // Escribir desde cualquier sitio busca: el texto va al buscador, con el cursor detrás.
+        state.search.push_str(&typed);
+        ctx.memory_mut(|m| m.request_focus(search_id()));
+        let mut edit = egui::text_edit::TextEditState::load(&ctx, search_id()).unwrap_or_default();
+        edit.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(state.search.chars().count()))));
+        edit.store(&ctx, search_id());
+    }
+    if presses.iter().any(|p| matches!(p, Press::Move(_))) {
+        // Las flechas las lleva `answer_keys`: egui movería el foco por su cuenta.
+        ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+    }
+    if !presses.is_empty() {
+        state.open_when_found = None;
+    }
+    state.presses = presses;
+}
+
+/// Resuelve las teclas apuntadas. `true`: se ha abierto o cerrado algo y no hay más que dibujar.
+fn answer_keys(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, tab: Tab, content: Rect, power_button: Rect) -> bool {
+    let ctx = ui.ctx().clone();
+    let presses = std::mem::take(&mut state.presses);
+    let before = ctx.memory(|m| m.focused());
+    if state.open_when_found.as_deref() == Some(state.search.trim()) {
+        if let Some(first) = state.first_result.clone() {
+            state.open_when_found = None;
+            open_first(&ctx, shared, state, first);
+            return true;
+        }
+    }
+    let mut at = before;
+    if !presses.is_empty() {
+        let layer = state.power_layer.unwrap_or(ui.layer_id());
+        let mut spots = keys::spots(ui, layer);
+        if state.power_layer.is_some() {
+            spots.extend(keys::spots(ui, ui.layer_id()).into_iter().filter(|s| s.rect == power_button));
+        }
+        // La entrada de cada pestaña es lo primero que se puede abrir; donde no se dice, lo primero.
+        let entry = match state.power_layer {
+            Some(_) => spots.first().map(|s| s.id),
+            None => state.entry.or_else(|| spots.iter().find(|s| s.rect.top() >= content.top()).map(|s| s.id)),
+        };
+        let mut rest = presses.into_iter();
+        while let Some(press) = rest.next() {
+            match press {
+                Press::Text => at = Some(search_id()),
+                Press::Move(key) => {
+                    let from = at.filter(|id| *id != search_id());
+                    // De la fila de arriba se baja siempre al principio de la pestaña.
+                    let above = state.power_layer.is_none() && key == Key::ArrowDown && spots.iter().any(|s| Some(s.id) == from && s.rect.bottom() < content.top());
+                    match from {
+                        _ if above => at = entry.or(at),
+                        None if key == Key::ArrowDown || at.is_none() => at = entry.or(at),
+                        None => {}
+                        Some(id) => match keys::step(&spots, &state.grids, id, key) {
+                            Some(next) => at = Some(next),
+                            None if key == Key::ArrowUp && state.power_layer.is_none() => at = Some(search_id()),
+                            None => {}
+                        },
+                    }
+                }
+                Press::Enter if at.is_none() || at == Some(search_id()) => {
+                    if state.search.trim().is_empty() {
+                        continue;
+                    }
+                    match state.first_result.clone() {
+                        Some(first) => {
+                            let stays = matches!(first, First::Answer(_));
+                            open_first(&ctx, shared, state, first);
+                            if !stays {
+                                return true;
+                            }
+                        }
+                        None => state.open_when_found = Some(state.search.trim().to_string()),
+                    }
+                }
+                Press::Enter => {
+                    // Se pulsa en el dibujo siguiente, cuando el foco ya está ahí; lo demás espera.
+                    state.pending.push(keys::enter());
+                    let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+                    state.pending.extend(rest.by_ref().filter_map(|p| match p {
+                        Press::Move(k) => Some(key(k)),
+                        Press::Enter => Some(key(Key::Enter)),
+                        Press::Escape => Some(key(Key::Escape)),
+                        Press::Text => None,
+                    }));
+                    ctx.request_repaint();
+                }
+                Press::Escape => {
+                    let left_field = state.last_focus.take().is_some_and(|(id, text)| text && id != search_id());
+                    if state.power_open {
+                        state.power_open = false;
+                        state.power_hold = None;
+                        at = keys::spots(ui, ui.layer_id()).iter().find(|s| s.rect == power_button).map(|s| s.id);
+                    } else if left_field {
+                        // Escape en un campo solo sale del campo.
+                    } else if !state.search.is_empty() {
+                        state.search.clear();
+                        at = Some(search_id());
+                    } else if tab == Tab::Optimize && state.optimize.back() {
+                    } else if let Some((from, category)) = state.trail.pop() {
+                        state.category = category;
+                        shared.ui.lock().launcher_tab = from;
+                        at = Some(search_id());
+                    } else {
+                        shared.close_launcher();
+                        return true;
+                    }
+                    ctx.request_repaint();
+                }
+            }
+        }
+    }
+    if at != before {
+        if let Some(id) = at {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+        ctx.request_repaint();
+    }
+    state.last_focus = at.map(|id| (id, egui::text_edit::TextEditState::load(&ctx, id).is_some()));
+    false
 }
 
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
@@ -1317,6 +1750,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         state.place_tries = 0;
         state.had_focus = false;
         state.search.clear();
+        state.searched_from = None;
+        state.trail.clear();
+        state.pending.clear();
+        state.last_focus = None;
+        state.open_when_found = None;
+        state.answer_copied = None;
         state.inspected = None;
         state.quit_hold = 0.0;
         state.power_open = false;
@@ -1359,7 +1798,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     theme::set_motion(cfg.motion && state.system_motion && state.slow_frames < SLOW_LIMIT);
 
     // --- Teclado y cierre ----------------------------------------------------------------
-    let (escape, close_requested, focused) = ui.input(|i| (i.key_pressed(Key::Escape), i.viewport().close_requested(), i.viewport().focused));
+    let (close_requested, focused) = ui.input(|i| (i.viewport().close_requested(), i.viewport().focused));
     if focused == Some(true) {
         state.had_focus = true;
     }
@@ -1369,15 +1808,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
             shared.close_launcher();
             return;
         }
-        if escape && state.power_open {
-            state.power_open = false;
-        } else if escape {
-            if state.search.is_empty() {
-                shared.close_launcher();
-                return;
-            }
-            state.search.clear();
-        }
+        listen(ui, state);
         let step = ui.input_mut(|i| {
             if i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) || i.consume_key(Modifiers::NONE, Key::PageUp) {
                 -1
@@ -1391,6 +1822,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
             let index = Tab::ALL.iter().position(|t| *t == tab).unwrap_or(0) as i32;
             tab = Tab::ALL[(index + step).rem_euclid(Tab::ALL.len() as i32) as usize];
             shared.ui.lock().launcher_tab = tab;
+            state.trail.clear();
+            state.searched_from = None;
         }
     }
 
@@ -1402,7 +1835,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         state.image = None;
         None
     };
-    wallpaper::paint(&bg, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: 0.0, dim: theme::backdrop_dim(), image, facts: wallpaper::facts(shared, &cfg) });
+    wallpaper::paint(&bg, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: 0.0, dim: theme::backdrop_dim(cfg.desktop.wallpaper), image, facts: wallpaper::facts(shared, &cfg) });
 
     // Entrada: fundido y un pequeño ascenso.
     let appear = ctx.animate_value_with_time(ui.scope_id().with(("appear", opened)), 1.0, theme::secs(0.16));
@@ -1422,17 +1855,33 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     let nav = Rect::from_min_size(full.min, vec2(full.width(), NAV_H));
     components::header_surface(&p, nav);
     components::icon(&p, Icon::Logo, Rect::from_center_size(pos2(nav.left() + side + 10.0, nav.center().y), vec2(20.0, 20.0)), accent);
-    // Buscador a la derecha; las pestañas se centran si caben y, si no, se aprietan entre el logo y él.
-    let search_w = (full.width() * 0.22).clamp(170.0, 300.0);
-    let brand = components::caps(&p, pos2(nav.left() + side + 32.0, nav.center().y), Align2::LEFT_CENTER, "LightDesktop", 12.5, theme::text());
-    let left_bound = brand.right() + 26.0;
-    let right_bound = nav.right() - side - POWER_W - search_w - 26.0;
-
-    let labels: Vec<_> = Tab::ALL.iter().map(|t| p.layout_no_wrap(t.label().to_string(), theme::display(13.5), theme::text())).collect();
-    let widths: Vec<f32> = labels.iter().map(|g| g.size().x + 13.0 * 1.9).collect();
+    // Buscador a la derecha; las pestañas se centran si caben. Si no, ceden por este orden el
+    // nombre, el ancho del buscador y el tamaño de las letras: nada se pisa.
+    let right = nav.right() - side - POWER_W;
+    let wanted_search = (full.width() * 0.22).clamp(170.0, 300.0);
+    let brand_w = components::caps(&p.with_clip_rect(Rect::NOTHING), pos2(0.0, 0.0), Align2::LEFT_CENTER, "LightDesktop", 12.5, theme::text()).width();
+    let logo_end = nav.left() + side + 32.0;
+    let measure = |size: f32| -> Vec<f32> {
+        let ghost = p.with_clip_rect(Rect::NOTHING);
+        Tab::ALL.iter().map(|t| components::caps(&ghost, pos2(0.0, 0.0), Align2::LEFT_CENTER, t.label(), size, theme::text()).width() + 4.0).collect()
+    };
+    const MIN_GAP: f32 = 14.0;
+    const MIN_SEARCH: f32 = 150.0;
+    let gaps = Tab::ALL.len() as f32 - 1.0;
+    let (mut size, mut widths, mut with_brand) = (13.0, measure(13.0), true);
+    let need = |widths: &[f32]| widths.iter().sum::<f32>() + MIN_GAP * gaps + 52.0;
+    if logo_end + brand_w + need(&widths) + wanted_search.min(200.0) > right {
+        with_brand = false;
+        while logo_end + need(&widths) + MIN_SEARCH > right && size > 10.5 {
+            size -= 0.5;
+            widths = measure(size);
+        }
+    }
+    let left_bound = logo_end + if with_brand { components::caps(&p, pos2(logo_end, nav.center().y), Align2::LEFT_CENTER, "LightDesktop", 12.5, theme::text()).width() + 26.0 } else { 0.0 };
+    let search_w = (right - left_bound - need(&widths) + 26.0).clamp(MIN_SEARCH, wanted_search);
+    let right_bound = right - search_w - 26.0;
     let sum: f32 = widths.iter().sum();
-    let gaps = labels.len() as f32 - 1.0;
-    let tab_gap = ((right_bound - left_bound - sum) / gaps).clamp(12.0, 44.0);
+    let tab_gap = ((right_bound - left_bound - sum) / gaps).clamp(MIN_GAP, 44.0);
     let total = sum + tab_gap * gaps;
     let mut tx = (nav.center().x - total / 2.0).min(right_bound - total).max(left_bound);
     for (candidate, w) in Tab::ALL.iter().zip(&widths) {
@@ -1440,8 +1889,10 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         let rect = Rect::from_min_size(pos2(tx - grow, nav.top() + 14.0), vec2(w + grow * 2.0, NAV_H - 28.0));
         let resp = ui.interact(rect, ui.scope_id().with(("tab", candidate.label())), Sense::click());
         let selected = *candidate == tab;
-        let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
-        let text = components::caps(&p, pos2(rect.center().x, nav.center().y), Align2::CENTER_CENTER, candidate.label(), 13.0, color);
+        named(&resp, Role::Tab, candidate.name());
+        ctx.accesskit_node_builder(resp.id, |node| node.set_selected(selected));
+        let color = if selected || resp.hovered() || resp.has_focus() { theme::text() } else { theme::text_dim() };
+        let text = components::caps(&p, pos2(rect.center().x, nav.center().y), Align2::CENTER_CENTER, candidate.label(), size, color);
         if selected {
             let (l, r) = (ctx.animate_value_with_time(ui.scope_id().with("marca-i"), text.left(), theme::secs(0.16)), ctx.animate_value_with_time(ui.scope_id().with("marca-d"), text.right(), theme::secs(0.16)));
             p.rect_filled(Rect::from_min_max(pos2(l, nav.bottom() - 2.0), pos2(r, nav.bottom())), 1.0, accent);
@@ -1449,49 +1900,46 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         if resp.clicked() {
             tab = *candidate;
             shared.ui.lock().launcher_tab = tab;
+            state.trail.clear();
+            state.searched_from = None;
         }
         tx += w + tab_gap;
     }
 
-    let search = Rect::from_min_size(pos2(nav.right() - side - POWER_W - search_w, nav.center().y - 18.0), vec2(search_w, 36.0));
-    p.rect(search, theme::radius(8.0), theme::alpha(theme::panel(), 0.85), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
+    let search = Rect::from_min_size(pos2(right - search_w, nav.center().y - 18.0), vec2(search_w, 36.0));
+    let in_search = ctx.memory(|m| m.has_focus(search_id()));
+    p.rect(search, theme::radius(8.0), theme::alpha(theme::panel(), 0.85), if in_search { Stroke::new(1.5, accent) } else { Stroke::new(1.0, theme::line_hi()) }, StrokeKind::Inside);
     components::icon(&p, Icon::Search, Rect::from_center_size(pos2(search.left() + 18.0, search.center().y), vec2(13.0, 13.0)), theme::text_dim());
     let field = Rect::from_min_max(pos2(search.left() + 34.0, search.top() + 4.0), pos2(search.right() - 8.0, search.bottom() - 4.0));
+    let hint = if search_w < 230.0 { "Buscar…" } else { "Buscar apps, archivos, ajustes…" };
     let response = ui
         .scope_builder(UiBuilder::new().max_rect(field).layout(egui::Layout::left_to_right(Align::Center)), |ui| {
-            ui.add(egui::TextEdit::singleline(&mut state.search).hint_text("Buscar apps, archivos, ajustes…").frame(egui::Frame::NONE).desired_width(f32::INFINITY).font(theme::body(14.0)).vertical_align(Align::Center).min_size(vec2(0.0, field.height())))
+            let hint = egui::RichText::new(hint).color(theme::text_dim());
+            ui.add(egui::TextEdit::singleline(&mut state.search).id(search_id()).hint_text(hint).frame(egui::Frame::NONE).desired_width(f32::INFINITY).font(theme::body(14.0)).align(egui::Align2::LEFT_CENTER).min_size(vec2(0.0, field.height())))
         })
         .inner;
-    // Flecha abajo: del buscador (o de ninguna parte) a lo primero que se puede abrir.
-    if ui.input(|i| i.key_pressed(Key::ArrowDown)) && (response.has_focus() || ctx.memory(|m| m.focused().is_none())) {
-        response.request_focus();
-        ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::Next));
-    }
+    ctx.accesskit_node_builder(search_id(), |node| node.set_label("Buscar aplicaciones, archivos y ajustes"));
     if focus_search {
         response.request_focus();
     }
-    if response.changed() && !state.search.trim().is_empty() && tab != Tab::Library {
-        tab = Tab::Library;
+    // Escribir busca, se esté donde se esté; borrarlo todo vuelve a donde se estaba.
+    if !state.search.trim().is_empty() {
+        if state.searched_from.is_none() {
+            state.searched_from = Some(tab);
+        }
+        if (response.changed() || state.presses.contains(&Press::Text)) && tab != Tab::Library {
+            tab = Tab::Library;
+            shared.ui.lock().launcher_tab = tab;
+        }
+    } else if let Some(from) = state.searched_from.take() {
+        tab = from;
         shared.ui.lock().launcher_tab = tab;
-    }
-    if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-        if let Some(id) = state.first_result.clone() {
-            shared.launch_app(&id);
-            return;
-        }
-        // Sin aplicaciones que encajen: el primer resultado del equipo, si es de lo que se ve escrito.
-        let hit = {
-            let view = shared.search.lock();
-            (view.query == state.search.trim()).then(|| view.hits.first().cloned()).flatten()
-        };
-        if let Some(hit) = hit {
-            open_hit(shared, &hit);
-            return;
-        }
     }
 
     // --- Contenido ---------------------------------------------------------------------------
     let content = Rect::from_min_max(pos2(full.left() + side, nav.bottom() + 24.0 + (1.0 - appear) * 10.0), pos2(full.right() - side, full.bottom() - FOOT_H - 18.0));
+    state.entry = None;
+    state.grids.clear();
     match tab {
         Tab::Director => tab_director(ui, shared, state, &cfg, content, accent, &tiles),
         Tab::Library => tab_library(ui, shared, state, content, accent, &tiles),
@@ -1505,14 +1953,21 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
         }
     }
 
-    // --- Dónde está el teclado: un anillo alrededor de lo que tiene el foco -------------------------
-    if let Some(focused) = ctx.memory(|m| m.focused()).filter(|id| *id != response.id).and_then(|id| ctx.read_response(id)) {
-        components::focus_ring(&ctx.layer_painter(focused.layer_id), focused.rect.expand(2.0).intersect(full.shrink(2.0)), accent);
-    }
-
     // --- Sesión y energía: encima de todo lo demás ---------------------------------------------
     let power_button = Rect::from_min_size(pos2(nav.right() - side - 36.0, nav.center().y - 18.0), vec2(36.0, 36.0));
     power_menu(ui, shared, state, power_button, accent);
+
+    // --- Las teclas de este dibujo, ahora que se sabe qué hay en pantalla --------------------------
+    if answer_keys(ui, shared, state, tab, content, power_button) {
+        return;
+    }
+    // Dónde está el teclado: un anillo alrededor de lo que tiene el foco.
+    if let Some(focused) = ctx.memory(|m| m.focused()).filter(|id| *id != search_id()).and_then(|id| ctx.read_response(id)) {
+        let ring = focused.rect.expand(2.0).intersect(full.shrink(2.0));
+        // Lo que asoma a medias de una lista no pinta su anillo sobre lo de alrededor.
+        let clip = if content.contains(focused.rect.center()) { content.expand(8.0) } else { full };
+        components::focus_ring(&ctx.layer_painter(focused.layer_id).with_clip_rect(clip), ring, accent);
+    }
 
     // --- Pie: atajos y estado -----------------------------------------------------------------
     let foot = Rect::from_min_max(pos2(full.left(), full.bottom() - FOOT_H), full.max);
@@ -1520,23 +1975,29 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     let mut fx = foot.left() + side;
     // Como shell, la tecla Windows es la del Director.
     let director_key = if crate::platform::shortcuts::Keys::of(&cfg, crate::platform::is_shell()).wants(crate::platform::shortcuts::WIN) { "Win" } else { "Ctrl+Alt+Espacio" };
-    for (key, label) in [("Esc", "Cerrar"), ("Ctrl+Tab", "Pestaña"), ("Enter", "Abrir"), ("Clic derecho", "Opciones"), (director_key, "Director")] {
-        let key_galley = p.layout_no_wrap(key.to_string(), theme::body(11.0), theme::text_dim());
-        let key_rect = Rect::from_min_size(pos2(fx, foot.center().y - 10.0), key_galley.size() + vec2(12.0, 6.0));
-        p.rect(key_rect, theme::radius(4.0), theme::white(0.05), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
-        p.galley(key_rect.min + vec2(6.0, 3.0), key_galley, theme::text_dim());
-        let label_rect = p.text(pos2(key_rect.right() + 7.0, foot.center().y), Align2::LEFT_CENTER, label, theme::body(11.5), theme::text_faint());
-        fx = label_rect.right() + 22.0;
-    }
     let port = shared.mcp_port.load(Ordering::Relaxed);
     let status = format!(
-        "{} apps · MCP {} · v{}",
-        tiles.iter().filter(|t| !t.hidden).count(),
+        "{} · MCP {} · v{}",
+        app_count(tiles.iter().filter(|t| !t.hidden).count()),
         if port == 0 { "apagado".to_string() } else { format!("127.0.0.1:{port}") },
         env!("CARGO_PKG_VERSION")
     );
-    p.text(pos2(foot.right() - side, foot.center().y), Align2::RIGHT_CENTER, status, theme::body(11.5), theme::text_faint());
-
+    let status = p.text(pos2(foot.right() - side, foot.center().y), Align2::RIGHT_CENTER, status, theme::body(11.5), theme::text_faint());
+    let escape = if state.power_open || !state.search.is_empty() || !state.trail.is_empty() { "Volver" } else { "Cerrar" };
+    for (key, label) in [("Esc", escape), ("Flechas", "Moverse"), ("Intro", "Abrir"), ("Ctrl+Tab", "Pestaña"), ("Clic derecho", "Opciones"), (director_key, "Director")] {
+        let key_galley = p.layout_no_wrap(key.to_string(), theme::body(11.0), theme::text_dim());
+        // Lo que no cabe no se pinta encima del estado.
+        let label_galley = p.layout_no_wrap(label.to_string(), theme::body(11.5), theme::text_faint());
+        if fx + key_galley.size().x + label_galley.size().x + 40.0 > status.left() {
+            break;
+        }
+        let key_rect = Rect::from_min_size(pos2(fx, foot.center().y - 10.0), key_galley.size() + vec2(12.0, 6.0));
+        p.rect(key_rect, theme::radius(4.0), theme::white(0.05), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
+        p.galley(key_rect.min + vec2(6.0, 3.0), key_galley, theme::text_dim());
+        let at = pos2(key_rect.right() + 7.0, foot.center().y - label_galley.size().y / 2.0);
+        fx = at.x + label_galley.size().x + 22.0;
+        p.galley(at, label_galley, theme::text_faint());
+    }
     ctx.request_repaint_after(pause);
 }
 
@@ -1614,6 +2075,31 @@ mod tests {
     }
 
     /// Lo que cuesta lo nuevo, para que no se dispare sin que nadie lo note.
+    /// Un equipo lento junta varias teclas en un dibujo: cuentan todas y en su orden.
+    #[test]
+    fn what_is_typed_after_escape_is_not_erased_with_it() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut state = LauncherUi { search: "15% de 80".into(), ..Default::default() };
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        let mut frame = |state: &mut LauncherUi, events: Vec<egui::Event>| {
+            let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                listen(ui, state);
+                ui.add(egui::TextEdit::singleline(&mut state.search).id(search_id())).request_focus();
+            });
+            out.textures_delta.clear();
+            std::mem::take(&mut state.presses)
+        };
+        frame(&mut state, vec![]);
+        let text = |t: &str| egui::Event::Text(t.into());
+        assert_eq!(frame(&mut state, vec![key(Key::Escape), text("no"), text("ve"), key(Key::Enter)]), [Press::Escape]);
+        assert_eq!(state.search, "15% de 80");
+        // Lo que hace `answer_keys` con ese Escape.
+        state.search.clear();
+        assert_eq!(frame(&mut state, vec![text("dades")]), [Press::Text, Press::Text, Press::Enter, Press::Text]);
+        assert_eq!(state.search, "novedades");
+    }
+
     #[test]
     fn the_solids_are_cheap() {
         let ctx = egui::Context::default();

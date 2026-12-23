@@ -96,7 +96,10 @@ pub fn context_menu(resp: &egui::Response, shared: &Arc<Shared>, id: &str, conte
         // Al bajar el botón: cuando se suelta, la lista suele estar ya y el menú no espera nada.
         request(shared, id);
     }
-    if resp.secondary_clicked() {
+    // Con el teclado: la tecla Menú o Mayús+F10, sobre lo que tiene el foco.
+    let by_key = resp.has_focus() && ctx.input(|i| i.key_pressed(egui::Key::Menu) || (i.modifiers.shift && i.key_pressed(egui::Key::F10)));
+    if by_key || resp.secondary_clicked() {
+        ctx.data_mut(|data| data.insert_temp(asked.with("tecla"), by_key));
         request(shared, id);
         ctx.data_mut(|data| data.insert_temp(asked, Instant::now()));
     } else if resp.clicked() {
@@ -112,7 +115,11 @@ pub fn context_menu(resp: &egui::Response, shared: &Arc<Shared>, id: &str, conte
             ctx.request_repaint_after(WAIT - waited);
         }
     }
-    Popup::context_menu(resp).open_memory(open).show(|ui| {
+    let mut menu = Popup::context_menu(resp).open_memory(open);
+    if ctx.data(|data| data.get_temp(asked.with("tecla"))) == Some(true) {
+        menu = menu.at_position(resp.rect.center());
+    }
+    menu.show(|ui| {
         let list = current(id).0.unwrap_or_default();
         content(ui, &list)
     });

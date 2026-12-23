@@ -606,6 +606,31 @@ pub fn animations_enabled() -> bool {
     true
 }
 
+/// `LD_PREVIEW_TEXT_SCALE=150` y `LD_PREVIEW_CONTRAST=1`: como si se hubieran puesto en Windows.
+pub fn text_scale() -> u32 {
+    std::env::var("LD_PREVIEW_TEXT_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(100)
+}
+
+pub fn high_contrast() -> bool {
+    std::env::var("LD_PREVIEW_CONTRAST").is_ok()
+}
+
+/// `LD_PREVIEW_READER=1`: como si hubiera un lector de pantalla. Lo que oiría se apunta en un fichero.
+pub fn reader_active() -> bool {
+    std::env::var("LD_PREVIEW_READER").is_ok()
+}
+
+pub fn reader_wake(_wake: impl Fn() + Send + Sync + 'static) {}
+
+pub fn reader_requests() -> Vec<eframe::egui::accesskit::ActionRequest> {
+    Vec::new()
+}
+
+pub fn reader_update(update: eframe::egui::accesskit::TreeUpdate) {
+    let said: Vec<String> = update.nodes.iter().map(|(id, node)| format!("{}{:?} «{}» {}", if *id == update.focus { "> " } else { "  " }, node.role(), node.label().or(node.value()).unwrap_or_default(), node.description().unwrap_or_default())).collect();
+    let _ = std::fs::write(crate::config::data_dir().join("preview-reader.log"), said.join("\n"));
+}
+
 pub fn work_areas() -> Vec<[i32; 4]> {
     monitors().iter().map(|m| [m.x, m.y, m.x + m.width, m.y + m.height]).collect()
 }

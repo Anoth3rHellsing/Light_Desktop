@@ -1,15 +1,16 @@
 //! AJUSTES: una lista de secciones a la izquierda y una sola a la vista.
 
 use super::launcher::LauncherUi;
-use super::{components, thumb};
+use super::{components, keys, thumb};
 use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, SameApp, UiStyle, WallpaperStyle};
 use crate::state::Shared;
 use crate::theme;
+use eframe::egui::accesskit::Role;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, UiBuilder};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum Section {
     #[default]
     Look,
@@ -24,9 +25,9 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 9] = [Section::Look, Section::Bar, Section::Desktop, Section::Keyboard, Section::Performance, Section::Agents, Section::Startup, Section::Shell, Section::Quit];
+    pub const ALL: [Section; 9] = [Section::Look, Section::Bar, Section::Desktop, Section::Keyboard, Section::Performance, Section::Agents, Section::Startup, Section::Shell, Section::Quit];
 
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Section::Look => "Apariencia",
             Section::Bar => "Barra",
@@ -46,7 +47,7 @@ fn card(ui: &mut egui::Ui, id: &str, label: &str, size: egui::Vec2, selected: bo
     let (rect, resp) = ui.allocate_exact_size(vec2(size.x, size.y + 26.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, format!("{id}: {label}")));
     let picture = Rect::from_min_size(rect.min, size);
-    let edge = if selected { Stroke::new(2.0, accent) } else { Stroke::new(1.0, if resp.hovered() { theme::text_dim() } else { theme::line_hi() }) };
+    let edge = if selected { Stroke::new(2.0, accent) } else { Stroke::new(1.0, if resp.hovered() || resp.has_focus() { theme::text_dim() } else { theme::line_hi() }) };
     ui.painter().rect_stroke(picture.expand(2.0), theme::radius(4.0), edge, StrokeKind::Outside);
     let color = if selected || resp.hovered() { theme::text() } else { theme::text_dim() };
     ui.painter().text(pos2(picture.center().x, rect.bottom() - 8.0), Align2::CENTER_CENTER, label, theme::body(13.0), color);
@@ -110,7 +111,7 @@ fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut Launcher
     use crate::config::UpdateMode;
     use crate::update::{Command, Phase};
     ui.add_space(6.0);
-    ui.label(egui::RichText::new("Actualizaciones").font(theme::bold(12.5)).color(theme::text()));
+    ui.label(egui::RichText::new("Actualizaciones").font(theme::bold(15.0)).color(theme::text()));
     ui.horizontal_wrapped(|ui| {
         ui.selectable_value(&mut edit.update.mode, UpdateMode::Auto, "Automáticas");
         ui.selectable_value(&mut edit.update.mode, UpdateMode::Notify, "Solo avisar");
@@ -137,7 +138,7 @@ fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut Launcher
             }
             _ => {}
         }
-        if !status.needs_token && ui.small_button(if state.token_open { "Ocultar token" } else { "Token…" }).clicked() {
+        if !status.needs_token && ui.button(if state.token_open { "Ocultar la clave de GitHub" } else { "Clave de GitHub…" }).clicked() {
             state.token_open = !state.token_open;
         }
     });
@@ -146,24 +147,46 @@ fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut Launcher
         Phase::Ready | Phase::Available => theme::OK,
         _ => theme::text_faint(),
     };
-    ui.label(egui::RichText::new(format!("Versión {} · {}", env!("CARGO_PKG_VERSION"), status.summary())).font(theme::body(11.5)).color(color));
+    ui.label(egui::RichText::new(format!("Versión {} · {}", env!("CARGO_PKG_VERSION"), status.summary())).font(theme::body(12.5)).color(color));
     if status.needs_token || state.token_open {
         ui.horizontal(|ui| {
             let saved = ui.button("Guardar").clicked();
-            ui.add(egui::TextEdit::singleline(&mut state.token_input).password(true).hint_text("token de GitHub, solo lectura").desired_width(f32::INFINITY));
+            ui.add(egui::TextEdit::singleline(&mut state.token_input).password(true).hint_text("clave (token) de GitHub, solo lectura").desired_width(f32::INFINITY));
             if saved {
                 match crate::platform::set_update_token(Some(&state.token_input)) {
                     Ok(()) => {
-                        state.system_message = Some((if state.token_input.trim().is_empty() { "Token borrado".into() } else { "Token guardado".into() }, false));
+                        state.system_message = Some((if state.token_input.trim().is_empty() { "Clave borrada".into() } else { "Clave guardada".into() }, false));
                         state.token_input.clear();
                         state.token_open = false;
                         shared.request_update(Command::Check);
                     }
-                    Err(err) => state.system_message = Some((format!("No se pudo guardar el token: {err}"), true)),
+                    Err(err) => state.system_message = Some((format!("No se pudo guardar la clave: {err}"), true)),
                 }
             }
         });
-        note(ui, "Con el repositorio privado hace falta un token de GitHub con permiso de lectura. Se guarda cifrado en el Administrador de credenciales de Windows, no en la configuración.");
+        note(ui, "Solo hace falta si el repositorio es privado: una clave (token) de GitHub con permiso de lectura. Se guarda cifrada en el Administrador de credenciales de Windows, no en la configuración.");
+    }
+}
+
+/// Lo que trae esta versión.
+fn news(ui: &mut egui::Ui) {
+    let news = crate::news::latest();
+    ui.add_space(10.0);
+    ui.label(egui::RichText::new("Novedades").font(theme::bold(15.0)).color(theme::text()));
+    note(ui, &news.title);
+    for item in &news.items {
+        let mut job = egui::text::LayoutJob::default();
+        for (text, strong) in &item.parts {
+            let (font, color) = if *strong { (theme::bold(13.5), theme::text()) } else { (theme::body(13.5), theme::text_dim()) };
+            job.append(text, 0.0, egui::TextFormat { font_id: font, color, ..Default::default() });
+        }
+        ui.horizontal_top(|ui| {
+            if item.bullet {
+                let (dot, _) = ui.allocate_exact_size(vec2(6.0, 18.0), Sense::hover());
+                ui.painter().circle_filled(dot.center(), 2.0, theme::text_dim());
+            }
+            ui.add(egui::Label::new(job).wrap());
+        });
     }
 }
 
@@ -201,10 +224,12 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
     let rail = Rect::from_min_size(content.min, vec2(236.0, content.height()));
     components::panel(ui.painter(), rail, 0.55);
     let mut y = rail.top() + 12.0;
+    // En una pantalla baja las filas se juntan: la de salir no se pisa con las demás.
+    let step = ((rail.height() - 72.0) / (Section::ALL.len() - 1) as f32).clamp(28.0, 44.0);
     for section in Section::ALL {
-        let mut row = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail.width() - 16.0, 40.0));
+        let mut row = Rect::from_min_size(pos2(rail.left() + 8.0, y), vec2(rail.width() - 16.0, step - 4.0));
         if section == Section::Quit {
-            row = Rect::from_min_size(pos2(rail.left() + 8.0, rail.bottom() - 52.0), row.size());
+            row = Rect::from_min_size(pos2(rail.left() + 8.0, rail.bottom() - 12.0 - row.height()), row.size());
         }
         let resp = ui.interact(row, ui.scope_id().with(("ajustes", section.label())), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, state.settings == section, section.label()));
@@ -216,7 +241,7 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             state.settings = section;
             state.system_message = None;
         }
-        y += 44.0;
+        y += step;
     }
     if state.settings != Section::Look {
         thumb::forget(ui.ctx());
@@ -232,6 +257,7 @@ pub fn tab(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             ui.spacing_mut().item_spacing = vec2(12.0, 11.0);
             ui.set_max_width(720.0);
             section(ui, shared, state, cfg, &mut edit, monitor_count, &shell, accent);
+            keys::follow(ui);
             if let Some((message, is_error)) = &state.system_message {
                 ui.label(egui::RichText::new(message).font(theme::body(12.0)).color(if *is_error { theme::BAD } else { theme::OK }));
             }
@@ -281,10 +307,13 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             ui.horizontal(|ui| {
                 for option in Accent::ALL {
                     let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::selected(Role::RadioButton, true, edit.accent == option, format!("Color de acento: {}", option.label())));
+                    let resp = resp.on_hover_text(option.label());
                     let color = theme::accent(option);
                     ui.painter().circle_filled(rect.center(), 11.0, color);
                     if edit.accent == option {
                         ui.painter().circle_stroke(rect.center(), 15.0, Stroke::new(1.5, color));
+                        components::icon(ui.painter(), components::Icon::Check, Rect::from_center_size(rect.center(), vec2(10.0, 10.0)), theme::bg0());
                     } else if resp.hovered() {
                         ui.painter().circle_stroke(rect.center(), 15.0, Stroke::new(1.0, theme::line_hi()));
                     }
@@ -465,7 +494,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                         Err(err) => (format!("No se pudo instalar: {err}"), true),
                     });
                 }
-                if ui.button("Volver a escanear apps").clicked() {
+                if ui.button("Buscar aplicaciones otra vez").clicked() {
                     shared.request_scan();
                 }
             });
@@ -473,8 +502,9 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 let c = shared.catalog.read();
                 (c.apps.len(), c.last_scan_ms, c.scanning)
             };
-            note(ui, &if scanning { "Escaneando…".to_string() } else { format!("{count} entradas detectadas · último escaneo en {ms} ms · se repite cada {} minutos", crate::workers::scan_interval(low).as_secs() / 60) });
+            note(ui, &if scanning { "Buscando aplicaciones…".to_string() } else { format!("{count} aplicaciones y accesos encontrados en {ms} ms. Se repasa cada {} minutos.", crate::workers::scan_interval(low).as_secs() / 60) });
             update_settings(ui, shared, state, edit);
+            news(ui);
         }
         Section::Keyboard => super::shortcuts::section(ui, edit, accent),
         Section::Shell => super::shell_settings::draw(ui, shared, state, edit, shell, accent),
@@ -495,8 +525,10 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             note(ui, if as_shell { "Cierra LightDesktop y arranca Explorer en su lugar." } else { "Cierra LightDesktop y devuelve la barra de tareas de Windows." });
             // Mantener pulsado: salir sin querer dejaría el escritorio "desnudo" de golpe.
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click_and_drag());
+            let label = if as_shell { "Mantén pulsado para volver a Explorer" } else { "Mantén pulsado para salir" };
+            keys::named(&resp, Role::Button, label);
             let dt = ui.input(|i| i.stable_dt).min(0.1);
-            if resp.is_pointer_button_down_on() {
+            if keys::held(ui, &resp, state.quit_hold > 0.0) {
                 state.quit_hold += dt;
                 ui.ctx().request_repaint();
             } else {
@@ -508,7 +540,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             if progress > 0.0 {
                 p.rect_filled(Rect::from_min_size(rect.min, vec2(rect.width() * progress, rect.height())), 7.0, theme::alpha(theme::BAD, 0.35));
             }
-            p.text(rect.center(), Align2::CENTER_CENTER, if as_shell { "Mantén pulsado para volver a Explorer" } else { "Mantén pulsado para salir" }, theme::bold(13.0), theme::text());
+            p.text(rect.center(), Align2::CENTER_CENTER, label, theme::bold(13.0), theme::text());
             if progress >= 1.0 {
                 // Como shell, salir es pasarle el relevo a Explorer: lo arranca el guardián.
                 if as_shell {

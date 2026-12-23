@@ -21,9 +21,13 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [target.'cfg(windows)'.dependencies]
+# Sin esto, copiar y pegar en los campos de texto no sale de LightDesktop.
+eframe = { version = "0.38", default-features = false, features = ["clipboard"] }
 winreg = "0.56"
 # Ya venía con `windows`: hay que nombrarla para poder escribir objetos COM propios.
 windows-core = "0.62"
+# Los lectores de pantalla en el Director: eframe solo los atiende en la ventana principal.
+accesskit_windows = "0.35"
 windows = { version = "0.62", features = [
   "Devices_Bluetooth",
   "Devices_Enumeration",
