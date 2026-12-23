@@ -529,8 +529,14 @@ pub fn clipboard_text() -> Option<String> {
     }
 }
 
+fn first_word(text: &str) -> String {
+    text.split([' ', '(']).next().unwrap_or_default().to_string()
+}
+
 /// Se lo pide a Windows en un hilo aparte. `reply` se llama desde ese hilo, si hay algo que contar.
 pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
+    let what = first_word(&format!("{op:?}"));
+    note(format!("{what}…"));
     on_own_thread("ld-files", move |owner| unsafe {
         let mut after = finished();
         let result = match &op {
@@ -563,9 +569,11 @@ pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
             DeskOp::Undo => undo(owner),
         };
         // Sin las rutas: solo qué se pedía y cómo ha acabado.
-        let what = format!("{op:?}");
-        let end = result.as_ref().err().map_or("bien".to_string(), |error| error.to_string());
-        note(format!("{}: {end}", what.split([' ', '(']).next().unwrap_or_default()));
+        let end = match &result {
+            Ok(done) => done.as_ref().map_or("bien".to_string(), |done| first_word(&format!("{done:?}"))),
+            Err(error) => error.to_string(),
+        };
+        note(format!("{what}: {end}"));
         match result {
             Ok(Some(done)) => reply(done),
             Ok(None) => {}
@@ -578,15 +586,19 @@ pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
     });
 }
 
-/// Cómo ha acabado lo último que se ha pedido, para las pruebas.
-static LAST: Mutex<String> = Mutex::new(String::new());
+/// Lo último que se ha pedido y cómo ha acabado, para las pruebas.
+static LAST: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-fn note(what: String) {
-    *LAST.lock() = what;
+pub(super) fn note(what: String) {
+    let mut last = LAST.lock();
+    if last.len() >= 6 {
+        last.remove(0);
+    }
+    last.push(what);
 }
 
 pub fn desktop_last() -> String {
-    LAST.lock().clone()
+    LAST.lock().join(", ")
 }
 
 // ---------------------------------------------------------------------------
@@ -1001,7 +1013,17 @@ pub fn drag_out(monitor: usize, paths: Vec<String>) {
             let result = Children::find(&paths).ok_or(windows::core::Error::from(ERROR_FILE_NOT_FOUND)).and_then(|children| {
                 let data: IDataObject = children.object(owner)?;
                 let me = GetCurrentThreadId();
+                // Bloq Mayús y las demás que se quedan puestas.
+                let mut keys: [u8; 256] = std::array::from_fn(|vk| (GetKeyState(vk as i32) & 1) as u8);
                 let joined = AttachThreadInput(me, ui_thread, true).as_bool();
+                // Al engancharse, Windows olvida qué teclas y botones están pulsados, y sin botón el
+                // arrastre acabaría nada más empezar.
+                for (vk, state) in keys.iter_mut().enumerate().skip(1) {
+                    if GetAsyncKeyState(vk as i32) < 0 {
+                        *state |= 0x80;
+                    }
+                }
+                let _ = SetKeyboardState(&keys);
                 // Si ya lo han soltado, empezar ahora sería soltarlo donde esté el ratón.
                 let result = if GetAsyncKeyState(button.0 as i32) < 0 {
                     SHDoDragDrop(Some(owner), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)
@@ -1015,9 +1037,10 @@ pub fn drag_out(monitor: usize, paths: Vec<String>) {
             });
             // Aunque el destino diga que se ha movido, aquí no se borra nada: quien mueve de verdad
             // ya se ha llevado el original.
-            if let Err(error) = result {
-                note(format!("arrastrar: {error}"));
-            }
+            note(match result {
+                Ok(effect) => format!("arrastrar: {}", effect.0),
+                Err(error) => format!("arrastrar: {error}"),
+            });
             CARRIED.lock().clear();
             // El botón se soltó en el arrastre: la ventana todavía lo cree pulsado.
             let _ = PostMessageW(Some(hwnd_of(window)), WM_LBUTTONUP, WPARAM(0), LPARAM(0));

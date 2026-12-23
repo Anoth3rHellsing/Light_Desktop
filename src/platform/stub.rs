@@ -379,17 +379,20 @@ pub fn desktop_refresh() {
 
 /// Aquí no hay archivos que tocar: solo se contesta lo que hace falta para ver la interfaz.
 pub fn desktop_do(op: DeskOp, reply: impl Fn(DeskDone) + Send + 'static) {
+    *LAST_OP.lock().unwrap() = format!("{op:?}");
     match op {
         DeskOp::Menu { paths, .. } => reply(DeskDone::Rename(paths[0].clone())),
         DeskOp::Cut(paths) => reply(DeskDone::Cut(paths)),
         _ => {}
     }
 }
+static LAST_OP: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// LD_PREVIEW_UNDO=1: hay algo que deshacer.
 pub fn desktop_can_undo() -> bool {
-    false
+    std::env::var("LD_PREVIEW_UNDO").is_ok()
 }
 pub fn desktop_last() -> String {
-    String::new()
+    LAST_OP.lock().unwrap().clone()
 }
 pub fn desktop_keys(_typing: bool) -> Vec<DeskKey> {
     Vec::new()

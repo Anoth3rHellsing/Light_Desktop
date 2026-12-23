@@ -58,6 +58,11 @@ pub(super) unsafe fn invoke(menu: &IContextMenu, owner: HWND, verb: &str) -> win
     result
 }
 
+/// El monitor en cuyo escritorio cae ese punto.
+unsafe fn desktop_at(x: i32, y: i32) -> usize {
+    monitors().iter().position(|m| (m.x..m.x + m.width as i32).contains(&x) && (m.y..m.y + m.height as i32).contains(&y)).unwrap_or(0)
+}
+
 /// Enseña el menú y hace lo que se elija. Cambiar el nombre es cosa del escritorio, que lo devuelve;
 /// borrar pasa por `delete`, para que Ctrl+Z también lo deshaga.
 pub(super) unsafe fn show(owner: HWND, paths: &[String], [x, y]: [i32; 2], extended: bool) -> windows::core::Result<Option<DeskDone>> {
@@ -66,7 +71,6 @@ pub(super) unsafe fn show(owner: HWND, paths: &[String], [x, y]: [i32; 2], exten
     let handle = CreatePopupMenu()?;
     let flags = CMF_NORMAL | CMF_CANRENAME | CMF_ITEMMENU | if extended { CMF_EXTENDEDVERBS } else { 0 };
     menu.QueryContextMenu(handle, 0, FIRST, 0x7FFF, flags).ok()?;
-    let before = GetForegroundWindow();
     // Sin estar delante, el menú no se cierra al pulsar fuera.
     let _ = SetForegroundWindow(owner);
     OPEN.with(|open| *open.borrow_mut() = Some(menu.clone()));
@@ -75,7 +79,7 @@ pub(super) unsafe fn show(owner: HWND, paths: &[String], [x, y]: [i32; 2], exten
     let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
     // El teclado vuelve al escritorio, salvo que hayan pulsado en otra ventana.
     if GetForegroundWindow() == owner {
-        let _ = SetForegroundWindow(before);
+        focus_desktop(desktop_at(x, y));
     }
     if picked < FIRST {
         let _ = DestroyMenu(handle);
@@ -84,7 +88,9 @@ pub(super) unsafe fn show(owner: HWND, paths: &[String], [x, y]: [i32; 2], exten
     let offset = picked - FIRST;
     let down = |key: VIRTUAL_KEY| GetKeyState(key.0 as i32) < 0;
     let files = !paths.iter().any(|path| is_system_item(path));
-    let result = match verb_of(&menu, offset).as_str() {
+    let verb = verb_of(&menu, offset);
+    super::files::note(format!("elegido «{verb}»"));
+    let result = match verb.as_str() {
         "rename" => Ok(paths.first().map(|path| DeskDone::Rename(path.clone()))),
         "delete" if files => delete(owner, paths, down(VK_SHIFT)).map(|()| None),
         verb => {
