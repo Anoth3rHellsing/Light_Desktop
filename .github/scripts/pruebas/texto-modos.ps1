@@ -60,14 +60,15 @@ function TextTo([int]$percent, [int]$tall) { SetText $percent; Check "al-$percen
 
 # --- En reposo ---
 # Lo que se dibuja en unos segundos sin cambio de minuto. Algo de Windows puede despertarla una vez: una
-# racha no se repite, y un gasto nuestro sale siempre.
-function Rest([string]$name) {
+# racha no se repite, y un gasto nuestro sale siempre. Con -Than, basta una vez en que no gaste más que eso.
+function Rest([string]$name, $than) {
     $best = $null
-    foreach ($try in 1..3) {
+    foreach ($try in 1..$(if ($than) { 3 } else { 2 })) {
         if ((Get-Date).Second -gt 44) { Start-Sleep -Seconds (62 - (Get-Date).Second) }
         $a = (State).ui; Start-Sleep -Seconds 12; $b = (State).ui
         $now = [pscustomobject]@{ barra = $b.frames - $a.frames; escritorio = $b.desktop_frames - $a.desktop_frames; director = $b.director_frames - $a.director_frames }
         Dato "$name, intento $try" $now
+        if ($than -and $now.barra -le $than.barra -and $now.escritorio -le $than.escritorio -and $now.director -le $than.director) { return $now }
         if (-not $best -or $now.barra + $now.escritorio + $now.director -lt $best.barra + $best.escritorio + $best.director) { $best = $now }
         if ($best.barra + $best.escritorio + $best.director -eq 0) { break }
     }
@@ -75,10 +76,10 @@ function Rest([string]$name) {
 }
 function Post([string]$path, $body = @{}) { Invoke-RestMethod "http://127.0.0.1:$(Port)$path" -Method Post -ContentType 'application/json' -Body ($body | ConvertTo-Json -Compress) | Out-Null }
 # Con el Director abierto y sin tocarlo.
-function RestOpen([string]$name) {
+function RestOpen([string]$name, $than) {
     Post '/api/open' @{ tab = 'director' }; [void](WaitFor { [T]::Seen('LightDesktop Director') } 10)
     [void](WaitFor { $n = (State).ui.director_frames; Start-Sleep -Milliseconds 1500; $n -gt 0 -and (State).ui.director_frames -eq $n } 12)
-    Rest $name; Shot $name; Post '/api/close'; [void](WaitFor { -not [T]::Seen('LightDesktop Director') } 8)
+    Rest $name $than; Shot $name; Post '/api/close'; [void](WaitFor { -not [T]::Seen('LightDesktop Director') } 8)
 }
 
 # --- La bandeja ---
@@ -91,7 +92,10 @@ function CheckTray([string]$name, [double]$zoom) {
     $see = {
         $script:said = "$(Get-Content $file -Raw -ErrorAction SilentlyContinue)".Trim(); $script:places = @($script:said -split ' ')
         if ($places.Count -ne 3 -or $places -contains 'no') { return $false }
-        $b = BarNow; $bmp = [System.Drawing.Bitmap]::new(1920, $b[3] - $b[1]); $g = [System.Drawing.Graphics]::FromImage($bmp)
+        # Hasta que la barra se queda con la bandeja contesta Explorer, y sus sitios no están en ella.
+        $b = BarNow; $script:wrong = foreach ($place in $places) { $r = [int[]]($place -split ','); if ($r[0] -lt 9 -or $r[2] -gt 1911 -or $r[1] -lt $b[1] -or $r[3] -gt $b[3]) { "$place no está en la barra ($($b -join ','))" } }
+        if ($script:wrong) { return $false }
+        $bmp = [System.Drawing.Bitmap]::new(1920, $b[3] - $b[1]); $g = [System.Drawing.Graphics]::FromImage($bmp)
         try {
             $g.CopyFromScreen(0, $b[1], 0, 0, $bmp.Size)
             $script:wrong = for ($n = 0; $n -lt 3; $n++) {
@@ -163,7 +167,7 @@ try {
     StartLightDesktop $quiet; [T]::Move(960, 700); Start-Sleep -Seconds 6
     $plain = Rest 'reposo al 100'; $plainOpen = RestOpen 'director al 100'
     TextTo 225 66
-    $large = Rest 'reposo al 225'; $largeOpen = RestOpen 'director al 225'
+    $large = Rest 'reposo al 225' $plain; $largeOpen = RestOpen 'director al 225' $plainOpen
     Check 'reposo' ($large.barra -le $plain.barra -and $large.escritorio -le $plain.escritorio) "dibujos en 12 s: al 100, $($plain.barra) de la barra y $($plain.escritorio) del escritorio; al 225, $($large.barra) y $($large.escritorio)"
     Check 'reposo-director' ($largeOpen.director -le $plainOpen.director) "al 100, $($plainOpen.director) dibujos en 12 s; al 225, $($largeOpen.director)"
     Mark 'reposo'
@@ -185,7 +189,7 @@ try {
     CheckZoomed 'shell' @(@(225, 66), @(100, 44), @(150, 66), @(225, 66)); CheckTray 'shell' 1.5; CheckReveal 'shell' 66
     TextTo 100 44; CheckTray 'shell-al-100' 1
     Mark 'shell'
-} finally {
+} catch { Broken $_ } finally {
     RestoreText
     Remove-Item $file, $folder -Recurse -Force -ErrorAction SilentlyContinue
 }

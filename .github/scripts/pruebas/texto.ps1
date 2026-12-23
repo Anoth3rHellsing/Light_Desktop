@@ -61,7 +61,7 @@ try {
     Check 'texto-vuelve-a-lo-de-antes' ($back -and (Wide $bar) -eq 1920) "barra: $((Box $bar) -join ',') · hueco: $(@((State).shell.work_areas)[0][1])"
     Start-Sleep -Seconds 3; $a = (State).ui; Start-Sleep -Seconds 10; $b = (State).ui
     Dato 'texto-en-reposo-al-100' @{ segundos = 10; barra = $b.frames - $a.frames; escritorio = $b.desktop_frames - $a.desktop_frames }
-} finally {
+} catch { Broken $_ } finally {
     RestoreText
 }
 Finish

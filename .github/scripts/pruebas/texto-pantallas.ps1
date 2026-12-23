@@ -180,7 +180,7 @@ try {
     $bottom = $true; StartLightDesktop @{ bar = @{ all_monitors = $true; own_panel = $true; position = 'bottom' } }
     CheckPlaces 'abajo'; CheckZoomed 'abajo-maximizada'; CheckToast 'abajo'
     CheckWindows 'abajo' (0..2)
-} finally {
+} catch { Broken $_ } finally {
     Stop-Process -Id $window.Id, $second.Id -Force -ErrorAction SilentlyContinue
     CloseLightDesktop; RestoreText
     Arrange @((Mon $real 0 0 1920 1080 100)); RemoveDisplays

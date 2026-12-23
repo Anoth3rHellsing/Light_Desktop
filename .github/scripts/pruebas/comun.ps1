@@ -36,6 +36,8 @@ function Check([string]$name, [bool]$ok, [string]$detail = '') {
     if (-not $ok) { $script:failures++ }
     Write-Host ("[{0}] {1} {2}" -f $(if ($ok) { 'OK' } else { 'FALLO' }), $name, $detail)
 }
+# En el `catch` del bloque de una prueba: sin él, un error a medias se salta lo que queda y sale en verde.
+function Broken($problem) { Check 'sin-cortes' $false "$($problem.Exception.Message) · $($problem.ScriptStackTrace -replace '\s*\n\s*', ' < ')" }
 function Dato([string]$name, $value) { Write-Host ("[DATO] {0}: {1}" -f $name, $(if ($value -is [string]) { $value } else { $value | ConvertTo-Json -Compress -Depth 8 })) }
 function Shot([string]$name) {
     $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
