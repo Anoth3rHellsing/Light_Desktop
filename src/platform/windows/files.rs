@@ -664,12 +664,14 @@ pub(super) fn note(what: String) {
     last.push(what);
 }
 
-/// Teclas y clics que han llegado al escritorio.
-static GOT: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+/// Teclas y clics que han llegado al escritorio, y los clics que han llegado sin moverse antes por él.
+static GOT: [AtomicUsize; 3] = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
+/// El ratón no está sobre el escritorio.
+static AWAY: AtomicBool = AtomicBool::new(true);
 
 pub fn desktop_last() -> String {
-    let [keys, clicks] = [0, 1].map(|i| GOT[i].load(Ordering::Relaxed));
-    format!("{} · {keys} teclas, {clicks} clics", LAST.lock().join(", "))
+    let [keys, clicks, blind] = [0, 1, 2].map(|i| GOT[i].load(Ordering::Relaxed));
+    format!("{} · {keys} teclas, {clicks} clics ({blind} sin moverse)", LAST.lock().join(", "))
 }
 
 // ---------------------------------------------------------------------------
@@ -714,7 +716,17 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 unsafe extern "system" fn desk_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
     match msg {
         WM_KEYDOWN | WM_SYSKEYDOWN => _ = GOT[0].fetch_add(1, Ordering::Relaxed),
-        WM_LBUTTONDOWN | WM_RBUTTONDOWN => _ = GOT[1].fetch_add(1, Ordering::Relaxed),
+        WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+            GOT[1].fetch_add(1, Ordering::Relaxed);
+            // Si se acaba de cerrar una ventana que estaba debajo del ratón, el clic puede llegar sin
+            // que antes se haya movido por aquí, y sin saber dónde está el ratón no se le hace caso.
+            if AWAY.swap(false, Ordering::Relaxed) {
+                GOT[2].fetch_add(1, Ordering::Relaxed);
+                DefSubclassProc(hwnd, WM_MOUSEMOVE, wparam, lparam);
+            }
+        }
+        WM_MOUSEMOVE => AWAY.store(false, Ordering::Relaxed),
+        WM_MOUSELEAVE => AWAY.store(true, Ordering::Relaxed),
         _ => {}
     }
     match msg {
