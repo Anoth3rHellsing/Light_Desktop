@@ -179,6 +179,13 @@ Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
 Stop-Process -Id $song.Id -Force
 Check 'musica-se-va' ((WaitFor { -not (Sounding) } 10) -and (WaitFor { (Hue @cover) -eq 'ninguna' } 10)) "$(Hue @cover)"
 Shot 'musica-cerrada'
+# Varias veces: Windows puede avisar de que se va antes de quitarlo de su lista.
+$stuck = 0
+foreach ($i in 1..5) {
+    StartPlayer; $on = WaitFor { Sounding } 20; Stop-Process -Id $song.Id -Force
+    if (-not ($on -and (WaitFor { -not (Sounding) } 10))) { $stuck++; Dato 'no se va' "vez $i, sonaba: $on" }
+}
+Check 'musica-se-va-siempre' ($stuck -eq 0) "$stuck de 5 se quedan"
 
 # --- Como shell, con LowEnd, y el reproductor abierto de antes ---
 StartPlayer
