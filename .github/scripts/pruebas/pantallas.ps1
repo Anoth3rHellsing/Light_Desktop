@@ -54,6 +54,9 @@ public static class S {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
     // Barras de Windows a la vista: con LightDesktop, ninguna.
     public static int Shown() { int n = 0; EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd") && IsWindowVisible(h)) n++; return true; }, IntPtr.Zero); return n; }
+    // Las enseña, como hace Explorer al poner un monitor, y dice cuántas.
+    public static int Bare() { int n = 0; EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd") && s.ToString().StartsWith("Shell_")) { ShowWindowAsync(h, 8); n++; } return true; }, IntPtr.Zero); return n; }
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
     public static string Trays() {
         var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)) }; var text = "estado " + SHAppBarMessage(4, ref bar);
         EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd")) { var r = new int[4]; GetWindowRect(h, r); text += " · " + s + " " + string.Join(",", r) + (IsWindowVisible(h) ? " a la vista" : ""); } return true; }, IntPtr.Zero);
@@ -318,7 +321,19 @@ CheckPlaces 'abajo'; CheckZoomed 'maximizada-abajo'
 Arrange @((Mon $left 0 0 1600 900 150), (Mon $real -1920 0 1920 1080 100))
 CheckPlaces 'uno-menos'; CheckPixels 'uno-menos'; ShotAll 'uno-menos' -Each
 Arrange @((Mon $real 0 0 1920 1080 150), (Mon $left 0 -900 1600 900 125), (Mon $right 1920 200 1920 1200 100))
-CheckPlaces 'vuelve'; CheckPixels 'vuelve'; ShotAll 'vuelve' -Each; Mark 'quitar y poner'
+CheckPlaces 'vuelve'; CheckPixels 'vuelve'; ShotAll 'vuelve' -Each
+# Explorer las enseña a veces por su cuenta; aquí, cinco veces seguidas, y cada una cronometrada.
+$took = foreach ($i in 1..5) {
+    $bars = [S]::Bare(); $clock = [Diagnostics.Stopwatch]::StartNew(); $saw = $false; $gone = -1
+    while ($clock.ElapsedMilliseconds -lt 6000) {
+        if ([S]::Shown()) { $saw = $true; $gone = -1 } elseif ($gone -lt 0) { $gone = $clock.ElapsedMilliseconds }
+        if ($gone -ge 0 -and $clock.ElapsedMilliseconds - $gone -gt 400) { break }
+        Start-Sleep -Milliseconds 5
+    }
+    [pscustomobject]@{ bars = $bars; saw = $saw; gone = $gone }
+}
+Check 'barras-de-windows-fuera' (-not ($took | Where-Object { $_.bars -lt 2 -or $_.gone -lt 0 -or $_.gone -gt 1000 })) "barras: $($took[0].bars) · vistas: $(@($took | Where-Object saw).Count) de 5 · fuera en $($took.gone -join ', ') ms"
+Mark 'quitar y poner'
 
 # Con la barra solo en el principal, los demás quedan enteros para las ventanas.
 # Y con la barra escondida de otro programa abajo: a Explorer no le deja esconder la suya y saca un
