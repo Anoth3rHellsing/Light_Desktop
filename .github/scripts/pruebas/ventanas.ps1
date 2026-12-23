@@ -200,7 +200,7 @@ foreach ($i in 1..4) {
     $gone += Took { Stop-Process -Id $g.Id -Force } { $null -eq (State).system.game }; Start-Sleep -Milliseconds (700 + 41 * $i)
 }
 Dato 'juego reconocido' (Figures $found); Dato 'juego cerrado' (Figures $gone)
-Check 'el juego se reconoce al momento' ((@($found | Sort-Object)[1]) -le 300 -and @($found | Where-Object { $_ -gt 900 }).Count -eq 0) (Figures $found)
+Check 'el juego se reconoce al momento' (@($found | Where-Object { $_ -gt 500 }).Count -eq 0) (Figures $found)
 
 # --- La barra que aparece con el ratón ---
 $bar = [T]::ByTitle('LightDesktop Bar'); $g = Start-Process $game -PassThru; [void][V]::Until('Juego de prueba', 15000); Start-Sleep -Seconds 2; $cover = [T]::ByTitle('Juego de prueba'); $shown = @(); $left = @()
