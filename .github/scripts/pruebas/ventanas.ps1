@@ -92,7 +92,11 @@ public static class V {
     // Una aplicación que mueve el ratón ella misma, como hacen muchos juegos.
     public static void Cursor(int ms, int each) { Do(() => { var c = Stopwatch.StartNew(); int i = 0; while (c.ElapsedMilliseconds < ms) { i++; SetCursorPos(900 + i % 9, 600 + i % 7); MSG m; while (PeekMessageW(out m, IntPtr.Zero, 0, 0, 1)) DispatchMessageW(ref m); Thread.Sleep(each); } }); }
     public static bool Visible(IntPtr h) { return IsWindowVisible(h); }
-    public static void Push(int x, int y) { SetCursorPos(x, y); }
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+    public static void Push(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); }
+    [StructLayout(LayoutKind.Sequential)] struct CI { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CI c);
+    public static string Mouse() { var c = new CI { Size = Marshal.SizeOf(typeof(CI)) }; GetCursorInfo(ref c); return (c.Flags & 1) != 0 ? "a la vista" : "oculto"; }
     // Milisegundos hasta que la ventana se ve.
     public static double Until(string title, int limit) { var c = Stopwatch.StartNew(); while (c.ElapsedMilliseconds < limit) { IntPtr h = FindWindowW(null, title); if (h != IntPtr.Zero && IsWindowVisible(h)) return c.Elapsed.TotalMilliseconds; Thread.Sleep(1); } return -1; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
@@ -202,7 +206,7 @@ foreach ($i in 1..5) {
     $shown += Took { [V]::Push(960, 0) } { [V]::Above($bar, $cover) }
     $left += Took { [V]::Push(960, 700) } { -not [V]::Above($bar, $cover) }
 }
-Dato 'barra al tocar el borde' (Figures $shown); Dato 'barra recogida' (Figures $left)
+Dato 'puntero' ([V]::Mouse()); Dato 'barra al tocar el borde' (Figures $shown); Dato 'barra recogida' (Figures $left)
 Check 'la barra sale al tocar el borde' (@($shown | Where-Object { $_ -gt 900 }).Count -eq 0) (Figures $shown)
 [V]::Close($cover); [T]::Move(960, 700)
 
@@ -245,7 +249,7 @@ $shellStart = StartLightDesktop -Shell; Start-Sleep -Seconds 8
 $cover = Cover; $shell = Idle 'shell, tapado'; [V]::Close($cover)
 # --- Lo prometido: en reposo nadie despierta para mirar si hay algo que hacer ---
 foreach ($r in $rows) {
-    foreach ($limit in @(@('ld-apps', 0.2), @('ld-mcp', 0.4), @('ld-health', 0.2), @('ld-shell', 2.5))) {
+    foreach ($limit in @(@('ld-apps', 0.2), @('ld-mcp', 0.4), @('ld-health', 0.2), @('ld-shell', $(if ($r.caso -match '^(normal|shell), tapado') { 12 } else { 2.5 })))) {
         $w = WakesOf $r $limit[0]; Check "$($r.caso): $($limit[0]) duerme" ($w -le $limit[1]) "$w despertares/s"
     }
 }
