@@ -36,7 +36,7 @@ using Windows.Media; using Windows.Storage.Streams;
 interface Interop { SystemMediaTransportControls GetForWindow(IntPtr window, [In] ref Guid iid); }
 static class Reproductor {
     static string log; static SystemMediaTransportControls smtc; static int track = 0; static TimeSpan at = TimeSpan.FromSeconds(30); static DateTime since = DateTime.UtcNow;
-    static void Log(string s) { File.AppendAllText(log, s + "\r\n"); }
+    static void Log(string s) { File.AppendAllText(log, s + " @" + DateTime.Now.ToString("ss.fff") + "\r\n"); }
     static TimeSpan Now() { return smtc.PlaybackStatus == MediaPlaybackStatus.Playing ? at + (DateTime.UtcNow - since) : at; }
     static void Set(TimeSpan to) { at = to; since = DateTime.UtcNow; }
     static byte[] Cover() {
@@ -113,13 +113,30 @@ $missed = @()
 foreach ($to in 150, 40, 120, 60, 170, 90) {
     $frames = (State).ui.desktop_frames; $since = Get-Date
     $ok = Press (1574 + [int]($to * 304 / 200)) 202 'mover'
-    $moved = [int]((Get-Content $log | Where-Object { $_ -match '^mover' } | Select-Object -Last 1) -replace '\D')
+    $moved = [int]((Get-Content $log | Where-Object { $_ -match '^mover' } | Select-Object -Last 1) -replace '^mover (\d+).*', '$1')
     if (-not $ok -or [math]::Abs($moved - $to) -gt 2) { $missed += "a ${to}: $moved" }
     Dato 'musica-mover' ("a {0}: {1}, llega {2}, {3:N0} ms, {4} dibujos" -f $to, $moved, $ok, ((Get-Date) - $since).TotalMilliseconds, ((State).ui.desktop_frames - $frames))
     [void](Press $pause[0] $pause[1] 'boton Pause'); [void](Press $pause[0] $pause[1] 'boton Play')
 }
 Check 'musica-mover' ($missed.Count -eq 0) "fallan $($missed.Count) de 6 · $($missed -join '; ')"
 Dato 'musica-lo-que-cuenta' (@(Get-Content $log | Where-Object { $_ -match '^(cuenta|ERROR)' }) -join ' // ')
+# Muchas veces seguidas, en el escritorio y en la barra: ni una se pierde. `sounding` cambia en cuanto
+# la interfaz recibe el clic, así que dice si lo que falta es el clic o la orden.
+$lost = @()
+for ($i = 0; $i -lt 40; $i++) {
+    $at = if ($i % 4 -lt 2) { $pause } else { @(1700, 22) }; $what = if ($i % 2) { 'Play' } else { 'Pause' }
+    $before = Heard 'boton'; $was = Sounding; $clicked = Get-Date -Format 'ss.fff'
+    [T]::Move($at[0] + 3, $at[1] + 2); [T]::Click($at[0], $at[1])
+    $seen = @(); $end = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $end) { $now = Sounding; if ($seen.Count -eq 0 -or $seen[-1] -notlike "$now*") { $seen += "$now@$(Get-Date -Format 'ss.fff')" }; if ((Heard 'boton') -gt $before) { break } }
+    $got = @(Get-Content $log | Where-Object { $_ -match '^boton' }) | Select-Object -Last 1
+    if ((Heard 'boton') -ne $before + 1 -or $got -notmatch "boton $what") {
+        $lost += "$i"; Dato 'musica-perdida' "$i $what en $($at -join ','), clic $clicked, antes $was, luego $($seen -join ' '), boton $($got) · $(@(Get-Content $log | Select-Object -Last 9) -join ' // ')"
+        # Que las siguientes empiecen como toca.
+        if ((Sounding) -ne [bool]($i % 2)) { [T]::Move($at[0] + 3, $at[1] + 2); [T]::Click($at[0], $at[1]); Start-Sleep -Seconds 1 }
+    }
+}
+Check 'musica-ninguna-perdida' ($lost.Count -eq 0) "fallan $($lost.Count) de 40: $($lost -join ', ')"
 # En la barra, a la izquierda de los accesos de Windows.
 Check 'musica-barra' ((Press 1700 22 'boton Pause') -and (WaitFor { -not (Sounding) } 8) -and (Press 1700 22 'boton Play')) 'pausa y sigue'
 [void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 2; $bad = Hue @cover; Shot 'musica-sin-caratula'
