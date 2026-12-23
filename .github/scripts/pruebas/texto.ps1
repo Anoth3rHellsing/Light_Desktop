@@ -23,7 +23,7 @@ function Notify() { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/notify" -Met
 function Near([double]$a, [double]$b) { [math]::Abs($a - $b) -le 2 }
 
 # Lo que mide todo con ese tamaño ya puesto: la barra y su hueco, un aviso y el panel.
-function Measure([string]$name) {
+function Sizes([string]$name) {
     $m = [ordered]@{ texto = (State).ui.text_scale; barra = Tall $bar; hueco = @((State).shell.work_areas)[0][1] }
     Notify; $null = WaitFor { [T]::Seen($toasts) } 6; Start-Sleep -Milliseconds 700; $m.aviso = Wide $toasts
     # El reloj está al final de la barra: si el ratón no acertara con ella ampliada, no se abriría.
@@ -41,18 +41,18 @@ function PanelFits($m, [double]$zoom) { (Near $m.panel (340 * $zoom)) -or (Near 
 try {
     UnsetText; if ($null -ne $old) { SetText 100 }
     StartLightDesktop @{ bar = @{ own_panel = $true } }
-    $plain = Measure 'texto-100'
+    $plain = Sizes 'texto-100'
     Check 'texto-100-como-siempre' ($plain.barra -eq 44 -and $plain.hueco -eq 44 -and (Near $plain.aviso 380) -and (PanelFits $plain 1)) ($plain | ConvertTo-Json -Compress)
 
     $clock = [Diagnostics.Stopwatch]::StartNew(); SetText 150
     $live = WaitFor { (Tall $bar) -eq 66 -and @((State).shell.work_areas)[0][1] -eq 66 } 10
     Check 'texto-se-nota-sin-reiniciar' $live "barra: $(Tall $bar) · hueco: $(@((State).shell.work_areas)[0][1]) · $($clock.ElapsedMilliseconds) ms"
-    $m = Measure 'texto-150'
+    $m = Sizes 'texto-150'
     Check 'texto-150' ($m.barra -eq 66 -and (Near $m.aviso 570) -and (PanelFits $m 1.5) -and $m.debajo -and $m.dentro -and $m.sin_pisarse) ($m | ConvertTo-Json -Compress)
 
     # La barra se queda en la mitad más; lo que sale un momento crece hasta donde quepa.
     SetText 225; $null = WaitFor { (State).ui.text_scale -eq 225 } 10
-    $m = Measure 'texto-225'
+    $m = Sizes 'texto-225'
     Check 'texto-225' ($m.barra -eq 66 -and $m.hueco -eq 66 -and (Near $m.aviso 855) -and (PanelFits $m (1920 / 1083)) -and $m.debajo -and $m.dentro -and $m.sin_pisarse) ($m | ConvertTo-Json -Compress)
 
     # En reposo no cuesta: ni un dibujo de más por tener el texto grande.
