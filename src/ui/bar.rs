@@ -234,14 +234,14 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         components::app_icon(&painter, shared, icon_key, name, Rect::from_center_size(r.center(), vec2(22.0, 22.0)), theme::rgb(*color));
         let target = Target::Pinned(id.clone());
         if resp.contains_pointer() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
-            shared.expect_menu(&target, "");
+            shared.expect_menu(&target, &Default::default(), "");
         }
         if (resp.clicked() || resp.secondary_clicked()) && shared.just_closed_menu(&target) {
             // El segundo clic solo cierra el menú que abrió el primero.
         } else if resp.clicked() {
             shared.launch_app(id);
         } else if resp.secondary_clicked() {
-            shared.open_menu(monitor, r.center().x, target, "");
+            shared.open_menu(monitor, r.center().x, target, &Default::default(), "");
         }
         x = r.right() + 2.0;
     }
@@ -539,7 +539,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     if let Some(at) = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.secondary_clicked())) {
         let plain = ["director", "clock", "metrics", "agents"].map(|name| ui.scope_id().with(name));
         if ui.ctx().viewport(|v| v.interact_widgets.clicked).is_none_or(|id| plain.contains(&id)) {
-            shared.open_menu(monitor, at.x, Target::Gap, "");
+            shared.open_menu(monitor, at.x, Target::Gap, &Default::default(), "");
         }
     }
 

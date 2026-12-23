@@ -69,12 +69,12 @@ pub fn facts(shared: &Shared, cfg: &Config) -> Facts {
     } else if style == WallpaperStyle::Planets {
         let day = shared.usage.lock().day(&crate::system::usage::today_key());
         let catalog = shared.catalog.read();
-        let place = |exe: &str| {
-            let app = catalog.by_program(exe)?;
+        let place = |app: Option<&crate::apps::AppEntry>| {
+            let app = app?;
             crate::apps::CATEGORIES.iter().position(|c| c.id == app.category(&cfg.apps))
         };
         for (program, secs) in &day.apps {
-            if let Some(i) = place(program) {
+            if let Some(i) = place(catalog.by_program(program)) {
                 facts.usage[i] += *secs as f32;
             }
         }
@@ -82,7 +82,7 @@ pub fn facts(shared: &Shared, cfg: &Config) -> Facts {
         // Al empezar el día no hay nada medido: todos a medio tamaño.
         facts.usage = facts.usage.map(|secs| if most < 60.0 { 0.35 } else { (secs / most).sqrt() });
         for window in &shared.shell.read().windows {
-            if let Some(i) = place(&window.exe) {
+            if let Some(i) = place(window.app.id.as_deref().and_then(|id| catalog.get(id)).or_else(|| catalog.by_program(&window.exe))) {
                 facts.open[i] = true;
             }
         }

@@ -224,6 +224,8 @@ El vidrio de Cristal está dibujado, no es transparencia real de la ventana: la 
 
 Con el ratón quieto sobre el botón de una ventana sale su miniatura en vivo (la compone Windows: LightDesktop no copia la imagen): un clic en ella trae la ventana y la aspa la cierra. Los botones de una misma aplicación van juntos y, cuando no caben con su título, se funden en uno que dice cuántas ventanas tiene y las enseña todas (en Ajustes › Barra se elige si siempre, nunca o solo entonces). Si ni así caben, un botón «+N» enseña el resto.
 
+**Cada botón es su aplicación.** Las webs instaladas van aparte del navegador, las de la Tienda llevan su nombre y su icono, y los programas de Java, Python, PowerShell o las consolas de Windows no se mezclan entre sí.
+
 Los botones se cambian de sitio arrastrándolos. Y al arrastrar un archivo, pararse medio segundo sobre un botón (o sobre una de las miniaturas) trae esa ventana al frente para soltarlo dentro.
 
 En el uso normal la barra está siempre fija y encima de todo: reserva su franja, las ventanas maximizadas llegan hasta ella y nada la tapa. Además, Windows avisa a LightDesktop en cuanto algo cambia el orden de las ventanas: si la barra pierde la condición de «siempre encima», o Explorer se reinicia y olvida su hueco, lo recupera.
@@ -373,7 +375,7 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 - **Volumen y red en la barra**, junto al reloj: la rueda sube y baja el volumen, un clic silencia y el botón derecho abre los ajustes de sonido; el icono de red dice si hay internet, solo red local o nada, y abre los ajustes de red.
 - **El reloj abre un panel propio** en la pantalla donde se pulsa: calendario, volumen, brillo, red, Bluetooth y batería. Lo que el equipo no tiene no sale. La salida de sonido se ve, pero se cambia en los ajustes de sonido: Windows no da una forma documentada de hacerlo. Con Explorer debajo, el reloj abre lo de Windows salvo que marques «El reloj abre el panel de LightDesktop» en *Ajustes › Barra*.
 - **Las ventanas que piden atención** (un mensaje nuevo, una descarga terminada) laten en ámbar en la barra hasta que las miras.
-- **Unidades USB.** Avisa al conectar una y la expulsa desde *Director › Dispositivo*: la desmonta con todo guardado y, si algún programa tiene archivos abiertos en ella, lo dice en vez de forzarla. (Sin probar todavía con una unidad de verdad: las pruebas automáticas no tienen ninguna.)
+- **Unidades USB e imágenes.** Como shell, avisa al conectar un USB o montar una imagen y, si pulsas el aviso, la abre con tu gestor de archivos. Al quitarla desaparece de todas partes. Nunca ejecuta nada de la unidad. Se expulsa desde *Director › Dispositivo*: la desmonta con todo guardado y, si algún programa tiene archivos abiertos en ella, lo dice en vez de forzarla. (Probado con discos virtuales e imágenes ISO; con un USB de verdad, todavía no.)
 
 **Lo que todavía no hace como shell** (cada punto es un issue del plan): los iconos del escritorio no tienen el menú contextual de Windows ni se pueden renombrar o arrastrar.
 

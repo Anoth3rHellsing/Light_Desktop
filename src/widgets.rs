@@ -147,6 +147,8 @@ pub enum ToastLink {
     Tab(crate::state::Tab),
     /// Una carpeta o un archivo.
     Path(String),
+    /// Una unidad que se ha conectado.
+    Drive(char),
     /// El icono de la bandeja que lo mandó: el programa decide qué hacer con el clic.
     TrayIcon(u64),
 }
@@ -416,6 +418,13 @@ impl WidgetStore {
             let oldest = self.toasts.iter().position(|t| !t.is_shown()).unwrap_or(0);
             self.toasts.remove(oldest);
         }
+    }
+
+    /// Una unidad ya no está: fuera su aviso, también de la lista de los pasados.
+    pub fn drop_drive(&mut self, letter: char) {
+        let (link, title) = (Some(ToastLink::Drive(letter)), crate::drives::title(letter));
+        self.toasts.retain(|t| t.link != link && t.title != title);
+        self.notices.retain(|n| n.link != link && n.title != title);
     }
 
     /// Los avisos `ids` están a la vista: su tiempo corre, salvo con el ratón encima.
@@ -776,6 +785,19 @@ mod tests {
         assert_eq!(store.next_expiry(Instant::now()), Some(Duration::ZERO));
         assert!(store.prune());
         assert!(store.widgets.is_empty());
+    }
+
+    #[test]
+    fn a_notice_goes_away_with_its_drive() {
+        let mut store = WidgetStore::default();
+        store.toast_to("Unidad E conectada", "", ToastLevel::Info, 8, Some(ToastLink::Drive('E')));
+        // Sin formato no se puede abrir, pero también se va.
+        store.toast("Unidad E conectada", "", ToastLevel::Info, 8);
+        store.toast_to("Unidad F conectada", "", ToastLevel::Info, 8, Some(ToastLink::Drive('F')));
+        store.toast("Otra cosa", "", ToastLevel::Info, 8);
+        store.drop_drive('E');
+        assert_eq!((store.toasts.len(), store.notices.len()), (2, 2));
+        assert!(store.toasts.iter().all(|t| !t.title.contains(" E ")));
     }
 
     #[test]

@@ -139,13 +139,13 @@ fn face(level: ToastLevel, accent: Color32) -> (Color32, Option<Icon>) {
 }
 
 fn follow(shared: &Arc<Shared>, link: ToastLink) {
+    // En su hilo: sin Explorer, abrir una carpeta puede tardar.
+    let open = |open: Box<dyn FnOnce() -> bool + Send>| drop(std::thread::Builder::new().name("ld-toast".into()).spawn(open));
     match link {
         ToastLink::Tab(tab) => shared.open_launcher(Some(tab)),
         ToastLink::TrayIcon(id) => platform::tray_balloon_click(id),
-        // En su hilo: sin Explorer, abrir una carpeta puede tardar.
-        ToastLink::Path(path) => {
-            let _ = std::thread::Builder::new().name("ld-toast".into()).spawn(move || platform::open_path(&path));
-        }
+        ToastLink::Path(path) => open(Box::new(move || platform::open_path(&path))),
+        ToastLink::Drive(letter) => open(Box::new(move || platform::open_drive(letter))),
     }
 }
 

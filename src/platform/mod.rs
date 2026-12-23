@@ -35,6 +35,20 @@ pub struct IconImage {
     pub rgba: Vec<u8>,
 }
 
+/// Cómo está una unidad al mirarla.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriveState {
+    /// De red o de mentira: no es cosa nuestra.
+    Ignored,
+    /// Sin nada dentro, o que aún no contesta.
+    Empty,
+    /// Sin formato, o con uno que Windows no entiende.
+    Unreadable,
+    Fixed,
+    /// Se puede expulsar.
+    Removable,
+}
+
 /// De qué se puede avisar al hilo de ventanas (ver `notice`). Se suman.
 pub mod notice {
     /// Ha cambiado algo en las ventanas, los monitores o los ajustes: repasar ya.
@@ -49,6 +63,8 @@ pub mod notice {
     pub const NETWORK: u32 = 32;
     /// Solo despertar: ha cambiado cuándo toca lo siguiente.
     pub const PLANS: u32 = 64;
+    /// Unidades que llegan o se van (modo shell).
+    pub const DRIVES: u32 = 128;
 }
 
 pub mod docked;

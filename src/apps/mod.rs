@@ -2,6 +2,7 @@
 
 pub mod categorize;
 pub mod games;
+pub mod identity;
 pub mod stores;
 
 use crate::config::AppsConfig;
@@ -163,20 +164,19 @@ impl Catalog {
             .or_else(|| self.apps.iter().find(|a| !key.is_empty() && a.search_key.contains(&key)))
     }
 
-    /// La aplicación de una ventana: por los identificadores que se le conocen, de mejor a peor, y si
-    /// no por su programa. Con los juegos de una tienda, que solo dicen su carpeta, vale estar en ella.
-    pub fn of_window(&self, ids: &[String], exe: &str) -> Option<&AppEntry> {
-        let is = |app: &AppEntry, id: &str| matches!(&app.launch, Launch::AppsFolder(own) if own.eq_ignore_ascii_case(id));
-        let by_id = |id: &str| self.apps.iter().find(|app| is(app, id));
-        if let Some(app) = ids.iter().find_map(|id| by_id(id)) {
-            return Some(app);
-        }
+    /// La que tiene ese identificador en `shell:AppsFolder`.
+    pub fn with_id(&self, id: &str) -> Option<&AppEntry> {
+        self.apps.iter().find(|app| !id.is_empty() && matches!(&app.launch, Launch::AppsFolder(own) if own.eq_ignore_ascii_case(id)))
+    }
+
+    /// La de un programa, por su ruta. Con los juegos de una tienda, que solo dicen su carpeta, vale
+    /// estar en ella.
+    pub fn by_exe(&self, exe: &str) -> Option<&AppEntry> {
         let exe = exe.to_lowercase();
         let (folder, name) = exe.rsplit_once('\\').unwrap_or(("", &exe));
         match name {
-            // Es el anfitrión de las de la Tienda: no dice cuál es.
-            "" | "applicationframehost.exe" => return None,
-            "explorer.exe" => return by_id("Microsoft.Windows.Explorer"),
+            "" => return None,
+            "explorer.exe" => return self.with_id("Microsoft.Windows.Explorer"),
             _ => {}
         }
         // Varias entradas pueden abrir el mismo programa: la del nombre más corto es la suya.
@@ -444,33 +444,6 @@ mod tests {
         assert_eq!(normalize("  Configuración (Beta)™ "), "configuracion beta");
         assert_eq!(normalize("Notepad++"), "notepad++");
         assert_eq!(normalize("C# Tools"), "c# tools");
-    }
-
-    #[test]
-    fn a_window_finds_its_app() {
-        let store = |name: &str, id: &str| RawApp { launch: Launch::AppsFolder(id.into()), ..raw(name, Source::Store, "") };
-        let mut catalog = Catalog::default();
-        catalog.replace(build_catalog(vec![
-            store("Calculadora", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
-            store("Explorador de archivos", "Microsoft.Windows.Explorer"),
-            raw("Node.js command prompt", Source::StartMenu, "C:\\Windows\\System32\\cmd.exe"),
-            raw("Consola", Source::StartMenu, "C:\\Windows\\System32\\cmd.exe"),
-            raw("Hades", Source::Steam, "D:\\Juegos\\Hades"),
-        ]));
-        let find = |ids: &[&str], exe: &str| {
-            let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
-            catalog.of_window(&ids, exe).map(|app| app.name.clone())
-        };
-        let host = "C:\\Windows\\System32\\ApplicationFrameHost.exe";
-        assert_eq!(find(&["microsoft.windowscalculator_8wekyb3d8bbwe!app"], host).as_deref(), Some("Calculadora"));
-        assert_eq!(find(&["Otra!App"], host), None);
-        // El identificador manda sobre el programa; si no está en el catálogo, vale el programa.
-        assert_eq!(find(&["x", "Microsoft.Windows.Explorer"], "C:\\windows\\system32\\CMD.EXE").as_deref(), Some("Explorador de archivos"));
-        assert_eq!(find(&["x"], "C:\\windows\\system32\\CMD.EXE").as_deref(), Some("Consola"));
-        assert_eq!(find(&[], "C:\\Windows\\explorer.exe").as_deref(), Some("Explorador de archivos"));
-        assert_eq!(find(&[], "D:\\Juegos\\Hades\\x64\\Hades.exe").as_deref(), Some("Hades"));
-        assert_eq!(find(&[], "D:\\Juegos\\Hades II\\Hades2.exe"), None);
-        assert_eq!(find(&[], ""), None);
     }
 
     #[test]

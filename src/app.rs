@@ -33,8 +33,6 @@ pub struct LightDesktopApp {
     placed_bars: usize,
     tray_prune_tick: u32,
     tray_retry_at: Instant,
-    /// Unidades extraíbles que ya se han visto (`None`: aún no se ha mirado).
-    removable: Option<Vec<String>>,
     /// `--no-shell`: no toca la barra de Windows ni reserva espacio (pruebas).
     touch_shell: bool,
     /// Modo shell: la capa de escritorio ya es la ventana de shell de la sesión.
@@ -68,7 +66,6 @@ impl LightDesktopApp {
             placed_bars: 0,
             tray_prune_tick: 0,
             tray_retry_at: Instant::now(),
-            removable: None,
             touch_shell,
             shell_claimed: false,
             shell_ready: false,
@@ -162,23 +159,6 @@ impl LightDesktopApp {
             }
             if !(self.shell_claimed && self.shell_ready) {
                 ctx.request_repaint_after(Duration::from_secs(3));
-            }
-        }
-
-        // Un USB recién conectado: con Explorer avisa él.
-        if platform::is_shell() {
-            let now: Vec<String> = {
-                let metrics = self.shared.metrics.read();
-                metrics.disks.iter().filter(|d| d.removable).map(|d| d.mount.trim_end_matches(['\\', '/']).to_string()).collect()
-            };
-            if self.removable.as_ref() != Some(&now) {
-                for name in self.removable.iter().flat_map(|before| now.iter().filter(|name| !before.contains(name))) {
-                    self.shared.toast(&format!("Se ha conectado {name}"), "Pulsa aquí para abrirlo. Se expulsa en Director › Dispositivo.", ToastLevel::Info, 8, Some(ToastLink::Path(format!("{name}\\"))));
-                }
-                // Hasta la primera lectura de discos no se sabe qué estaba ya puesto.
-                if !self.shared.metrics.read().disks.is_empty() {
-                    self.removable = Some(now);
-                }
             }
         }
 
