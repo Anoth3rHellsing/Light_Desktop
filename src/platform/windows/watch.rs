@@ -109,6 +109,9 @@ struct Watched {
     shape: Shape,
     moves: Option<HWINEVENTHOOK>,
     order: Option<HWINEVENTHOOK>,
+    /// El hilo de la barra de Windows y la escucha de lo que enseña.
+    taskbar: u32,
+    shows: Option<HWINEVENTHOOK>,
 }
 
 thread_local! {
@@ -156,6 +159,24 @@ unsafe fn follow(hwnd: HWND) {
     });
 }
 
+/// Al poner un monitor o cambiar el principal, Explorer vuelve a enseñar sus barras encima de la
+/// nuestra. Se escucha solo a su hilo, y se le sigue si Explorer se reinicia.
+pub fn watch_taskbar() {
+    WATCHED.with_borrow_mut(|watched| unsafe {
+        let mut process = 0;
+        let thread = if crate::platform::is_shell() { 0 } else { tray_window().map_or(0, |tray| GetWindowThreadProcessId(tray, Some(&mut process))) };
+        if std::mem::replace(&mut watched.taskbar, thread) == thread {
+            return;
+        }
+        if let Some(old) = watched.shows.take() {
+            let _ = UnhookWinEvent(old);
+        }
+        if thread != 0 {
+            watched.shows = listen(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, process, thread, 0);
+        }
+    });
+}
+
 /// Los cambios en el orden de las ventanas solo le importan a una barra que no se deja tapar.
 pub fn watch_order(on: bool) {
     WATCHED.with_borrow_mut(|watched| unsafe {
@@ -184,6 +205,11 @@ unsafe extern "system" fn on_event(_hook: HWINEVENTHOOK, event: u32, hwnd: HWND,
                 });
             if moved {
                 notice(bit::WINDOWS);
+            }
+        }
+        EVENT_OBJECT_SHOW => {
+            if whole && hide_shown_taskbar(hwnd) {
+                count(1);
             }
         }
         // El orden de las ventanas principales es cosa del escritorio; lo demás son controles de dentro.

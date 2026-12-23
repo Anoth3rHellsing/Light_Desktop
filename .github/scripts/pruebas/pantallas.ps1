@@ -52,6 +52,8 @@ public static class S {
     public static void Hide(bool on) { var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)), h = FindWindowW("Shell_TrayWnd", null), p = new IntPtr(on ? 1 : 2) }; SHAppBarMessage(10, ref bar); }
     public static bool Claim(IntPtr h, bool on) { var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)), h = h, edge = 3, p = new IntPtr(on ? 1 : 0) }; return SHAppBarMessage(8, ref bar) != IntPtr.Zero; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
+    // Barras de Windows a la vista: con LightDesktop, ninguna.
+    public static int Shown() { int n = 0; EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd") && IsWindowVisible(h)) n++; return true; }, IntPtr.Zero); return n; }
     public static string Trays() {
         var bar = new Bar { size = Marshal.SizeOf(typeof(Bar)) }; var text = "estado " + SHAppBarMessage(4, ref bar);
         EnumWindows((h, l) => { var s = new System.Text.StringBuilder(80); GetClassNameW(h, s, 80); if (s.ToString().EndsWith("TrayWnd")) { var r = new int[4]; GetWindowRect(h, r); text += " · " + s + " " + string.Join(",", r) + (IsWindowVisible(h) ? " a la vista" : ""); } return true; }, IntPtr.Zero);
@@ -133,6 +135,7 @@ function Wrong() {
         $want = Free $i
         if (-not (Same $area[4..7] $want)) { "zona de trabajo $i en $($area[4..7] -join ','), no en $($want -join ',')" }
     }
+    $taskbars = [S]::Shown(); if ($taskbars) { "se ven $taskbars barras de Windows" }
     foreach ($i in $mons.Count..4) { if ([T]::Seen((DeskName $i))) { "sobra el fondo $i" } }
     foreach ($i in $bars..4) { if ([T]::Seen((BarName $i))) { "sobra la barra $i" } }
 }

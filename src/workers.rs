@@ -231,6 +231,7 @@ fn shell_watcher(shared: Arc<Shared>) {
         }
 
         // --- El repaso de ventanas ---
+        platform::watch_taskbar();
         let bits = platform::take_notices(notice::WINDOWS | notice::TITLES);
         let quiet = bits == 0;
         // Al guardar un ajuste, sea desde donde sea.

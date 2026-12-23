@@ -58,6 +58,8 @@ static NOTICE_BELL: std::sync::LazyLock<crate::bell::Bell> = std::sync::LazyLock
 
 pub fn watch_windows() {}
 pub fn watch_order(_on: bool) {}
+
+pub fn watch_taskbar() {}
 pub fn notice(bits: u32) {
     if NOTICES.fetch_or(bits, std::sync::atomic::Ordering::SeqCst) & bits != bits {
         NOTICE_BELL.ring();

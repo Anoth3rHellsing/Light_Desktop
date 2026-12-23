@@ -72,7 +72,7 @@ pub use session::{close_explorer, watch_session_end};
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
-pub use watch::{notice, notice_counts, notices, take_notices, wait_notice, watch_order, watch_windows};
+pub use watch::{notice, notice_counts, notices, take_notices, wait_notice, watch_order, watch_taskbar, watch_windows};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const APPBAR_CALLBACK: u32 = WM_APP + 77;
@@ -456,6 +456,22 @@ pub fn set_native_taskbar_hidden(hidden: bool) {
             restore_native_taskbar();
         }
     }
+}
+
+/// Explorer acaba de enseñar esta ventana: si es una de sus barras y tiene que estar escondida, fuera
+/// ya, sin esperar al próximo repaso.
+unsafe fn hide_shown_taskbar(hwnd: HWND) -> bool {
+    let class = class_of(hwnd);
+    let primary = class == "Shell_TrayWnd";
+    if !primary && class != "Shell_SecondaryTrayWnd" {
+        return false;
+    }
+    let native = NATIVE.lock();
+    let hide = native.hidden && !(native.peeking && primary);
+    if hide {
+        let _ = ShowWindowAsync(hwnd, SW_HIDE);
+    }
+    hide
 }
 
 /// Devuelve la barra de Windows a como estaba. También sirve de salida de emergencia (`--restore`).
