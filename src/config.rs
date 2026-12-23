@@ -385,6 +385,20 @@ impl Default for ShellConfig {
     }
 }
 
+/// Teclado y portapapeles.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct KeyboardConfig {
+    /// Atajos apagados uno a uno (los `id` de `platform::shortcuts`).
+    pub off: BTreeSet<String>,
+    /// Con Explorer debajo: la tecla Windows sola abre el Director en vez del menú Inicio.
+    pub win_opens_director: bool,
+    /// Con Explorer debajo: el idioma del teclado en la barra. Como shell sale siempre.
+    pub language_in_bar: bool,
+    /// Como shell: Win+V recuerda lo que se copia.
+    pub clipboard_history: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
@@ -400,6 +414,7 @@ pub struct Config {
     pub mcp: McpConfig,
     pub apps: AppsConfig,
     pub shell: ShellConfig,
+    pub keyboard: KeyboardConfig,
     pub update: UpdateConfig,
 }
 
@@ -417,6 +432,7 @@ impl Default for Config {
             mcp: McpConfig::default(),
             apps: AppsConfig::default(),
             shell: ShellConfig::default(),
+            keyboard: KeyboardConfig::default(),
             update: UpdateConfig::default(),
         }
     }
@@ -551,6 +567,8 @@ mod tests {
         assert!(cfg.bar.enabled);
         assert!(cfg.desktop.widgets.clock);
         assert_eq!(cfg.bar.same_app, SameApp::WhenFull);
+        assert_eq!(cfg.keyboard, KeyboardConfig::default());
+        assert!(!cfg.keyboard.clipboard_history && !cfg.keyboard.win_opens_director, "apagados de serie");
     }
 
     #[test]

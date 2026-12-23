@@ -29,11 +29,14 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 mod admin;
+mod capture;
+mod clipboard;
 mod drag;
 mod facts;
 mod gpu;
 mod index;
 mod jumplist;
+mod keyboard;
 mod net;
 mod panel;
 mod quick;
@@ -41,11 +44,15 @@ mod shellmode;
 mod taskband;
 mod tray;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
+pub use capture::capture_area;
+pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_watch, paste_into, typing_at};
 pub use drag::{drag_over, watch_drags};
 pub use facts::*;
 pub use gpu::GpuProbe;
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use jumplist::{jump_list, jump_open};
+pub use keyboard::{language, next_language};
+use keyboard::send_chord;
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use panel::*;
 pub use quick::*;
@@ -759,7 +766,7 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
 /// Devuelve la barra arriba si perdió el "siempre encima" o si tiene encima una ventana a
 /// pantalla completa. No hace nada (ni molesta al sistema) cuando ya está donde debe.
 unsafe fn raise_if_buried(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) -> bool {
-    if ex_style(hwnd).contains(WS_EX_TOPMOST) && !fullscreen_window_above(hwnd) {
+    if capture::active() || (ex_style(hwnd).contains(WS_EX_TOPMOST) && !fullscreen_window_above(hwnd)) {
         return false;
     }
     let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);

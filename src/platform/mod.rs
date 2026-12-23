@@ -8,6 +8,7 @@ pub const SWITCHER_TITLE: &str = "LightDesktop Ventanas";
 pub const PEEK_TITLE: &str = "LightDesktop Miniatura";
 pub const TOASTS_TITLE: &str = "LightDesktop Avisos";
 pub const PANEL_TITLE: &str = "LightDesktop Panel";
+pub const CLIPBOARD_TITLE: &str = "LightDesktop Portapapeles";
 
 /// En Windows la capa de escritorio ocupa toda la pantalla y la barra va encima;
 /// en la vista previa (sin gestor de ventanas) se coloca al lado para que no la tape.
@@ -34,6 +35,7 @@ pub struct IconImage {
 }
 
 pub mod jump_files;
+pub mod shortcuts;
 pub mod taskband_wire;
 pub mod tray_wire;
 
@@ -162,6 +164,32 @@ impl Network {
     }
 }
 
+/// Un idioma del teclado, como se enseña en la barra.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Language {
+    /// Tres letras: ESP, ENG…
+    pub code: String,
+    /// Solo si hace falta para distinguirlo de otro con las mismas letras: el país, o un número.
+    pub variant: String,
+    /// «Español (España)»
+    pub name: String,
+    /// La distribución de las teclas, como la llama Windows.
+    pub layout: String,
+}
+
+/// Deja la variante solo a los que se confundirían sin ella.
+pub fn tell_apart(list: &mut [Language]) {
+    let codes: Vec<(String, String)> = list.iter().map(|l| (l.code.clone(), l.variant.clone())).collect();
+    for (i, language) in list.iter_mut().enumerate() {
+        let same = |both: bool| codes.iter().filter(|(code, variant)| *code == codes[i].0 && (!both || *variant == codes[i].1)).count() > 1;
+        if !same(false) {
+            language.variant.clear();
+        } else if same(true) {
+            language.variant = codes[..=i].iter().filter(|other| **other == codes[i]).count().to_string();
+        }
+    }
+}
+
 /// Un equipo sin Bluetooth no tiene ninguno.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bluetooth {
@@ -170,7 +198,7 @@ pub struct Bluetooth {
     pub devices: Vec<String>,
 }
 
-/// Quién tiene el teclado mientras el panel rápido está abierto.
+/// Quién tiene el teclado mientras el panel rápido (o el portapapeles) está abierto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelFocus {
     Own,
@@ -227,7 +255,7 @@ impl PowerAction {
 }
 
 /// Atajos globales. Los de la tecla Windows solo se registran en modo shell: con Explorer en
-/// marcha son suyos.
+/// marcha son suyos (ver `shortcuts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hotkey {
     /// Ctrl+Alt+Espacio; en modo shell también la tecla Windows sola y Ctrl+Esc.
@@ -258,6 +286,14 @@ pub enum Hotkey {
     SwitchCancel,
     /// Win+Tab
     Windows,
+    /// Win+1…9: el puesto de la barra, desde 1.
+    Number(usize),
+    /// Win+V
+    Clipboard,
+    /// Win+Espacio
+    Language,
+    /// Win+Mayús+S
+    Capture,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -374,6 +410,10 @@ impl Hotkey {
             Hotkey::Snap(_) => "Acoplar la ventana",
             Hotkey::Switch(_) | Hotkey::SwitchEnd | Hotkey::SwitchCancel => "Cambiar de ventana",
             Hotkey::Windows => "Ver las ventanas abiertas",
+            Hotkey::Number(_) => "Abrir o traer un puesto de la barra",
+            Hotkey::Clipboard => "Historial del portapapeles",
+            Hotkey::Language => "Cambiar el idioma del teclado",
+            Hotkey::Capture => "Capturar una zona de la pantalla",
         }
     }
 }
@@ -516,6 +556,14 @@ mod tests {
         let mut pairing = MenuKeyPairing::new();
         assert!(pairing.arrives(false, at(0)));
         assert!(pairing.arrives(true, at(4_000)));
+    }
+
+    #[test]
+    fn languages_say_only_what_tells_them_apart() {
+        let l = |code: &str, variant: &str| Language { code: code.into(), variant: variant.into(), ..Default::default() };
+        let mut list = [l("ESP", "ES"), l("ENG", "US"), l("ENG", "GB"), l("FRA", "FR"), l("FRA", "FR")];
+        tell_apart(&mut list);
+        assert_eq!(list.map(|l| l.variant), ["", "US", "GB", "1", "2"]);
     }
 
     #[test]

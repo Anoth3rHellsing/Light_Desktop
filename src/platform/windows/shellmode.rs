@@ -3,6 +3,7 @@
 //! el escritorio, esconder las ventanas minimizadas).
 
 use super::*;
+use crate::platform::shortcuts::{self, Keys, Registered, SHORTCUTS};
 use crate::platform::{Arrow, Hotkey, Place, PowerAction};
 use crate::startup::{self, Entry, Origin};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize};
@@ -43,22 +44,35 @@ pub fn hide_minimized_windows() -> bool {
 // Atajos globales
 // ---------------------------------------------------------------------------
 
-/// Qué atajos se pudieron registrar en este arranque (para Ajustes y `/api/state`).
-static HOTKEYS: Mutex<Vec<(Hotkey, &'static str, bool)>> = Mutex::new(Vec::new());
+/// Los que hay que tener puestos, y cuáles se pudieron registrar (para Ajustes y `/api/state`).
+static KEYS: Mutex<Option<Keys>> = Mutex::new(None);
+static REPORT: Mutex<Vec<Registered>> = Mutex::new(Vec::new());
+/// El hilo que los atiende.
+static LISTENER: AtomicU32 = AtomicU32::new(0);
+/// Con la tecla Windows vienen tres cosas que se apagan por separado: ella sola, con las flechas y
+/// con el espacio.
+static WIN_ACTS: AtomicBool = AtomicBool::new(false);
+static SNAP_ACTS: AtomicBool = AtomicBool::new(false);
+static LANGUAGE_ACTS: AtomicBool = AtomicBool::new(false);
 
-pub fn hotkey_report() -> Vec<(Hotkey, &'static str, bool)> {
-    let mut report = HOTKEYS.lock().clone();
-    // Ctrl+Esc no se registra: Windows lo reserva para la ventana de shell y se lo entrega como
-    // un mensaje (ver `watch_tasklist`).
-    if TASKLIST_WINDOW.load(Ordering::Relaxed) != 0 {
-        for entry in report.iter_mut().filter(|entry| entry.1 == CTRL_ESC) {
-            entry.2 = true;
-        }
-    }
-    report
+pub fn hotkey_report() -> Vec<Registered> {
+    REPORT.lock().clone()
 }
 
-const CTRL_ESC: &str = "Ctrl+Esc";
+/// Cambia los atajos puestos, sin reiniciar nada.
+pub fn set_shortcuts(keys: Keys) {
+    if KEYS.lock().replace(keys.clone()) == Some(keys) {
+        return;
+    }
+    let thread = LISTENER.load(Ordering::SeqCst);
+    if thread != 0 {
+        unsafe {
+            let _ = PostThreadMessageW(thread, WM_RELOAD, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+const WM_RELOAD: u32 = WM_APP + 1;
 
 type Sink = Arc<dyn Fn(Hotkey) + Send + Sync>;
 /// A dónde van los atajos, lleguen por donde lleguen.
@@ -77,7 +91,7 @@ fn fire(hotkey: Hotkey) {
 /// sistema a la ventana de shell: actúa una vez por pulsación, llegue por donde llegue antes.
 fn fire_menu_key(menu: bool) {
     let acts = PAIRING.lock().arrives(menu, Instant::now());
-    if acts {
+    if acts && WIN_ACTS.load(Ordering::Relaxed) {
         fire(Hotkey::Director);
     }
 }
@@ -222,70 +236,101 @@ const ID_ALT_ESC: usize = 6;
 const ID_WIN_LEFT: usize = 100;
 const ID_WIN_RIGHT: usize = 101;
 
+type Combo = (usize, Hotkey, HOT_KEY_MODIFIERS, u32);
+
+/// Las teclas de cada atajo de la tabla.
+fn combos(id: &str) -> Vec<Combo> {
+    let win = |id: usize, hotkey: Hotkey, key: u32| vec![(id, hotkey, MOD_WIN, key)];
+    match id {
+        "director" => vec![(1, Hotkey::Director, MOD_CONTROL | MOD_ALT, VK_SPACE.0 as u32)],
+        shortcuts::EMERGENCY => vec![(2, Hotkey::Emergency, MOD_CONTROL | MOD_ALT | MOD_SHIFT, 'E' as u32)],
+        "switch" => vec![(ID_ALT_TAB, Hotkey::Switch(1), MOD_ALT, VK_TAB.0 as u32), (ID_ALT_SHIFT_TAB, Hotkey::Switch(-1), MOD_ALT | MOD_SHIFT, VK_TAB.0 as u32)],
+        // La tecla Windows sola: "Win + ella misma". Se confirma al soltarla (ver `win_tap`). Las
+        // flechas y el espacio se los reserva Windows, aunque sin Explorer no hace nada con ellos, y
+        // no se dejan registrar: se atienden en el mismo sitio.
+        shortcuts::WIN | "snap" | "language" => vec![(ID_WIN_LEFT, Hotkey::Director, MOD_WIN, VK_LWIN.0 as u32), (ID_WIN_RIGHT, Hotkey::Director, MOD_WIN, VK_RWIN.0 as u32)],
+        "run" => win(10, Hotkey::Run, 'R' as u32),
+        "files" => win(11, Hotkey::Files, 'E' as u32),
+        "desktop" => win(12, Hotkey::ShowDesktop, 'D' as u32),
+        "minimize" => win(13, Hotkey::MinimizeAll, 'M' as u32),
+        "settings" => win(14, Hotkey::Settings, 'I' as u32),
+        "system" => win(15, Hotkey::System, VK_PAUSE.0 as u32),
+        shortcuts::LOCK => win(16, Hotkey::Lock, 'L' as u32),
+        "windows" => win(17, Hotkey::Windows, VK_TAB.0 as u32),
+        "clipboard" => win(18, Hotkey::Clipboard, 'V' as u32),
+        "capture" => vec![(20, Hotkey::Capture, MOD_WIN | MOD_SHIFT, 'S' as u32)],
+        "numbers" => (1..=9).map(|n| (20 + n, Hotkey::Number(n), MOD_WIN, '0' as u32 + n as u32)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Registra los atajos que se quieren y apunta cómo ha ido cada uno.
+unsafe fn register(keys: &Keys) -> Vec<(usize, Hotkey)> {
+    let mut tried: Vec<(usize, Hotkey, bool)> = Vec::new();
+    let mut try_combo = |(id, hotkey, modifiers, key): Combo| {
+        if let Some((_, _, ok)) = tried.iter().find(|(known, _, _)| *known == id) {
+            return *ok;
+        }
+        let ok = RegisterHotKey(None, id as i32, modifiers | MOD_NOREPEAT, key).is_ok();
+        tried.push((id, hotkey, ok));
+        ok
+    };
+    let mut report = Vec::new();
+    for row in SHORTCUTS.iter().filter(|row| keys.wants(row.id)) {
+        let combos = combos(row.id);
+        let hotkey = match row.id {
+            "snap" => Hotkey::Snap(Arrow::Left),
+            "language" => Hotkey::Language,
+            _ => combos[0].1,
+        };
+        // Sin parar en el primero que falle: los demás pueden valer.
+        let failed = combos.into_iter().filter(|combo| !try_combo(*combo)).count();
+        report.push(Registered { id: row.id, keys: row.keys, hotkey, ok: failed == 0 });
+    }
+    if keys.shell && keys.wants(shortcuts::WIN) {
+        // Normalmente falla: Windows lo reserva para la ventana de shell, y se lo entrega como un
+        // mensaje (ver `watch_tasklist`).
+        try_combo((ID_CTRL_ESC, Hotkey::Director, MOD_CONTROL, VK_ESCAPE.0 as u32));
+    }
+    WIN_ACTS.store(keys.wants(shortcuts::WIN), Ordering::Relaxed);
+    SNAP_ACTS.store(keys.wants("snap"), Ordering::Relaxed);
+    LANGUAGE_ACTS.store(keys.wants("language"), Ordering::Relaxed);
+    *REPORT.lock() = report;
+    tried.into_iter().filter(|(_, _, ok)| *ok).map(|(id, hotkey, _)| (id, hotkey)).collect()
+}
+
 /// Un hilo propio atiende los atajos, aparte de la interfaz: la salida de emergencia del modo
 /// shell tiene que responder aunque la interfaz esté colgada.
 ///
-/// Con Explorer en marcha solo hay Ctrl+Alt+Espacio. En modo shell se añaden los de la tecla
-/// Windows que Explorer atendía. No hay gancho de teclado global: todo son atajos registrados,
-/// que no cuestan nada mientras no se pulsan.
+/// Con Explorer en marcha solo hay Ctrl+Alt+Espacio y, si se pide, la tecla Windows sola. En modo
+/// shell se añaden los que Explorer atendía. No hay gancho de teclado global: todo son atajos
+/// registrados, que no cuestan nada mientras no se pulsan.
 ///
 /// El mismo hilo recibe los avisos de ventanas que piden atención.
-pub fn spawn_hotkey_listener(shell: bool, win_keys: bool, on: impl Fn(Hotkey) + Send + Sync + 'static) {
+pub fn spawn_hotkey_listener(shell: bool, on: impl Fn(Hotkey) + Send + Sync + 'static) {
     *SINK.lock() = Some(Arc::new(on));
     let _ = std::thread::Builder::new().name("ld-hotkey".into()).spawn(move || unsafe {
-        let hooked = create_hook_window(shell);
+        create_hook_window(shell);
         if shell {
             watch_drags();
         }
-        let mut table: Vec<(usize, Hotkey, &'static str, HOT_KEY_MODIFIERS, u32)> =
-            vec![(1, Hotkey::Director, "Ctrl+Alt+Espacio", MOD_CONTROL | MOD_ALT, VK_SPACE.0 as u32)];
-        if shell {
-            table.extend([
-                (2, Hotkey::Emergency, "Ctrl+Alt+Mayús+E", MOD_CONTROL | MOD_ALT | MOD_SHIFT, 'E' as u32),
-                // Normalmente falla: lo tiene el sistema para la ventana de shell (`watch_tasklist`).
-                (ID_CTRL_ESC, Hotkey::Director, CTRL_ESC, MOD_CONTROL, VK_ESCAPE.0 as u32),
-            ]);
-        }
-        if shell {
-            table.push((ID_ALT_TAB, Hotkey::Switch(1), "Alt+Tab", MOD_ALT, VK_TAB.0 as u32));
-            table.push((ID_ALT_SHIFT_TAB, Hotkey::Switch(-1), "Alt+Mayús+Tab", MOD_ALT | MOD_SHIFT, VK_TAB.0 as u32));
-        }
-        if shell && win_keys {
-            table.extend([
-                (17, Hotkey::Windows, "Win+Tab", MOD_WIN, VK_TAB.0 as u32),
-                // La tecla Windows sola: "Win + ella misma". Se confirma al soltarla (ver `win_tap`).
-                (ID_WIN_LEFT, Hotkey::Director, "Win", MOD_WIN, VK_LWIN.0 as u32),
-                (ID_WIN_RIGHT, Hotkey::Director, "Win (derecha)", MOD_WIN, VK_RWIN.0 as u32),
-                (10, Hotkey::Run, "Win+R", MOD_WIN, 'R' as u32),
-                (11, Hotkey::Files, "Win+E", MOD_WIN, 'E' as u32),
-                (12, Hotkey::ShowDesktop, "Win+D", MOD_WIN, 'D' as u32),
-                (13, Hotkey::MinimizeAll, "Win+M", MOD_WIN, 'M' as u32),
-                (14, Hotkey::Settings, "Win+I", MOD_WIN, 'I' as u32),
-                (15, Hotkey::System, "Win+Pausa", MOD_WIN, VK_PAUSE.0 as u32),
-                (16, Hotkey::Lock, "Win+L", MOD_WIN, 'L' as u32),
-            ]);
-        }
-        let mut registered = Vec::new();
-        let mut report = Vec::new();
-        for (id, hotkey, keys, modifiers, key) in table {
-            let ok = RegisterHotKey(None, id as i32, modifiers | MOD_NOREPEAT, key).is_ok();
-            report.push((hotkey, keys, ok));
-            if ok {
-                registered.push((id, hotkey));
-            }
-        }
-        // Win+flechas se las reserva Windows y no se dejan registrar: se atienden en `win_tap`.
-        if let Some(ok) = report.iter().find(|(_, keys, _)| *keys == "Win").map(|(_, _, ok)| *ok) {
-            report.push((Hotkey::Snap(Arrow::Left), "Win+flechas", ok));
-        }
-        *HOTKEYS.lock() = report;
-        if registered.is_empty() && !hooked {
-            return;
-        }
+        // Casi siempre está dormido; cuando despierta, que nadie se le adelante.
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        // Primero se da a conocer y luego lee: así un cambio que llegue entretanto no se pierde.
+        LISTENER.store(GetCurrentThreadId(), Ordering::SeqCst);
+        let wanted = || KEYS.lock().clone().unwrap_or_default();
+        let mut registered = register(&wanted());
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             if msg.message == WM_TIMER && msg.hwnd.is_invalid() {
                 drag_tick();
+                continue;
+            }
+            if msg.message == WM_RELOAD && msg.hwnd.is_invalid() {
+                for (id, _) in &registered {
+                    let _ = UnregisterHotKey(None, *id as i32);
+                }
+                registered = register(&wanted());
                 continue;
             }
             if msg.message != WM_HOTKEY {
@@ -300,7 +345,7 @@ pub fn spawn_hotkey_listener(shell: bool, win_keys: bool, on: impl Fn(Hotkey) + 
             }
             if id == ID_WIN_LEFT || id == ID_WIN_RIGHT {
                 WIN_DOWN.fetch_add(1, Ordering::Relaxed);
-                if !win_tap() {
+                if (!shell && !hush_start()) || !win_tap() {
                     continue;
                 }
                 WIN_TAPS.fetch_add(1, Ordering::Relaxed);
@@ -315,10 +360,26 @@ pub fn spawn_hotkey_listener(shell: bool, win_keys: bool, on: impl Fn(Hotkey) + 
     });
 }
 
+/// Una tecla que ningún programa usa.
+const NOBODYS_KEY: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+
+/// Con Explorer, la tecla Windows sola abre su menú Inicio al soltarla... salvo que entretanto se
+/// haya pulsado otra. Se pulsa una sin dueño: Inicio no sale, y Win+letra sigue como siempre.
+/// `false` si no se ha llegado a tiempo o no se puede (con un programa de administrador delante):
+/// entonces la pulsación es de Windows y aquí no se hace nada.
+unsafe fn hush_start() -> bool {
+    let down = |key: VIRTUAL_KEY| GetAsyncKeyState(key.0 as i32) < 0;
+    GetAsyncKeyState(NOBODYS_KEY.0 as i32); // borra la marca de la vez anterior
+    (down(VK_LWIN) || down(VK_RWIN)) && send_chord(&[NOBODYS_KEY]) && GetAsyncKeyState(NOBODYS_KEY.0 as i32) != 0
+}
+
 /// La tecla Windows acaba de bajar. Devuelve `true` si se suelta sin haber tocado nada más: eso
 /// es "la tecla Windows sola". Si entra otra tecla es una combinación (Win+R…) y la atiende su
 /// propio atajo. Solo se mira el teclado mientras la tecla está pulsada.
 unsafe fn win_tap() -> bool {
+    // Con la marca de "pulsada desde la última vez" cuentan también los toques más cortos que un
+    // repaso: hay programas que mandan Win+N de golpe.
+    let touched = |key: i32| GetAsyncKeyState(key) != 0;
     let down = |key: i32| GetAsyncKeyState(key) < 0;
     let is_win = |key: i32| key == VK_LWIN.0 as i32 || key == VK_RWIN.0 as i32;
     // Lo que ya estuviera pulsado (o un teclado raro diga que lo está) no cuenta: con otra tecla
@@ -329,15 +390,21 @@ unsafe fn win_tap() -> bool {
     }
     let started = Instant::now();
     loop {
-        if !down(VK_LWIN.0 as i32) && !down(VK_RWIN.0 as i32) {
-            return true;
-        }
-        if let Some(other) = (1..255).find(|key| !is_win(*key) && !before[*key as usize] && down(*key)) {
-            WIN_BROKEN_BY.store(other as u32, Ordering::Relaxed);
-            if arrow_of(other).is_some() {
+        let released = !down(VK_LWIN.0 as i32) && !down(VK_RWIN.0 as i32);
+        if let Some(other) = (1..255).find(|key| !is_win(*key) && !before[*key as usize] && touched(*key)) {
+            // Que ha habido otra tecla, no cuál.
+            WIN_BROKEN_BY.store(1, Ordering::Relaxed);
+            if arrow_of(other).is_some() && SNAP_ACTS.load(Ordering::Relaxed) {
                 snap_while_win_is_down();
+            } else if other == VK_SPACE.0 as i32 && LANGUAGE_ACTS.load(Ordering::Relaxed) {
+                language_while_win_is_down();
             }
             return false;
+        }
+        if released {
+            // Un Win+R tan corto que ya ha terminado al llegar aquí: su atajo está esperando turno.
+            let mut msg = MSG::default();
+            return !PeekMessageW(&mut msg, None, WM_HOTKEY, WM_HOTKEY, PM_NOREMOVE).as_bool();
         }
         // Mantenerla mucho rato tampoco cuenta: se usa así para pensárselo o para Win+algo.
         if started.elapsed() > Duration::from_secs(3) {
@@ -413,6 +480,29 @@ fn arrow_of(key: i32) -> Option<Arrow> {
 
 const ARROWS: [(i32, Arrow); 4] =
     [(VK_LEFT.0 as i32, Arrow::Left), (VK_RIGHT.0 as i32, Arrow::Right), (VK_UP.0 as i32, Arrow::Up), (VK_DOWN.0 as i32, Arrow::Down)];
+
+/// Win+Espacio: tantos idiomas como veces se pulse el espacio antes de soltar la tecla Windows. En
+/// algunos equipos lo sigue atendiendo Windows aunque no esté Explorer: si al soltarla ya ha cambiado
+/// él, aquí no se toca.
+unsafe fn language_while_win_is_down() {
+    let down = |key: VIRTUAL_KEY| GetAsyncKeyState(key.0 as i32) < 0;
+    let layout = || GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), None));
+    let before = layout();
+    let started = Instant::now();
+    let (mut times, mut held) = (1, true);
+    while (down(VK_LWIN) || down(VK_RWIN)) && started.elapsed() < Duration::from_secs(30) {
+        let now = down(VK_SPACE);
+        times += (now && !held) as u32;
+        held = now;
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    std::thread::sleep(Duration::from_millis(150));
+    if layout() == before {
+        for _ in 0..times {
+            fire(Hotkey::Language);
+        }
+    }
+}
 
 /// Un paso por cada flecha que se pulse mientras siga bajada la tecla Windows. Con cualquier otra
 /// tecla lo deja: será otro atajo, que espera en la cola de este mismo hilo.

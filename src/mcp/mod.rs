@@ -573,7 +573,7 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
             state["shell"]["switcher"] = json!({ "open": shared.switcher.lock().as_ref().map(|s| json!({ "windows": s.windows.len(), "index": s.index, "title": s.windows[s.index].title })), "previews": crate::platform::preview_count(), "closed": shared.switcher_closed.lock().map(|(why, ms)| json!({ "why": why, "after_ms": ms })), "focus": shared.switcher_focus.lock().as_ref().map(|(times, ms, front)| json!({ "retaken": times, "after_ms": ms, "from": front })) });
             state["shell"]["hotkeys"] = crate::platform::hotkey_report()
                 .iter()
-                .map(|(hotkey, keys, registered)| json!({ "keys": keys, "action": hotkey.what(), "registered": registered }))
+                .map(|key| json!({ "id": key.id, "keys": key.keys, "action": key.hotkey.what(), "registered": key.ok }))
                 .collect();
             {
                 let (win_down, win_taps, win_broken_by, tasklist) = crate::platform::key_stats();
@@ -618,6 +618,8 @@ fn serve(shared: &Arc<Shared>, mut request: tiny_http::Request) {
                 let items = shared.desktop_items.read();
                 state["shell"]["desktop"] = json!({ "items": items.len(), "names": items.iter().take(60).map(|item| item.name.clone()).collect::<Vec<_>>() });
             }
+            state["clipboard"] = shared.clipboard_json();
+            state["keyboard"] = json!({ "language": shared.language.read().as_ref().map(|l| json!({ "code": l.code, "variant": l.variant })) });
             state["jump_lists"] = crate::ui::jump::stats();
             state["startup"] = shared.startup.read().to_json();
             {
@@ -820,6 +822,19 @@ mod tests {
         let body = r#"[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"}]"#;
         let r: Value = serde_json::from_str(&handle_payload(&s, body).unwrap()).unwrap();
         assert_eq!(r.as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn nothing_copied_can_be_asked_for() {
+        let s = shared();
+        let msg = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+        let tools = handle_message(&s, &msg).unwrap()["result"]["tools"].to_string().to_lowercase();
+        assert!(!tools.contains("clipboard") && !tools.contains("portapapeles"));
+        // En `/api/state`, solo cuentas y síes o noes.
+        fn plain(value: &Value) -> bool {
+            value.as_object().is_none_or(|map| map.iter().all(|(key, value)| key == "closed" || value.is_number() || value.is_boolean()))
+        }
+        assert!(plain(&s.clipboard_json()), "{}", s.clipboard_json());
     }
 
     #[test]

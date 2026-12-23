@@ -72,6 +72,7 @@ fn shell_poller(shared: Arc<Shared>) {
     let mut games_key = (u32::MAX, u64::MAX);
     let mut beat: u64 = 0;
     let mut yielded = false;
+    let mut config_seen = shared.config_rev.load(Ordering::Relaxed);
     loop {
         // Con una barra escondida tras una pantalla completa se mira el ratón más a menudo, para
         // que aparezca en cuanto toque el borde; el resto del tiempo, un latido cada 250 ms.
@@ -101,6 +102,13 @@ fn shell_poller(shared: Arc<Shared>) {
         let dt = last.elapsed().as_secs_f64();
         last = Instant::now();
 
+        // Al guardar un ajuste, sea desde donde sea.
+        let rev = shared.config_rev.load(Ordering::Relaxed);
+        if rev != config_seen {
+            config_seen = rev;
+            apply_keyboard(&shared);
+        }
+
         // Volumen y red: solo como shell, que es cuando la barra los enseña. El volumen se mira
         // en cada vuelta (dos llamadas a un objeto ya abierto); la red, cada cinco segundos.
         if crate::platform::is_shell() {
@@ -113,6 +121,11 @@ fn shell_poller(shared: Arc<Shared>) {
                 *shared.quick.write() = quick;
                 shared.repaint_panel(); // y la barra
             }
+        }
+
+        // Son dos preguntas a Windows que contesta al momento. Jugando no lo mira nadie.
+        if !playing {
+            shared.read_language();
         }
 
         let snapshot = crate::platform::snapshot();
@@ -259,13 +272,29 @@ pub fn spawn_all(shared: &Arc<Shared>) {
     }
 
     let s = shared.clone();
-    let win_keys = shared.config.read().shell.win_keys;
-    crate::platform::spawn_hotkey_listener(crate::platform::is_shell(), win_keys, move |hotkey| on_hotkey(&s, hotkey));
+    apply_keyboard(shared);
+    crate::platform::spawn_hotkey_listener(crate::platform::is_shell(), move |hotkey| on_hotkey(&s, hotkey));
 
     let (update_tx, update_rx) = std::sync::mpsc::channel();
     shared.set_update_channel(update_tx);
     let s = shared.clone();
     spawn("ld-update", move || updater(s, update_rx));
+}
+
+/// Pone en marcha lo que diga la configuración sobre atajos y portapapeles. Repetirlo no hace nada.
+pub fn apply_keyboard(shared: &Arc<Shared>) {
+    let shell = crate::platform::is_shell();
+    let (keys, history) = {
+        let cfg = shared.config.read();
+        let keys = crate::platform::shortcuts::Keys::of(&cfg, shell);
+        // Con Explorer, Win+V es de Windows y tiene su propio historial; y sin Win+V no habría forma
+        // de verlo ni de borrarlo.
+        let history = cfg.keyboard.clipboard_history && keys.wants("clipboard");
+        (keys, history)
+    };
+    crate::platform::set_shortcuts(keys);
+    let s = shared.clone();
+    shared.clipboard.switch(history, move || s.repaint_clipboard());
 }
 
 /// Los atajos llegan en su propio hilo, no en el de la interfaz: la salida de emergencia del
@@ -293,6 +322,10 @@ fn on_hotkey(shared: &Arc<Shared>, hotkey: crate::platform::Hotkey) {
         Hotkey::SwitchEnd => shared.switcher_commit(),
         Hotkey::SwitchCancel => shared.switcher_cancel("cancelado con el teclado"),
         Hotkey::Windows => shared.switcher_show(platform::cursor_monitor()),
+        Hotkey::Number(place) => shared.press_place(place),
+        Hotkey::Clipboard => shared.toggle_clipboard(),
+        Hotkey::Language => shared.next_language(),
+        Hotkey::Capture => shared.capture(),
     }
 }
 

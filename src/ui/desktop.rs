@@ -398,6 +398,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     if shared.panel_monitor().is_some() && ui.input(|i| i.pointer.any_pressed()) {
         shared.close_panel("clic en el escritorio");
     }
+    if ui.input(|i| i.pointer.any_pressed()) {
+        shared.close_clipboard("clic en el escritorio", false);
+    }
 
     // --- Fondo ---------------------------------------------------------------------------
     let moving = animating(&cfg, shared, monitor);

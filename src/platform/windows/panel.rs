@@ -273,10 +273,10 @@ pub fn front_id() -> isize {
     unsafe { id_of(GetForegroundWindow()) }
 }
 
-/// Pone el panel encima de todo y le da el teclado.
-pub fn place_panel(at: [i32; 4], focus: bool) -> bool {
+/// Pone encima de todo una de nuestras ventanas emergentes y le da el teclado.
+pub fn place_popup(title: &str, at: [i32; 4], focus: bool) -> bool {
     unsafe {
-        let Some(hwnd) = own_window(PANEL_TITLE) else { return false };
+        let Some(hwnd) = own_window(title) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         let flags = if focus { SWP_SHOWWINDOW } else { SWP_SHOWWINDOW | SWP_NOACTIVATE };
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], flags);
@@ -287,9 +287,17 @@ pub fn place_panel(at: [i32; 4], focus: bool) -> bool {
     }
 }
 
+pub fn place_panel(at: [i32; 4], focus: bool) -> bool {
+    place_popup(PANEL_TITLE, at, focus)
+}
+
 /// ¿La ha enseñado ya la biblioteca de ventanas? (Ver `switcher_shown`.)
+pub fn popup_shown(title: &str) -> bool {
+    unsafe { own_window(title).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool()) }
+}
+
 pub fn panel_shown() -> bool {
-    unsafe { own_window(PANEL_TITLE).is_some_and(|hwnd| IsWindowVisible(hwnd).as_bool()) }
+    popup_shown(PANEL_TITLE)
 }
 
 /// ¿Es de las nuestras que nunca se quedan el teclado (la barra, el escritorio)? Aun así Windows se
@@ -298,11 +306,11 @@ unsafe fn is_backstage(hwnd: HWND) -> bool {
     pid_of(hwnd) == GetCurrentProcessId() && ex_style(hwnd).contains(WS_EX_NOACTIVATE)
 }
 
-/// Quién tiene el teclado, visto desde el panel.
-pub fn panel_focus() -> PanelFocus {
+/// Quién tiene el teclado, visto desde una de nuestras ventanas emergentes.
+pub fn popup_focus(title: &str) -> PanelFocus {
     unsafe {
         let front = GetForegroundWindow();
-        match own_window(PANEL_TITLE) {
+        match own_window(title) {
             Some(own) if own == front => PanelFocus::Own,
             Some(_) if front.is_invalid() => PanelFocus::Moving,
             Some(_) if is_backstage(front) => {
@@ -316,11 +324,15 @@ pub fn panel_focus() -> PanelFocus {
     }
 }
 
-/// Esconde el panel ya, sin esperar a que se destruya. Si nadie más ha tomado el teclado, vuelve a
-/// `before`.
-pub fn hide_panel(before: isize) {
+pub fn panel_focus() -> PanelFocus {
+    popup_focus(PANEL_TITLE)
+}
+
+/// Esconde una ventana emergente ya, sin esperar a que se destruya. Si nadie más ha tomado el
+/// teclado, vuelve a `before`.
+pub fn hide_popup(title: &str, before: isize) {
     unsafe {
-        let Some(hwnd) = own_window(PANEL_TITLE) else { return };
+        let Some(hwnd) = own_window(title) else { return };
         let before = hwnd_of(before);
         let front = GetForegroundWindow();
         if (front == hwnd || is_backstage(front)) && IsWindowVisible(before).as_bool() && !IsIconic(before).as_bool() {
@@ -328,4 +340,8 @@ pub fn hide_panel(before: isize) {
         }
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
+}
+
+pub fn hide_panel(before: isize) {
+    hide_popup(PANEL_TITLE, before)
 }
