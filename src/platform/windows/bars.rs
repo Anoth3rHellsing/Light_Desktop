@@ -592,7 +592,23 @@ unsafe fn slide_bar(hwnd: HWND, rect: RECT, edge: u32, show: bool) {
     let layer = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     if show {
         uncover(0);
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer);
+        let done = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer);
+        let up = || ex_style(hwnd).contains(WS_EX_TOPMOST);
+        diag(format!("sube: {done:?} arriba {} delante {:?} dueño {:?}", up(), class_of(GetForegroundWindow()), GetWindow(hwnd, GW_OWNER)));
+        if !up() {
+            let mut tried = Vec::new();
+            let mut note = |name: &str| { let ok = up(); tried.push(format!("{name}={ok}")); if ok { let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, layer); } };
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer); note("repetir");
+            let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, layer); let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer); note("quitar y poner");
+            let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, layer); let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer); note("arriba y encima");
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_ASYNCWINDOWPOS); std::thread::sleep(Duration::from_millis(60)); note("desde su hilo");
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_NOOWNERZORDER); note("sin dueño");
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_NOSENDCHANGING); note("sin preguntar");
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_FRAMECHANGED); note("con marco");
+            let _ = ShowWindow(hwnd, SW_HIDE); let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer | SWP_SHOWWINDOW); note("esconder y enseñar");
+            diag(format!("intentos: {}", tried.join(", ")));
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer);
+        }
         for step in 1..STEPS {
             uncover(height * step / STEPS);
             std::thread::sleep(STEP);

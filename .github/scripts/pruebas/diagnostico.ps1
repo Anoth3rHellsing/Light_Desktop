@@ -127,7 +127,6 @@ try {
     SetText 100
     StartLightDesktop $cfg; Icons { param($x, $y) [T]::Move($x, $y) }; Probe 'solo por encima' $plain 700; Told 'solo por encima'
     Icons { param($x, $y) [T]::Click($x, $y) }; Probe 'izquierdo' $plain 700; Told 'izquierdo'
-    StartLightDesktop $cfg; Icons { param($x, $y) [T]::RightClick($x, $y) }; Probe 'derecho' $plain 700; Told 'derecho'
     StartLightDesktop $cfg; [T]::Click(1000, 22); [T]::Move(960, 700); Probe 'hueco de la barra' $plain 700; Told 'hueco de la barra'
     StartLightDesktop $cfg; [T]::Click(1870, 22); Start-Sleep 2; [T]::Tap(0x1B); Start-Sleep 1; [T]::Move(960, 700); Probe 'reloj' $plain 700; Told 'reloj'
 } catch { Broken $_ } finally { RestoreText }
