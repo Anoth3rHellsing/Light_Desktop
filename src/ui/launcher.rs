@@ -1509,8 +1509,10 @@ fn listen(ui: &mut egui::Ui, state: &mut LauncherUi) {
     state.presses.clear();
     let mut waiting = std::mem::take(&mut state.pending);
     if egui::Popup::is_any_open(&ctx) {
+        ui.input_mut(|i| i.events.splice(0..0, waiting).for_each(drop));
         return;
     }
+    let mut later = Vec::new();
     let focus = ctx.memory(|m| m.focused());
     let (typing, in_search) = (ctx.text_edit_focused(), focus == Some(search_id()));
     // Un deslizador se mueve con las flechas de lado; un campo de texto, también.
@@ -1520,6 +1522,14 @@ fn listen(ui: &mut egui::Ui, state: &mut LauncherUi) {
     let mut erased = false;
     ui.input_mut(|i| {
         waiting.append(&mut i.events);
+        // Escape cambia lo que hay (borra, vuelve): lo que se teclea detrás espera al dibujo siguiente.
+        // Si no, un «Escape» y una palabra seguidos se borrarían juntos.
+        let plain = |event: &egui::Event, wanted| matches!(event, egui::Event::Key { key, pressed: true, modifiers, .. } if modifiers.is_none() && *key == wanted);
+        if let Some(at) = waiting.iter().position(|event| plain(event, Key::Escape)) {
+            let (typed, rest): (Vec<_>, Vec<_>) = waiting.drain(at + 1..).partition(|event| matches!(event, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_)));
+            later = typed;
+            waiting.extend(rest);
+        }
         waiting.retain(|event| match event {
             egui::Event::Key { key, pressed: true, modifiers, .. } if modifiers.is_none() => match key {
                 key if keys::is_arrow(*key) => {
@@ -1564,6 +1574,10 @@ fn listen(ui: &mut egui::Ui, state: &mut LauncherUi) {
         });
         i.events = waiting;
     });
+    if !later.is_empty() {
+        state.pending = later;
+        ctx.request_repaint();
+    }
     if !typed.is_empty() || erased {
         // Escribir desde cualquier sitio busca: el texto va al buscador, con el cursor detrás.
         state.search.push_str(&typed);
@@ -2045,6 +2059,31 @@ mod tests {
     }
 
     /// Lo que cuesta lo nuevo, para que no se dispare sin que nadie lo note.
+    /// Un equipo lento junta varias teclas en un dibujo: cuentan todas y en su orden.
+    #[test]
+    fn what_is_typed_after_escape_is_not_erased_with_it() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut state = LauncherUi { search: "15% de 80".into(), ..Default::default() };
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
+        let mut frame = |state: &mut LauncherUi, events: Vec<egui::Event>| {
+            let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                listen(ui, state);
+                ui.add(egui::TextEdit::singleline(&mut state.search).id(search_id())).request_focus();
+            });
+            out.textures_delta.clear();
+            std::mem::take(&mut state.presses)
+        };
+        frame(&mut state, vec![]);
+        let text = |t: &str| egui::Event::Text(t.into());
+        assert_eq!(frame(&mut state, vec![key(Key::Escape), text("no"), text("ve"), key(Key::Enter)]), [Press::Escape]);
+        assert_eq!(state.search, "15% de 80");
+        // Lo que hace `answer_keys` con ese Escape.
+        state.search.clear();
+        assert_eq!(frame(&mut state, vec![text("dades")]), [Press::Text, Press::Text, Press::Enter, Press::Text]);
+        assert_eq!(state.search, "novedades");
+    }
+
     #[test]
     fn the_solids_are_cheap() {
         let ctx = egui::Context::default();

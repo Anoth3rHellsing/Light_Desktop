@@ -100,10 +100,16 @@ Set-Clipboard '15% de 80'; Keys '^v'; $pasted = HearFor { $_.name -like '12.*' -
 Check 'escape-vuelve-y-se-pega-desde-windows' ($stays -and $null -ne $pasted) "sigue abierto: $stays · $($pasted.name)"
 if ($null -ne $had) { Set-Clipboard $had } else { Set-Clipboard -Value $null }
 Keys '{ESC}'
-# Todo seguido, sin esperar a que se dibuje.
-[System.Windows.Forms.SendKeys]::SendWait('novedades{ENTER}')
-$news = HearFor { $_.name -like 'Novedades*' } 15; Shot 'novedades'
-Check 'teclas-seguidas-cuentan-todas' ($null -ne $news) $(if ($news) { $news.name } else { Summary })
+# Todo seguido, sin esperar a que se dibuje: borrar lo de antes, escribir y abrir. Varias veces,
+# porque el reparto de las teclas entre dibujos cambia de una a otra.
+$bursts = @(foreach ($i in 1..5) {
+    CloseDirector; OpenDirector; Keys '15'; $null = HearFor { $_.kind -eq 'Text' -and $_.name -like '*15*' } 8
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}novedades{ENTER}')
+    $news = HearFor { $_.name -like 'Novedades*' } 15
+    if ($news) { 'bien' } else { "mal (abierto: $(IsOpen), delante: $([T]::GetForegroundWindow() -eq [T]::ByTitle($title)), $(Summary))" }
+})
+Shot 'novedades'
+Check 'teclas-seguidas-cuentan-todas' (@($bursts | Where-Object { $_ -ne 'bien' }).Count -eq 0) ($bursts -join ' · ')
 Keys '{ESC}'; $back = HearFor { $_.name -like 'Categor*' } 10; $open = IsOpen
 Keys '{ESC}'; $closed = WaitFor { -not (IsOpen) } 10
 Check 'escape-paso-a-paso' ($open -and $null -ne $back -and $closed) "vuelve al Director: $($back.name) · se cierra: $closed"
