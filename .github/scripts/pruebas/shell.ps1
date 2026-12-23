@@ -133,8 +133,10 @@ Dato 'botón de probar' "y = $button"
 [T]::Click(586, $button + 18); Start-Sleep -Seconds 3
 Check 'un clic suelto no hace nada' ([S]::Shell() -eq 'explorer' -and [T]::Seen('LightDesktop Director'))
 $button = if ([T]::Seen('LightDesktop Director')) { $button } else { OpenPage }
-[T]::Press(586, $button + 18); Start-Sleep -Milliseconds 2600; [T]::Release()
-$clock = [Diagnostics.Stopwatch]::StartNew()
+[T]::Press(586, $button + 18); $clock = [Diagnostics.Stopwatch]::StartNew()
+$fired = WaitFor { (ShellLog) -match 'pedida desde Ajustes' } 12; [T]::Release()
+Check 'mantenerlo pulsado sí' $fired ("{0:n1} s" -f $clock.Elapsed.TotalSeconds)
+$clock.Restart()
 $ok = WaitFor { [S]::Shell() -eq 'LightDesktop' } 45
 Check 'probar: LightDesktop ocupa el sitio de Explorer' $ok ("{0} en {1:n1} s" -f [S]::Shell(), $clock.Elapsed.TotalSeconds)
 if (-not $ok) { Dato 'shell.log' (ShellLog); Finish }

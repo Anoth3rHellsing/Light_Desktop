@@ -164,6 +164,7 @@ pub fn try_now(shared: &crate::state::Shared) -> Result<(), String> {
     if !spawn_self(&["--shell-try", &std::process::id().to_string()]) {
         return Err("no se pudo abrir LightDesktop otra vez".into());
     }
+    log("prueba: pedida desde Ajustes");
     shared.close_launcher();
     shared.request_quit();
     // Igual que al reiniciar tras una actualización: si la interfaz no cierra a tiempo, se cierra.
