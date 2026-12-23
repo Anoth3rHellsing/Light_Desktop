@@ -2,7 +2,7 @@
 param([string]$Exe, [string]$Out)
 . (Join-Path $PSScriptRoot 'comun.ps1')
 $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'; $meta = Join-Path $env:WINDIR 'System32\WinMetadata'
-$refs = @("/r:$meta\Windows.Foundation.winmd", "/r:$meta\Windows.Media.winmd", "/r:$meta\Windows.Storage.winmd", "/r:$fx\System.Runtime.WindowsRuntime.dll", "/r:$fx\System.Runtime.dll", "/r:$fx\System.Runtime.InteropServices.WindowsRuntime.dll", "/r:$fx\System.Threading.Tasks.dll")
+$refs = @("/r:$meta\Windows.Foundation.winmd", "/r:$meta\Windows.Media.winmd", "/r:$meta\Windows.Storage.winmd", "/r:$fx\System.Runtime.dll", "/r:$fx\System.Runtime.InteropServices.WindowsRuntime.dll", "/r:$fx\System.Threading.Tasks.dll")
 $player = @'
 using System; using System.IO; using System.Drawing; using System.Runtime.InteropServices; using System.Runtime.InteropServices.WindowsRuntime; using System.Windows.Forms;
 using Windows.Media; using Windows.Storage.Streams;
@@ -15,7 +15,7 @@ static class Reproductor {
     static void Show() {
         var u = smtc.DisplayUpdater; u.ClearAll(); u.Type = MediaPlaybackType.Music; u.MusicProperties.Title = "Cancion secreta " + track; u.MusicProperties.Artist = "Grupo de prueba";
         var s = new InMemoryRandomAccessStream(); var w = new DataWriter(s); w.WriteBytes(Cover(track % 2 == 0 ? Color.FromArgb(230, 40, 60) : Color.FromArgb(40, 90, 230)));
-        System.WindowsRuntimeSystemExtensions.AsTask(w.StoreAsync()).Wait(); w.DetachStream(); s.Seek(0);
+        var saved = w.StoreAsync(); while (saved.Status == Windows.Foundation.AsyncStatus.Started) System.Threading.Thread.Sleep(2); w.DetachStream(); s.Seek(0);
         u.Thumbnail = RandomAccessStreamReference.CreateFromStream(s); u.Update(); Time();
     }
     static void Time() { var t = new SystemMediaTransportControlsTimelineProperties(); t.StartTime = t.MinSeekTime = TimeSpan.Zero; t.EndTime = t.MaxSeekTime = TimeSpan.FromSeconds(200); t.Position = at; smtc.UpdateTimelineProperties(t); }
@@ -36,15 +36,17 @@ static class Reproductor {
 '@
 $reader = @'
 using System; using System.IO; using Windows.Media.Control; using System.Threading;
-static class Lector { static void Main(string[] a) { try {
+static class Lector {
+static bool Wait<T>(Windows.Foundation.IAsyncOperation<T> op) { for (int i = 0; i < 500 && op.Status == Windows.Foundation.AsyncStatus.Started; i++) Thread.Sleep(10); return op.Status == Windows.Foundation.AsyncStatus.Completed; }
+static void Main(string[] a) { try {
     var clock = System.Diagnostics.Stopwatch.StartNew(); Action<string> log = s => File.AppendAllText(a[0], clock.ElapsedMilliseconds + " " + s + "\r\n");
-    var op = GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); var t = System.WindowsRuntimeSystemExtensions.AsTask(op);
-    if (!t.Wait(10000)) { log("RequestAsync no contesta"); return; } var m = t.Result; log("gestor");
+    var op = GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+    if (!Wait(op)) { log("RequestAsync no contesta"); return; } var m = op.GetResults(); log("gestor");
     m.SessionsChanged += (s, e) => log("aviso sesiones"); m.CurrentSessionChanged += (s, e) => log("aviso actual");
     foreach (var s in m.GetSessions()) { log("sesion " + s.SourceAppUserModelId + " " + s.GetPlaybackInfo().PlaybackStatus + " " + s.GetTimelineProperties().Position + "/" + s.GetTimelineProperties().EndTime);
-        var p = System.WindowsRuntimeSystemExtensions.AsTask(s.TryGetMediaPropertiesAsync()); log(p.Wait(5000) ? "titulo " + p.Result.Title + " caratula " + (p.Result.Thumbnail != null) : "sin propiedades");
+        var p = s.TryGetMediaPropertiesAsync(); log(Wait(p) ? "titulo " + p.GetResults().Title + " caratula " + (p.GetResults().Thumbnail != null) : "sin propiedades");
         s.MediaPropertiesChanged += (x, e) => log("aviso titulo"); s.PlaybackInfoChanged += (x, e) => log("aviso estado"); s.TimelinePropertiesChanged += (x, e) => log("aviso posicion");
-        foreach (var name in new[] { "siguiente", "pausa", "mover" }) { var o = name == "siguiente" ? s.TrySkipNextAsync() : name == "pausa" ? s.TryPauseAsync() : s.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(120).Ticks); var r = System.WindowsRuntimeSystemExtensions.AsTask(o); log(name + " " + (r.Wait(4000) ? r.Result.ToString() : "no contesta")); Thread.Sleep(700); } }
+        foreach (var name in new[] { "siguiente", "pausa", "mover" }) { var o = name == "siguiente" ? s.TrySkipNextAsync() : name == "pausa" ? s.TryPauseAsync() : s.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(120).Ticks); log(name + " " + (Wait(o) ? o.GetResults().ToString() : "no contesta")); Thread.Sleep(700); } }
     Thread.Sleep(3000); log("fin"); } catch (Exception e) { File.AppendAllText(a[0], "ERROR " + e + "\r\n"); } } }
 '@
 $playerExe = BuildApp 'Reproductor' $player $refs; $readerExe = BuildApp 'Lector' $reader $refs
