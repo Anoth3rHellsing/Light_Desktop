@@ -125,6 +125,8 @@ jobs:
 
       # La última compilación, siempre en el mismo sitio: Releases › ci-latest (main) o ci-dev (otras ramas).
       - name: Publicar LightDesktop.exe en la prerelease
+        # Las ramas comparten sitio: si dos acaban a la vez, una pierde y no es un fallo suyo.
+        continue-on-error: ${{ github.ref != 'refs/heads/main' }}
         if: always() && inputs.solo == '' && github.event_name != 'pull_request' && hashFiles('target/release/LightDesktop.exe') != ''
         shell: bash
         env:
@@ -163,6 +165,8 @@ jobs:
       # Deja el último informe (logs, selftest y capturas) en la rama `ci-results` (o `ci-results-dev`),
       # para poder verlo desde el propio repositorio sin descargar artefactos.
       - name: Publicar informe en la rama de resultados
+        # Las ramas comparten sitio: si dos acaban a la vez, una pierde y no es un fallo suyo.
+        continue-on-error: ${{ github.ref != 'refs/heads/main' }}
         if: always() && !startsWith(inputs.solo, 'win-tab') && !startsWith(inputs.solo, 'prueba-') && github.event_name != 'pull_request'
         shell: bash
         env:
