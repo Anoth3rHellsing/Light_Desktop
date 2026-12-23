@@ -211,6 +211,12 @@ unsafe fn ask(hwnd: isize, process: u32, exe: &str) -> Answer {
     if who.name.is_empty() && !packaged.is_empty() {
         who.name = name_in_apps_folder(packaged);
     }
+    // Una web instalada sin acceso directo no dice cómo se llama, pero su título empieza por ahí.
+    if who.name.is_empty() && who.window.contains("._crx_") {
+        let mut title = [0u16; 256];
+        let len = InternalGetWindowText(window, &mut title).max(0) as usize;
+        who.name = String::from_utf16_lossy(&title[..len]).split(" - ").next().unwrap_or_default().trim().to_string();
+    }
     if hosted && !who.window.is_empty() {
         who.package = std::mem::take(&mut who.window);
         who.command = String::new();

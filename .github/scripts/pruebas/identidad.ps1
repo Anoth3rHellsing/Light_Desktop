@@ -60,7 +60,7 @@ class P : Form {
     }
     [STAThread] static void Main(string[] a) {
         if (a[0] == "--abierta") { File.WriteAllText(a[1], "sí"); return; }
-        var color = Color.FromArgb(60 + Math.Abs(a[1].GetHashCode()) % 180, 90, 60 + Math.Abs(a[1].GetHashCode() / 7) % 180);
+        var color = Color.FromArgb(a[1].EndsWith("A") ? 200 : 40, a[1].EndsWith("B") ? 150 : 90, a[1].EndsWith("A") ? 50 : 170);
         var f = new P { Text = a[0], StartPosition = FormStartPosition.Manual, Location = new Point(300 + new Random().Next(400), 200 + new Random().Next(200)), Size = new Size(640, 420), BackColor = color };
         using (var bmp = new Bitmap(32, 32)) { using (var g = Graphics.FromImage(bmp)) g.Clear(color); f.Icon = Icon.FromHandle(bmp.GetHicon()); }
         Action declare = () => { var iid = new Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"); IStore store; SHGetPropertyStoreForWindow(f.Handle, ref iid, out store);
@@ -136,8 +136,8 @@ Start-Sleep -Milliseconds 600; Shot 'grupo-con-miniaturas'
 Check 'miniaturas del grupo' $cards ((State).shell.taskbar.cards | ConvertTo-Json -Compress)
 [T]::Move(960, 500); Start-Sleep -Milliseconds 700
 # --- Ordenar arrastrando: la aplicación entera, y nada más ---
-$from = Middle (ButtonOf $a1).rect; $to = Middle (ButtonOf $b1).rect
-[T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] + 25, $to[1]); [T]::Release()
+$from = Near (Middle (ButtonOf $a1).rect); $to = Middle (ButtonOf $b1).rect
+[T]::Press($from[0], $from[1]); [T]::Glide($from[0], $from[1], $to[0] + 25, $to[1]); Start-Sleep -Milliseconds 300; Shot 'arrastrando'; [T]::Release()
 Check 'orden al arrastrar' (WaitFor { (ButtonOf $a1).rect[0] -gt (ButtonOf $b1).rect[0] -and (ButtonOf $a1).windows.Count -eq 2 } 4) ("A en {0}, B en {1}, sin nada en {2}" -f (ButtonOf $a1).rect[0], (ButtonOf $b1).rect[0], (ButtonOf $plain).rect[0])
 
 # --- Una ventana colgada no para a las demás ---
@@ -156,7 +156,9 @@ Check 'las otras del mismo exe siguen' ([I]::IsWindow([IntPtr]$b1) -and [I]::IsW
 
 # ===== Intérpretes =====
 foreach ($n in 'uno', 'dos') { Set-Content (Join-Path $Out "guion-$n.ps1") "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = 'Ventana $n'; [Windows.Forms.Application]::Run(`$f)" -Encoding utf8
-    $own += Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $Out "guion-$n.ps1")`"" }
+    # Sin consola y sin «oculto», que también escondería su ventana.
+    $start = New-Object System.Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Out "guion-$n.ps1")`""; $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+    $own += [System.Diagnostics.Process]::Start($start) }
 [void](WaitFor { (Hwnd 'Ventana uno') -and (Hwnd 'Ventana dos') -and (ButtonOf (Hwnd 'Ventana uno')) -and (ButtonOf (Hwnd 'Ventana dos')) } 20)
 $one = ButtonOf (Hwnd 'Ventana uno'); $two = ButtonOf (Hwnd 'Ventana dos')
 Check 'dos guiones de PowerShell' ($one.name -eq 'Guion-uno' -and $two.name -eq 'Guion-dos' -and $one.key -ne $two.key) ("{0} | {1}" -f (Show $one), (Show $two))
@@ -184,38 +186,50 @@ Get-Process mmc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction
 $own | Where-Object { $_.Id -ne $server.Id -and -not $_.HasExited } | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # ===== Webs de Chrome y de Edge =====
-$browsers = @(@{ name = 'chrome'; path = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; policy = 'HKLM:\SOFTWARE\Policies\Google\Chrome' }, @{ name = 'msedge'; path = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' })
+$browsers = @(@{ name = 'chrome'; path = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; policy = 'HKLM:\SOFTWARE\Policies\Google\Chrome'; data = "$env:LOCALAPPDATA\Google\Chrome\User Data" }, @{ name = 'msedge'; path = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'; data = "$env:LOCALAPPDATA\Microsoft\Edge\User Data" })
+# Cómo ha quedado instalada la web, según Windows.
+function Installed() { (New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() | Where-Object { $_.Name -match '^Notas' } | Select-Object -First 1 }
+function Webs() { @([I]::Find('Chrome_WidgetWin_1', 'Notas de prueba')) }
 foreach ($browser in $browsers) {
     $name = $browser.name
     if (-not (Test-Path $browser.path)) { Dato $name 'no está'; continue }
-    $had = Test-Path $browser.policy; New-Item $browser.policy -Force | Out-Null
-    # Así se instala una web sin nadie delante.
+    $had = Test-Path $browser.policy; New-Item $browser.policy -Force | Out-Null; $hadData = Test-Path $browser.data
+    # Así se instala una web sin nadie delante. Con el perfil de siempre: con otro cambian los identificadores.
     New-ItemProperty $browser.policy -Name WebAppInstallForceList -Force -Value "[{`"url`":`"http://localhost:$port/index.html`",`"default_launch_container`":`"window`",`"create_desktop_shortcut`":true}]" | Out-Null
-    $profile = Join-Path $Out "perfil-$name"; $common = @("`"--user-data-dir=$profile`"", '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--hide-crash-restore-bubble')
+    $common = @('--no-first-run', '--no-default-browser-check', '--disable-gpu', '--hide-crash-restore-bubble')
     Start-Process $browser.path -ArgumentList ($common + @('--window-size=900,600', 'about:blank')); [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', '')).Count -ge 1 } 25)
     $normal = @([I]::Find('Chrome_WidgetWin_1', ''))[0]
     Start-Process $browser.path -ArgumentList ($common + @('--window-size=700,500', "--app=http://localhost:$port/index.html"))
-    [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', 'Notas de prueba')).Count -ge 1 } 25); $app = @([I]::Find('Chrome_WidgetWin_1', 'Notas de prueba'))[0]
+    [void](WaitFor { (Webs).Count -ge 1 } 25); $app = (Webs)[0]
     [void](WaitFor { (ButtonOf $app) -and (ButtonOf $normal) -and (ButtonOf $app).key -ne (ButtonOf $normal).key } 10)
     $n = ButtonOf $normal; $w = ButtonOf $app
-    Check "$name`: una web no es el navegador" ($n -and $w -and $n.key -ne $w.key -and $n.name -ne $w.name -and $n.app -and -not $w.app) ("navegador: {0} | web: {1}" -f (Show $n), (Show $w))
+    Check "$name`: una web no es el navegador" ($n -and $w -and $n.key -ne $w.key -and $n.app -and -not $w.app -and $w.name -eq 'localhost') ("navegador: {0} | web: {1}" -f (Show $n), (Show $w))
     Check "$name`: la web con su icono" (WaitFor { $b = ButtonOf $app; $b.own_icon -and $b.icon -match '^(window|res):' } 10) (ButtonOf $app).icon
+    if ($name -eq 'chrome') {
+        $before = @([I]::Find('Chrome_WidgetWin_1', '')); Start-Process $browser.path -ArgumentList ($common + @('"--profile-directory=Profile 1"', '--window-size=600,400', 'about:blank'))
+        [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', '') | Where-Object { $before -notcontains $_ }).Count -ge 1 } 20); $other = @([I]::Find('Chrome_WidgetWin_1', '') | Where-Object { $before -notcontains $_ })[0]
+        Check 'chrome: otro perfil es el mismo navegador' (WaitFor { (ButtonOf $other).key -eq $n.key } 8) (Show (ButtonOf $other)); CloseWindow $other
+    }
     # --- Instalada de verdad ---
-    $dir = $null; [void](WaitFor { $script:dir = Get-ChildItem $profile -Recurse -Directory -Filter '_crx_*' -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1; $null -ne $script:dir } 30); $dir = $script:dir
-    if ($dir) {
-        $id = $dir.Name -replace '^_crx_', ''; CloseWindow $app; Start-Sleep -Seconds 1
-        Start-Process $browser.path -ArgumentList ($common + @("--app-id=$id"))
-        [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', 'Notas de prueba') | Where-Object { $_ -ne $app }).Count -ge 1 } 25); $installed = @([I]::Find('Chrome_WidgetWin_1', 'Notas de prueba') | Where-Object { $_ -ne $app })[0]
-        [void](WaitFor { (ButtonOf $installed).name -match 'Notas' -and (ButtonOf $installed).own_icon } 25); $i = ButtonOf $installed
-        Check "$name`: una web instalada" ($i.key -ne (ButtonOf $normal).key -and $i.name -match 'Notas' -and $i.own_icon) (Show $i)
-        $menu = OpenMenu $installed; Shot "web-instalada-$name"
-        Check "$name`: su menú abre otra" (@($menu.rows | ForEach-Object kind) -contains 'open') (@($menu.rows | ForEach-Object kind) -join ' '); [T]::Tap(0x1B); Start-Sleep -Milliseconds 500
-    } else { Dato "$name`: web instalada" 'no se ha instalado en 30 s'; Shot "web-$name" }
-    Get-CimInstance Win32_Process -Filter "Name='$name.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape($profile) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    $clock = [Diagnostics.Stopwatch]::StartNew(); [void](WaitFor { Installed } 40); $item = Installed; $dir = Get-ChildItem $browser.data -Recurse -Directory -Filter '_crx_*' -Depth 4 -ErrorAction SilentlyContinue | Select-Object -First 1
+    Dato "$name`: web instalada" ("{0} = {1} · {2} · {3:n0} s" -f $item.Name, $item.Path, $dir.Name, $clock.Elapsed.TotalSeconds)
+    if ($item -or $dir) {
+        CloseWindow $app; [void](WaitFor { (Webs).Count -eq 0 } 8)
+        if ($item) { Start-Process "shell:AppsFolder\$($item.Path)" } else { Start-Process $browser.path -ArgumentList ($common + @("--app-id=$($dir.Name -replace '^_crx_', '')")) }
+        [void](WaitFor { (Webs).Count -ge 1 } 25); $installed = (Webs)[0]
+        [void](WaitFor { (ButtonOf $installed).name -match '^Notas' -and (ButtonOf $installed).own_icon } 25); $i = ButtonOf $installed
+        Check "$name`: una web instalada" ($i.key -ne (ButtonOf $normal).key -and $i.name -match '^Notas' -and $i.own_icon) (Show $i)
+        [void](OpenMenu $installed); Shot "web-instalada-$name"; $kinds = @((Menu).rows | ForEach-Object kind) -join ' '
+        if ($item) { Check "$name`: su menú abre otra" ($kinds -match 'open') $kinds } else { Dato "$name`: su menú" $kinds }
+        [T]::Tap(0x1B); Start-Sleep -Milliseconds 500
+    } else { Shot "web-$name" }
+    Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     if ($had) { Remove-ItemProperty $browser.policy -Name WebAppInstallForceList } else { Remove-Item $browser.policy -Recurse -Force }
     [void](WaitFor { @([I]::Find('Chrome_WidgetWin_1', '')).Count -eq 0 } 10)
+    if (-not $hadData) { Remove-Item $browser.data -Recurse -Force -ErrorAction SilentlyContinue }
 }
 Get-ChildItem ([Environment]::GetFolderPath('Programs')), ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter 'Notas*.lnk' -ErrorAction SilentlyContinue | Remove-Item -Force
+Get-AppxPackage 'localhost-*' | Remove-AppxPackage -ErrorAction SilentlyContinue
 
 # ===== De la Tienda =====
 Dato 'empaquetadas que hay' @(Get-StartApps | Where-Object { $_.AppID -match '!' } | ForEach-Object { "$($_.Name) = $($_.AppID)" })
@@ -225,12 +239,12 @@ foreach ($store in @(@{ uri = 'ms-settings:'; exe = 'SystemSettings.exe'; id = '
     $b = Buttons | Where-Object { $_.icon -match $store.id -or $_.exe -eq $store.exe } | Select-Object -First 1
     if (-not $shown) { Dato "$($store.uri) sin botón" @(Buttons | ForEach-Object { Show $_ }); if ($store.uri -eq 'ms-settings:') { Check 'Ajustes tiene botón' $false }; continue }
     [void](WaitFor { (ButtonOf $b.windows[0]).own_icon } 8); $b = ButtonOf $b.windows[0]
-    Check "$($store.uri) con su nombre y su icono" ($b.name -and $b.name -notmatch 'ApplicationFrameHost' -and $b.own_icon -and $b.exe -ne 'ApplicationFrameHost.exe') ("{0} · {1}" -f $b.exe, (Show $b))
+    Check "$($store.uri) con su nombre y su icono" ($b.name -and $b.name -notmatch 'ApplicationFrameHost' -and $b.own_icon -and $b.app) ("{0} · {1}" -f $b.exe, (Show $b))
     # Minimizada, Windows la suspende y la saca del marco: tiene que seguir siendo ella.
     [void][I]::ShowWindow([IntPtr]$b.windows[0], 6); Start-Sleep -Seconds 6
     Check "$($store.uri) minimizada sigue igual" ((ButtonOf $b.windows[0]).key -eq $b.key -and (ButtonOf $b.windows[0]).exe -eq $b.exe) (Show (ButtonOf $b.windows[0]))
 }
-Shot 'de-la-tienda'
+Shot 'de-la-tienda'; $used = (State).system.usage_today.top_apps | ConvertTo-Json -Compress; Dato 'uso' $used
 Get-Process SystemSettings, SecHealthUI -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # ===== Como shell =====

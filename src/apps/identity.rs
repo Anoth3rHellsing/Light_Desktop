@@ -89,6 +89,16 @@ fn declared_by(app: &AppEntry) -> Option<&str> {
     }
 }
 
+/// Otro perfil del navegador ("Chrome.UserData.Profile1") sigue siendo el navegador.
+fn is_profile(extra: &str) -> bool {
+    extra.get(..9).is_some_and(|dir| dir.eq_ignore_ascii_case("UserData.")) && !extra.contains('_')
+}
+
+/// El sitio de una web abierta como aplicación sin instalar: "chat.ejemplo.es_sala" → "chat.ejemplo.es".
+fn site_of(extra: &str) -> Option<&str> {
+    extra.split_once('_').map(|(site, _)| site).filter(|site| !site.is_empty())
+}
+
 pub fn resolve(catalog: &Catalog, who: &Identity, exe: &str) -> AppRef {
     let by_exe = || if is_host(exe) { None } else { catalog.with_id(&who.path_id).filter(|_| who.script.is_empty()).or_else(|| catalog.by_exe(exe)) };
     let name_if = |other: bool, name: &str| (other && !name.is_empty()).then(|| name.replace(['\\', '/'], "-"));
@@ -111,6 +121,12 @@ pub fn resolve(catalog: &Catalog, who: &Identity, exe: &str) -> AppRef {
         let key = format!("id:{}", who.window.to_lowercase());
         let declared = who.window.clone();
         let owner = by_exe();
+        // Lo que añade al identificador de su programa: así lo hacen los navegadores.
+        let extra = owner.and_then(declared_by).and_then(|own| declared.get(own.len()..)?.strip_prefix('.').filter(|_| declared[..own.len()].eq_ignore_ascii_case(own))).unwrap_or_default();
+        if let Some(app) = owner.filter(|_| is_profile(extra)) {
+            return known(app);
+        }
+        let name = if who.name.is_empty() { site_of(extra).unwrap_or_default().to_string() } else { who.name.clone() };
         // Su programa es de una aplicación con otro identificador (la web de un navegador), o dice
         // cómo se abre ella: no es la del programa.
         let other = !who.command.is_empty() || owner.is_some_and(|app| declared_by(app).is_some());
@@ -119,14 +135,14 @@ pub fn resolve(catalog: &Catalog, who: &Identity, exe: &str) -> AppRef {
             None => AppRef {
                 key,
                 declared,
-                name: who.name.clone(),
                 icon: first([&who.icon, &who.own_icon, exe]),
                 open: match who.command.as_str() {
                     "" if other || who.hosted || exe.is_empty() => None,
                     "" => Some(Opening::App(Launch::Path(exe.to_string()))),
                     command => Some(Opening::Command(command.to_string())),
                 },
-                counted: name_if(other || who.hosted, &who.name),
+                counted: name_if(other || who.hosted, &name),
+                name,
                 ..Default::default()
             },
         };
@@ -368,6 +384,13 @@ mod tests {
         // Sin instalar ni decir nada más: ni nombre ni forma de abrir otra, pero tampoco los del navegador.
         let loose = resolve(&catalog, &Identity { own_icon: "suyo".into(), ..window("Chrome.ejemplo.es") }, CHROME);
         assert_eq!((loose.id.as_deref(), loose.name.as_str(), loose.icon.as_str(), &loose.open), (None, "", "suyo", &None));
+
+        // El sitio sí se sabe por el identificador.
+        let site = resolve(&catalog, &window("Chrome.chat.ejemplo.es_sala.UserData.Profile1"), CHROME);
+        assert_eq!((site.name.as_str(), site.counted.as_deref()), ("chat.ejemplo.es", Some("chat.ejemplo.es")));
+        assert_eq!(resolve(&catalog, &window("Chrome._crx_otra"), CHROME).name, "");
+        // Otro perfil es el mismo navegador.
+        assert_eq!(resolve(&catalog, &window("Chrome.UserData.Profile1"), CHROME), browser);
 
         let told = Identity { name: "Notas".into(), command: "chrome.exe --app-id=xyz".into(), icon: "res:notas.ico,0".into(), ..window("Chrome._crx_xyz") };
         let told = resolve(&catalog, &told, CHROME);
