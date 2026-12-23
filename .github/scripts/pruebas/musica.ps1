@@ -56,6 +56,12 @@ static class Reproductor {
         var op = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); while (op.Status == Windows.Foundation.AsyncStatus.Started) System.Threading.Thread.Sleep(5);
         foreach (var s in op.GetResults().GetSessions()) { var c = s.GetPlaybackInfo().Controls; var t = s.GetTimelineProperties(); Log("cuenta " + s.GetPlaybackInfo().PlaybackStatus + " " + c.IsPlaybackPositionEnabled + " " + (int)t.EndTime.TotalSeconds + " " + (int)t.MaxSeekTime.TotalSeconds + " " + (int)t.Position.TotalSeconds); }
     } catch (Exception e) { Log("ERROR " + e.Message); } }
+    static void Watch() { try {
+        var op = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); while (op.Status == Windows.Foundation.AsyncStatus.Started) System.Threading.Thread.Sleep(5);
+        var m = op.GetResults(); var before = "";
+        for (;;) { string now; try { var all = m.GetSessions(); if (all.Count == 0) now = "sin sesiones"; else { var i = all[0].GetPlaybackInfo(); var c = i.Controls; now = i.PlaybackStatus + " pausa " + c.IsPauseEnabled + " seguir " + c.IsPlayEnabled + " alternar " + c.IsPlayPauseToggleEnabled + " posicion " + c.IsPlaybackPositionEnabled + " fin " + (int)all[0].GetTimelineProperties().MaxSeekTime.TotalSeconds; } } catch (Exception e) { now = "error " + e.GetType().Name; }
+            if (now != before) { Log("vigila " + now); before = now; } System.Threading.Thread.Sleep(3); }
+    } catch (Exception e) { Log("ERROR " + e.Message); } }
     [STAThread] static void Main(string[] a) {
         log = a[0]; var f = new Form { Text = "Reproductor de prueba", StartPosition = FormStartPosition.Manual, Left = 100, Top = 760, Width = 420, Height = 200 };
         var clock = new Timer { Interval = 2000 }; clock.Tick += (x, y) => { if (smtc.PlaybackStatus == MediaPlaybackStatus.Playing) Time(); };
@@ -66,7 +72,7 @@ static class Reproductor {
                 if (e.Button == SystemMediaTransportControlsButton.Pause) { Set(Now()); smtc.PlaybackStatus = MediaPlaybackStatus.Paused; } else if (e.Button == SystemMediaTransportControlsButton.Play) { Set(at); smtc.PlaybackStatus = MediaPlaybackStatus.Playing; System.Threading.ThreadPool.QueueUserWorkItem(z => { foreach (int wait in new[] { 0, 100, 300 }) { System.Threading.Thread.Sleep(wait); Told(); } }); }
                 else { track = (track + (e.Button == SystemMediaTransportControlsButton.Next ? 1 : 3)) % 4; Set(TimeSpan.Zero); Show(); } }));
             smtc.PlaybackPositionChangeRequested += (s, e) => f.BeginInvoke((Action)(() => { Set(e.RequestedPlaybackPosition); Log("mover " + (int)at.TotalSeconds); Time(); }));
-            smtc.PlaybackStatus = MediaPlaybackStatus.Playing; Show(); clock.Start(); Log("publicado"); 
+            smtc.PlaybackStatus = MediaPlaybackStatus.Playing; Show(); clock.Start(); Log("publicado"); new System.Threading.Thread(Watch) { IsBackground = true }.Start(); 
         } catch (Exception e) { Log("ERROR " + e); } };
         Application.Run(f);
     }
@@ -127,9 +133,16 @@ for ($i = 0; $i -lt 40; $i++) {
     $at = if ($i % 4 -lt 2) { $pause } else { @(1700, 22) }; $was = Sounding; $what = if ($was) { 'Pause' } else { 'Play' }; $before = Heard "boton $what"
     [T]::Move($at[0] + 3, $at[1] + 2); [T]::Click($at[0], $at[1])
     $felt = WaitFor { (Sounding) -ne $was } 4; $obeyed = WaitFor { (Heard "boton $what") -gt $before } 4
-    if (-not ($felt -and $obeyed)) { $lost += "$i $what en $($at -join ','): clic $felt, orden $obeyed" }
+    if (-not ($felt -and $obeyed)) { $lost += "$i $what $(Get-Date -Format ss.fff) en $($at -join ','): clic $felt, orden $obeyed" }
 }
+if ($lost) { Dato 'musica-registro' (@(Get-Content $log | Where-Object { $_ -notmatch '^cuenta' } | Select-Object -Last 60) -join ' // ') }
 Check 'musica-ninguna-perdida' ($lost.Count -eq 0) "fallan $($lost.Count) de 40 · $($lost -join ' · ')"
+Dato 'musica-vigila' (@(Get-Content $log | Where-Object { $_ -match '^vigila' } | ForEach-Object { $_ -replace ' @.*' } | Group-Object | ForEach-Object { "$($_.Count)x $($_.Name)" }) -join ' // ')
+# De control: los mismos clics en algo que no tiene que ver, el reloj, que abre y cierra el panel.
+$others = 0
+for ($i = 0; $i -lt 20; $i++) { $was = $null -ne (State).shell.panel.monitor; [T]::Move($clock[0] - 3, $clock[1] + 2); [T]::Click($clock[0], $clock[1]); if (-not (WaitFor { ($null -ne (State).shell.panel.monitor) -ne $was } 4)) { $others++ } }
+Dato 'musica-control' "en el reloj se pierden $others de 20"
+if ($null -ne (State).shell.panel.monitor) { [T]::Tap(0x1B); Start-Sleep -Seconds 1 }
 # En la barra, a la izquierda de los accesos de Windows.
 Check 'musica-barra' ((Press 1700 22 'boton Pause') -and (WaitFor { -not (Sounding) } 8) -and (Press 1700 22 'boton Play')) 'pausa y sigue'
 [void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 2; $bad = Hue @cover; Shot 'musica-sin-caratula'
