@@ -308,6 +308,8 @@ fn main() {
             Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) });
     }
 
+    platform::keep_input(&mut options);
+
     let app_shared = shared.clone();
     let result = eframe::run_native(
         "LightDesktop",

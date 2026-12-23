@@ -1523,6 +1523,29 @@ pub fn launch(launch: &Launch) -> bool {
     }
 }
 
+/// Ver `platform::input`.
+pub fn keep_input(options: &mut eframe::NativeOptions) {
+    use crate::platform::input::{Message, Owed};
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+    options.event_loop_builder = Some(Box::new(|builder| {
+        let mut owed = Owed::default();
+        builder.with_msg_hook(move |msg| unsafe {
+            let msg = &*(msg as *const MSG);
+            let kind = match msg.message {
+                WM_PAINT => Message::Paint,
+                WM_KEYFIRST..=WM_KEYLAST | WM_LBUTTONDOWN..=WM_MOUSELAST => Message::Input,
+                _ => Message::Other,
+            };
+            for (window, flags) in owed.before(kind, id_of(msg.hwnd), Instant::now()).into_iter().zip([RDW_INTERNALPAINT | RDW_UPDATENOW, RDW_UPDATENOW]) {
+                if let Some(window) = window {
+                    let _ = RedrawWindow(Some(hwnd_of(window)), None, None, flags);
+                }
+            }
+            false
+        });
+    }));
+}
+
 pub fn open_path(path: &str) -> bool {
     launch(&Launch::Path(path.to_string()))
 }

@@ -918,3 +918,5 @@ pub fn demo_programs() -> Option<Vec<crate::system::ProcInfo>> {
     optimize_demo()?;
     Some([("Discord.exe", 612), ("Spotify.exe", 388), ("LightDesktop.exe", 70)].map(|(name, mb)| crate::system::ProcInfo { name: name.into(), cpu: 0.0, mem: mb << 20 }).to_vec())
 }
+
+pub fn keep_input(_options: &mut eframe::NativeOptions) {}

@@ -1248,6 +1248,7 @@ dependencies = [
  "tiny_http",
  "windows",
  "windows-core",
+ "winit",
  "winreg",
  "winresource",
 ]
