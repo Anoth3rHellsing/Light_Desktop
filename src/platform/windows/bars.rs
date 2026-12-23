@@ -343,6 +343,7 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
 
         let reveal = layer == BarLayer::Reveal;
         if bar.reveal != reveal {
+            diag(format!("place reveal {} -> {reveal}", bar.reveal));
             // El hilo de ventanas tiene otro plan: mirar el ratón, o dejar de mirarlo.
             notice(crate::platform::notice::PLANS);
             bar.reveal = reveal;
@@ -463,6 +464,18 @@ pub fn bars_astray() -> bool {
 }
 
 /// ¿Hay alguna barra escondida (o recién aparecida) pendiente del ratón?
+fn diag(text: String) {
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut last = LAST.lock();
+    if *last != text {
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("ld-diag.txt")) {
+            use std::io::Write;
+            let _ = writeln!(file, "{} {text}", chrono::Local::now().format("%H:%M:%S%.3f"));
+        }
+        *last = text;
+    }
+}
+
 pub fn reveal_active() -> bool {
     BARS.lock().values().any(|bar| bar.reveal)
 }
@@ -501,6 +514,7 @@ pub fn reveal_tick(delay: Duration) -> bool {
         {
             let mut bars = BARS.lock();
             for bar in bars.values_mut().filter(|bar| bar.reveal) {
+                diag(format!("tick reg {:?} place {} visible {visible} flags {} y {} pressed {pressed} shown {} edge {} topmost {:?}", bar.registered, bar.placement.is_some(), info.flags.0, point.y, bar.shown, bar.edge_since.is_some(), bar.topmost));
                 let (Some(id), Some(place)) = (bar.registered, bar.placement) else { continue };
                 let (left, top, right, bottom) = place.monitor;
                 if bar.shown || bar.edge_since.is_some() {
@@ -543,6 +557,7 @@ pub fn reveal_tick(delay: Duration) -> bool {
         // Sin el candado: estas llamadas esperan a que la ventana (otro hilo) las atienda.
         for (id, rect, edge, show) in &moves {
             slide_bar(hwnd_of(*id), *rect, *edge, *show);
+            diag(format!("slide {show} topmost {} above {}", ex_style(hwnd_of(*id)).contains(WS_EX_TOPMOST), fullscreen_window_above(hwnd_of(*id))));
         }
         if !moves.is_empty() {
             // Si entretanto cambió la situación (el juego se cerró a mitad del movimiento), la

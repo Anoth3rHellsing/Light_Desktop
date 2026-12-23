@@ -115,16 +115,20 @@ function CheckTray([string]$name, [double]$zoom) {
     Stop-Process -Id $p.Id -Force; [T]::Move(960, 700)
 }
 
+$diag = Join-Path $env:TEMP 'ld-diag.txt'
+function Told([string]$name) { Dato "$name, por dentro" (@(Get-Content $diag -ErrorAction SilentlyContinue | Select-Object -Last 14) -join "`n    "); Remove-Item $diag -ErrorAction SilentlyContinue }
+function Icons($act) {
+    $i = Start-Process $tray -ArgumentList "`"$Out\c.txt`"", "`"$Out\s.txt`"" -PassThru
+    [void](WaitFor { $r = "$(Get-Content "$Out\s.txt" -Raw -ErrorAction SilentlyContinue)".Split(' ')[0] -split ','; $r.Count -eq 4 -and [int]$r[1] -lt 60 } 15)
+    $r = [int[]]("$(Get-Content "$Out\s.txt" -Raw)".Split(' ')[0] -split ','); & $act ([int](($r[0] + $r[2]) / 2)) ([int](($r[1] + $r[3]) / 2)); Start-Sleep 1; Stop-Process -Id $i.Id -Force; [T]::Move(960, 700)
+}
+$cfg = @{ bar = @{ tray = $true; own_panel = $true } }
 try {
-    SetText 225
-    StartLightDesktop @{ bar = @{ tray = $true; own_panel = $true } }
-    Probe 'panel propio' $plain 700
-    StartLightDesktop @{ performance = @{ low_end = $false }; bar = @{ tray = $true; own_panel = $true; show_metrics = $false }; desktop = @{ widgets = @{ system = $false } } }
-    Probe 'como en la otra' $plain 0
-    CheckTray 'a' 1.5; Probe 'tras los clics' $plain 0; Start-Sleep -Seconds 5; Probe 'cinco segundos después' $plain 700
-    StartLightDesktop @{ bar = @{ tray = $true } }
-    $i = Start-Process $tray -ArgumentList "`"$Out\c.txt`"", "`"$Out\s.txt`"" -PassThru; Start-Sleep -Seconds 4; Stop-Process -Id $i.Id -Force
-    Probe 'iconos sin pulsar' $plain 0; [T]::Click(960, 700); Probe 'un clic en el escritorio' $plain 0
-    CheckTray 'b' 1.5; Probe 'tras los clics, de serie' $plain 0
+    SetText 100
+    StartLightDesktop $cfg; Icons { param($x, $y) [T]::Move($x, $y) }; Probe 'solo por encima' $plain 700; Told 'solo por encima'
+    Icons { param($x, $y) [T]::Click($x, $y) }; Probe 'izquierdo' $plain 700; Told 'izquierdo'
+    StartLightDesktop $cfg; Icons { param($x, $y) [T]::RightClick($x, $y) }; Probe 'derecho' $plain 700; Told 'derecho'
+    StartLightDesktop $cfg; [T]::Click(1000, 22); [T]::Move(960, 700); Probe 'hueco de la barra' $plain 700; Told 'hueco de la barra'
+    StartLightDesktop $cfg; [T]::Click(1870, 22); Start-Sleep 2; [T]::Tap(0x1B); Start-Sleep 1; [T]::Move(960, 700); Probe 'reloj' $plain 700; Told 'reloj'
 } catch { Broken $_ } finally { RestoreText }
 Finish
