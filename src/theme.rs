@@ -58,6 +58,29 @@ const GRAPHITE: Palette = Palette {
     line_hi: 0.24,
 };
 
+/// Con un tema de contraste de Windows: negro, blanco y líneas que se ven, sin nada translúcido.
+const CONTRAST: Palette = Palette {
+    bg0: Color32::BLACK,
+    bg1: Color32::BLACK,
+    panel: Color32::BLACK,
+    panel_hi: Color32::from_rgb(44, 44, 44),
+    text: Color32::WHITE,
+    text_dim: Color32::from_rgb(236, 236, 236),
+    text_faint: Color32::from_rgb(212, 212, 212),
+    line: 0.55,
+    line_hi: 0.85,
+};
+
+static HIGH_CONTRAST: AtomicBool = AtomicBool::new(false);
+
+pub fn high_contrast() -> bool {
+    HIGH_CONTRAST.load(Ordering::Relaxed)
+}
+
+pub fn set_high_contrast(on: bool) {
+    HIGH_CONTRAST.store(on, Ordering::Relaxed);
+}
+
 /// Estilo en uso. Lo fija la ventana principal al empezar cada fotograma.
 static STYLE: AtomicU8 = AtomicU8::new(0);
 
@@ -109,6 +132,10 @@ pub fn set_style(style: UiStyle) {
 }
 
 pub fn style() -> UiStyle {
+    // El alto contraste se dibuja como Grafito: opaco y con líneas.
+    if high_contrast() {
+        return UiStyle::Graphite;
+    }
     match STYLE.load(Ordering::Relaxed) {
         1 => UiStyle::Glass,
         2 => UiStyle::Graphite,
@@ -125,7 +152,7 @@ pub fn palette_of(style: UiStyle) -> &'static Palette {
 }
 
 pub fn palette() -> &'static Palette {
-    palette_of(style())
+    if high_contrast() { &CONTRAST } else { palette_of(style()) }
 }
 
 pub fn bg0() -> Color32 {
@@ -221,6 +248,7 @@ pub fn backdrop_tint() -> Color32 {
 pub fn backdrop_tint_of(style: UiStyle) -> Color32 {
     match style {
         UiStyle::Glass => Color32::from_rgb(15, 31, 60),
+        _ if high_contrast() => Color32::BLACK,
         _ => palette_of(style).bg0,
     }
 }
@@ -419,5 +447,7 @@ mod tests {
             assert!(contrast(p.text_dim, p.panel) >= 4.5, "{style:?}: texto secundario");
             assert!(contrast(p.text_faint, p.panel) >= 4.5, "{style:?}: texto tenue");
         }
+        // 7 es lo que pide el nivel más exigente.
+        assert!(contrast(CONTRAST.text, CONTRAST.panel_hi) >= 7.0 && contrast(CONTRAST.text_faint, CONTRAST.panel_hi) >= 7.0);
     }
 }

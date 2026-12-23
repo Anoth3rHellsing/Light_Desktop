@@ -663,6 +663,20 @@ fn tab_library(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, 
     let title_rect = components::text_fit(&p, pos2(grid_area.left(), grid_area.top() + 16.0), Align2::LEFT_CENTER, grid_area.width() * 0.62, &title, theme::display(26.0), theme::text());
     components::text_fit(&p, pos2(title_rect.right() + 14.0, grid_area.top() + 20.0), Align2::LEFT_CENTER, grid_area.right() - title_rect.right() - 14.0, &subtitle, theme::body(12.5), theme::text_dim());
 
+    if in_search {
+        // El foco no sale del buscador: quien no ve la pantalla necesita oír qué ha salido.
+        let first = match &state.first_result {
+            Some(First::Answer(a)) => a.value.clone(),
+            Some(First::App(id)) => tiles.iter().find(|t| t.id == *id).map(|t| t.name.clone()).unwrap_or_default(),
+            Some(First::Hit(hit)) => hit.title.clone(),
+            None if busy => String::new(),
+            None => "Nada coincide".to_string(),
+        };
+        let told = ui.interact(title_rect, ui.scope_id().with("resultado"), Sense::hover());
+        named(&told, Role::Status, if subtitle.is_empty() { first } else { format!("{first}. {subtitle}") });
+        ui.ctx().accesskit_node_builder(told.id, |node| node.set_live(egui::accesskit::Live::Polite));
+    }
+
     let scroll_rect = Rect::from_min_max(pos2(grid_area.left(), grid_area.top() + 46.0), grid_area.max);
     if count == 0 {
         let scanning = shared.catalog.read().scanning;
@@ -1255,7 +1269,7 @@ fn toolkit_panel(ui: &mut egui::Ui, shared: &Arc<Shared>, rect: Rect, accent: Co
         shared.open_toolkit();
     }
     let room = rect.right() - 22.0 - button.right() - 12.0;
-    let hint = if room > 122.0 { "Pide administrador" } else { "Con permiso" };
+    let hint = if room > 122.0 { "Pide administrador" } else { "Pide permiso" };
     if room > 70.0 {
         components::text_fit(&p, pos2(button.right() + 12.0, button.center().y), Align2::LEFT_CENTER, room, hint, theme::body(12.0), theme::text_faint());
     }
@@ -1856,6 +1870,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
             ui.add(egui::TextEdit::singleline(&mut state.search).id(search_id()).hint_text(hint).frame(egui::Frame::NONE).desired_width(f32::INFINITY).font(theme::body(14.0)).align(egui::Align2::LEFT_CENTER).min_size(vec2(0.0, field.height())))
         })
         .inner;
+    ctx.accesskit_node_builder(search_id(), |node| node.set_label("Buscar aplicaciones, archivos y ajustes"));
     if focus_search {
         response.request_focus();
     }

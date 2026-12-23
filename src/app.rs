@@ -25,7 +25,7 @@ pub struct LightDesktopApp {
     menu: Arc<Mutex<bar_menu::MenuUi>>,
     clipboard: Arc<Mutex<clipboard::ClipboardUi>>,
     last_maintenance: Instant,
-    styled: Option<(crate::config::Accent, crate::config::UiStyle, bool)>,
+    styled: Option<(crate::config::Accent, crate::config::UiStyle, bool, bool)>,
     bar_hidden: bool,
     /// Barras secundarias que tienen hueco reservado en pantalla.
     placed_bars: usize,
@@ -35,6 +35,7 @@ pub struct LightDesktopApp {
     removable: Option<Vec<String>>,
     /// `--no-shell`: no toca la barra de Windows ni reserva espacio (pruebas).
     touch_shell: bool,
+    launcher_was_open: bool,
     /// Modo shell: la capa de escritorio ya es la ventana de shell de la sesión.
     shell_claimed: bool,
     /// Modo shell: ya se avisó a Winlogon de que el escritorio está listo.
@@ -45,6 +46,10 @@ impl LightDesktopApp {
     pub fn new(cc: &eframe::CreationContext<'_>, shared: Arc<Shared>, touch_shell: bool) -> Self {
         shared.set_ctx(cc.egui_ctx.clone());
         theme::install_fonts(&cc.egui_ctx);
+        theme::set_high_contrast(platform::high_contrast());
+        cc.egui_ctx.add_plugin(crate::ui::access::Access::default());
+        let director = shared.clone();
+        platform::reader_wake(move || director.repaint_of(launcher_viewport()));
         if let Some(render) = &cc.wgpu_render_state {
             theme::set_software_drawing(render.adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu);
         }
@@ -68,6 +73,7 @@ impl LightDesktopApp {
             tray_retry_at: Instant::now(),
             removable: None,
             touch_shell,
+            launcher_was_open: false,
             shell_claimed: false,
             shell_ready: false,
         }
@@ -88,6 +94,7 @@ impl LightDesktopApp {
             return;
         }
         self.last_maintenance = Instant::now();
+        theme::set_high_contrast(platform::high_contrast());
         let bar_cfg = self.shared.view_config().bar;
 
         let bars = if !bar_cfg.enabled {
@@ -221,7 +228,7 @@ impl eframe::App for LightDesktopApp {
         }
         // El estilo visual se fija antes de dibujar nada: todas las ventanas leen la misma paleta.
         let cfg = self.shared.view_config();
-        let look = (cfg.accent, cfg.style, cfg.performance.low_end);
+        let look = (cfg.accent, cfg.style, cfg.performance.low_end, theme::high_contrast());
         theme::set_style(look.1);
         theme::set_low_end(look.2);
         if self.styled != Some(look) {
@@ -473,6 +480,10 @@ impl eframe::App for LightDesktopApp {
             let ui_state = self.shared.ui.lock();
             (ui_state.launcher_open, ui_state.launcher_monitor.min(monitors.len() - 1))
         };
+        if launcher_open && !std::mem::replace(&mut self.launcher_was_open, launcher_open) {
+            crate::ui::access::refresh();
+        }
+        self.launcher_was_open = launcher_open;
         if launcher_open {
             let (pos, size) = monitor_geometry(&monitors[launcher_monitor]);
             let shared = self.shared.clone();

@@ -40,6 +40,7 @@ mod keyboard;
 mod net;
 mod panel;
 mod quick;
+mod reader;
 mod shellmode;
 mod taskband;
 mod tray;
@@ -56,6 +57,7 @@ use keyboard::send_chord;
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use panel::*;
 pub use quick::*;
+pub use reader::{reader_active, reader_requests, reader_update, reader_wake};
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
@@ -564,6 +566,22 @@ pub fn animations_enabled() -> bool {
         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
     }
     on.as_bool()
+}
+
+/// Tamaño del texto (Accesibilidad › Tamaño del texto), en tanto por ciento: de 100 a 225.
+pub fn text_scale() -> u32 {
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Accessibility");
+    key.and_then(|key| key.get_value("TextScaleFactor")).unwrap_or(100)
+}
+
+/// ¿Está puesto un tema de contraste (Accesibilidad › Temas de contraste)?
+pub fn high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    let mut info = HIGHCONTRASTW { cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETHIGHCONTRAST, info.cbSize, Some(&mut info as *mut _ as *mut c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    info.dwFlags.contains(HCF_HIGHCONTRASTON)
 }
 
 /// Zona de trabajo actual de cada monitor, en píxeles: `[izquierda, arriba, derecha, abajo]`.
@@ -1075,6 +1093,7 @@ pub fn place_launcher(monitor: &Monitor) -> bool {
         let Some(hwnd) = own_window(LAUNCHER_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         square_corners(hwnd);
+        reader::attach(hwnd);
         let monitor = rect_of(monitor);
         let _ = SetWindowPos(
             hwnd,
