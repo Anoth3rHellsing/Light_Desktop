@@ -146,7 +146,8 @@ function CheckPixels([string]$name) {
 function Idle([string]$name) {
     $p = Get-Process LightDesktop | Sort-Object CPU | Select-Object -Last 1; $cpu = $p.TotalProcessorTime.TotalMilliseconds; $was = (State).ui
     Start-Sleep -Seconds 3; $p.Refresh(); $now = (State).ui
-    Dato "$name en reposo, 3 s" "$([math]::Round($p.TotalProcessorTime.TotalMilliseconds - $cpu)) ms de CPU · dibujos: barra $($now.frames - $was.frames), fondos $($now.desktop_frames - $was.desktop_frames)"
+    $spent = [math]::Round($p.TotalProcessorTime.TotalMilliseconds - $cpu)
+    Check "$name-en-reposo" ($spent -lt 2500) "en 3 s, $spent ms de CPU · dibujos: barra $($now.frames - $was.frames), fondos $($now.desktop_frames - $was.desktop_frames)"
 }
 
 $order = Join-Path $Out 'orden.txt'; Set-Content $order 'normal'
@@ -159,7 +160,7 @@ $second = Start-Process $app -ArgumentList "`"$order.no`"", '"otra ventana"' -Pa
 Mark 'arranca LightDesktop'
 StartLightDesktop @{ bar = @{ all_monitors = $true; own_panel = $true } }
 foreach ($w in @{ id = 'ci'; title = 'Compilación'; source = 'CI'; kind = 'progress'; progress = 0.6 }, @{ id = 'n'; title = 'Pedidos'; kind = 'metric'; value = 128 }) { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/widget" -Method Post -ContentType 'application/json' -Body ($w | ConvertTo-Json) | Out-Null }
-CheckPlaces 'tres-monitores'; CheckPixels 'tres-monitores'; Idle 'tres-monitores'
+CheckPlaces 'tres-monitores'; CheckPixels 'tres-monitores'; Start-Sleep -Seconds 4; Idle 'tres-monitores'
 ShotAll 'tres-monitores' -Each
 
 # --- Una ventana maximizada llega justo hasta la barra ---
@@ -185,7 +186,7 @@ function Gone([string]$title) { WaitFor { -not [T]::Seen($title) } 6 }
 function Blank([string]$title) {
     $r = RectOf $title; if (-not $r) { return }
     $bmp = [System.Drawing.Bitmap]::new(1, 1); $g = [System.Drawing.Graphics]::FromImage($bmp)
-    try { foreach ($at in @(($r[0] + 8), ($r[1] + 8)), @(($r[2] - 8), ($r[1] + 8)), @(($r[0] + 8), ($r[3] - 8))) { $g.CopyFromScreen($at[0], $at[1], 0, 0, $bmp.Size); $c = $bmp.GetPixel(0, 0); if ($c.R + $c.G + $c.B -gt 720) { $script:blank += $title; return } } } catch { } finally { $g.Dispose(); $bmp.Dispose() }
+    try { foreach ($at in @(($r[0] + [int](($r[2] - $r[0]) * 0.6)), ($r[1] + 8)), @(($r[2] - 8), ($r[1] + 8)), @(($r[0] + 8), ($r[3] - 8))) { $g.CopyFromScreen($at[0], $at[1], 0, 0, $bmp.Size); $c = $bmp.GetPixel(0, 0); if ($c.R + $c.G + $c.B -gt 480) { $script:blank += $title; return } } } catch { } finally { $g.Dispose(); $bmp.Dispose() }
 }
 function CheckWindows([string]$name) {
     $sizes = @{}; $script:blank = @()

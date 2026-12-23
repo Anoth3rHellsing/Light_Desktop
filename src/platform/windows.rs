@@ -283,18 +283,28 @@ unsafe fn ensure_ex_style(hwnd: HWND, wanted: WINDOW_EX_STYLE) {
     }
 }
 
-/// Todo es interior: la biblioteca de ventanas deja fuera la fila de arriba, para que haya sombra, y
-/// Windows la pinta clara.
-unsafe extern "system" fn bare_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    if msg == WM_NCCALCSIZE && wparam.0 != 0 {
-        return LRESULT(0);
-    }
-    DefSubclassProc(hwnd, msg, wparam, lparam)
-}
-
 /// La biblioteca de ventanas deja a todas el estilo de las que tienen título, y Windows les dibuja un
 /// borde (de un píxel, o de dos con la pantalla al 150 %): en lo que llega hasta el canto del monitor
-/// se veía un marco alrededor. Lo repone al cambiar la ventana, así que se mira cada vez.
+/// se veía un marco alrededor. Aquí se le quita, no se le deja volver y nada pinta uno por su cuenta.
+unsafe extern "system" fn bare_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    match msg {
+        // Todo es interior: si no, la fila de arriba queda fuera, para que haya sombra, y se ve clara.
+        WM_NCCALCSIZE if wparam.0 != 0 => LRESULT(0),
+        WM_NCPAINT => LRESULT(0),
+        // Con -1, Windows cambia de activa a inactiva sin repintar el título.
+        WM_NCACTIVATE => DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)),
+        WM_STYLECHANGING if wparam.0 as i32 == GWL_STYLE.0 => {
+            let result = DefSubclassProc(hwnd, msg, wparam, lparam);
+            if let Some(change) = (lparam.0 as *mut STYLESTRUCT).as_mut() {
+                change.styleNew &= !WS_CAPTION.0;
+            }
+            result
+        }
+        _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+    }
+}
+
+/// Sin marco ninguno, para lo que ocupa hasta el canto del monitor (ver `bare_proc`).
 unsafe fn bare(hwnd: HWND) {
     let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     let plain = style & !(WS_CAPTION.0 as isize);
