@@ -630,7 +630,8 @@ unsafe fn check_gap(bar: &mut BarState, placement: &BarPlacement, bounds: &RECT)
         return;
     }
     let native = if placement.native_hidden { native_height(bounds) } else { 0 };
-    let (ours, theirs) = gap_faults(&work_area_of(*bounds), bounds, &bar.rect, placement.edge == ABE_TOP, native);
+    let (work, top) = (work_area_of(*bounds), placement.edge == ABE_TOP);
+    let (ours, theirs) = gap_faults(&work, bounds, &bar.rect, top, native);
     if bar.fixes.0 != Some(*placement) {
         bar.fixes = (Some(*placement), 0);
     }
@@ -642,11 +643,10 @@ unsafe fn check_gap(bar: &mut BarState, placement: &BarPlacement, bounds: &RECT)
     bar.fixes.1 += 1;
     bar.checks = Some((0, next));
     if theirs {
-        // Pedirle lo que ya cree tener no hace nada: primero, lo contrario.
-        if taskbar_autohide() {
-            set_taskbar_autohide(false);
-        }
-        set_taskbar_autohide(true);
+        // Quitarle y ponerle «ocultar automáticamente» también lo arregla, pero con varios monitores
+        // Explorer saca un mensaje («ya hay una barra oculta en ese lado»).
+        let free = if top { RECT { bottom: bounds.bottom, ..work } } else { RECT { top: bounds.top, ..work } };
+        set_work_area(*bounds, free);
     }
     if ours {
         // Se borra de la lista y en la próxima vuelta se apunta otra vez.
@@ -1503,6 +1503,16 @@ pub fn bring_window(hwnd: isize) {
     let already = unsafe { GetForegroundWindow() == hwnd_of(hwnd) && !IsIconic(hwnd_of(hwnd)).as_bool() };
     if !already {
         activate_window(hwnd);
+    }
+}
+
+/// Lleva a su sitio una ventana que aún no se ve. La biblioteca la crea con la escala del monitor
+/// principal: en otro, salía un momento donde no era y con otro tamaño.
+pub fn stage_window(title: &str, at: [i32; 4]) {
+    unsafe {
+        if let Some(hwnd) = own_window(title) {
+            put(hwnd, HWND_TOPMOST, at, SWP_NOACTIVATE);
+        }
     }
 }
 

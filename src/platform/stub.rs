@@ -613,6 +613,8 @@ pub fn work_areas() -> Vec<[i32; 4]> {
 pub fn docked_bars() -> Vec<(u32, [i32; 4])> {
     Vec::new()
 }
+pub fn stage_window(_title: &str, _at: [i32; 4]) {}
+
 pub fn bars_settling() -> bool {
     false
 }

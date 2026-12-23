@@ -24,6 +24,12 @@ public static class S {
         EnumWindows((h, l) => { if (IsWindowVisible(h)) { var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); var t = s.ToString(); if (t.StartsWith("LightDesktop") || t == "ventana de prueba" || t == "otra ventana") list.Add(t + "|" + (long)h); } return true; }, IntPtr.Zero);
         return list.ToArray();
     }
+    // Mensajes de Windows en pantalla («ya hay una barra oculta en ese lado»): nadie los ha pedido.
+    public static string[] Messages() {
+        var list = new List<string>();
+        EnumWindows((h, l) => { var s = new System.Text.StringBuilder(200); GetClassNameW(h, s, 200); if (s.ToString() == "#32770" && IsWindowVisible(h)) { GetWindowTextW(h, s, 200); list.Add("«" + s + "»"); } return true; }, IntPtr.Zero);
+        return list.ToArray();
+    }
     public static string Front() { var s = new System.Text.StringBuilder(200); GetWindowTextW(GetForegroundWindow(), s, 200); return s.ToString(); }
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     public static void Send(IntPtr h, int x, int y, int w, int hh) { ShowWindow(h, 9); SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x14); }
@@ -121,6 +127,7 @@ function CheckPlaces([string]$name, [int]$seconds = 20) {
     if ($took -gt 2500 -or -not $ok) { Dato "$name, barras de Windows" ([S]::Trays()) }
     # Y que se quede así.
     Start-Sleep -Milliseconds 1200; $wrong = @(Wrong)
+    $messages = @([S]::Messages()); if ($messages) { Check "$name-sin-mensajes" $false "mensajes de Windows en pantalla: $($messages -join ', ')" }
     Check $name ($ok -and -not $wrong) $(if ($wrong) { $wrong -join ' · ' } else { "en su sitio en $took ms" })
     ShotAll $name
 }
@@ -206,8 +213,14 @@ function Closes([string]$name, [string]$title) {
 # ¿Se ve en blanco? Recién abierta, una ventana sin dibujar todavía lo estaría.
 function Blank([string]$title) {
     $r = RectOf $title; if (-not $r) { return }
-    $bmp = [System.Drawing.Bitmap]::new(1, 1); $g = [System.Drawing.Graphics]::FromImage($bmp)
-    try { foreach ($at in @(($r[0] + [int](($r[2] - $r[0]) * 0.6)), ($r[1] + 8)), @(($r[2] - 8), ($r[1] + 8)), @(($r[0] + 8), ($r[3] - 8))) { $g.CopyFromScreen($at[0], $at[1], 0, 0, $bmp.Size); $c = $bmp.GetPixel(0, 0); if ($c.R + $c.G + $c.B -gt 480) { $script:blank += $title; return } } } catch { } finally { $g.Dispose(); $bmp.Dispose() }
+    $w = $r[2] - $r[0]; $h = $r[3] - $r[1]; $bmp = [System.Drawing.Bitmap]::new($w, $h); $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.CopyFromScreen($r[0], $r[1], 0, 0, $bmp.Size)
+        foreach ($at in @([int]($w * 0.6), 8), @(($w - 8), 8), @(8, ($h - 8))) {
+            $c = $bmp.GetPixel($at[0], $at[1]); if ($c.R + $c.G + $c.B -le 480) { continue }
+            $script:blank += "$title en $($at -join ',') de $($r -join ',')"; $bmp.Save((Join-Path $Out "blanco-$(@($script:blank).Count)-$($title -replace '\W', '-').png")); return
+        }
+    } catch { } finally { $g.Dispose(); $bmp.Dispose() }
 }
 function CheckWindows([string]$name) {
     $sizes = @{}; $script:blank = @()

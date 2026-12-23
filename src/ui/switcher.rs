@@ -105,8 +105,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
         Some(s) => (s.windows.clone(), s.index, s.monitor, s.pinned, s.opened),
         None => return platform::hide_switcher(),
     };
+    // En píxeles de verdad: con pantallas de distinta escala, los puntos lógicos no bastan.
+    let place = || {
+        let monitors = shared.shell.read().monitors.clone();
+        let monitor = monitors.get(monitor).or(monitors.first()).cloned().unwrap_or_else(Monitor::fallback);
+        let at = geometry(windows.len(), &monitor);
+        [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * monitor.scale).round() as i32)
+    };
     if state.placed != Some(opened) && !platform::switcher_shown() && state.waited < 20 {
         state.waited += 1;
+        platform::stage_window(SWITCHER_TITLE, place());
         ctx.request_repaint();
     } else if state.placed != Some(opened) {
         state.waited = 0;
@@ -116,11 +124,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
             state.retaken = (Some(opened), 0);
             state.shown = None;
         }
-        // En píxeles de verdad: con pantallas de distinta escala, los puntos lógicos no bastan.
-        let monitors = shared.shell.read().monitors.clone();
-        let monitor = monitors.get(monitor).or(monitors.first()).cloned().unwrap_or_else(Monitor::fallback);
-        let at = geometry(windows.len(), &monitor);
-        let at = [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * monitor.scale).round() as i32);
+        let at = place();
         if pinned {
             platform::mouse_pressed(); // solo cuentan los clics de ahora en adelante
         }
