@@ -73,9 +73,11 @@ fn main() {
         Some("hook") => std::process::exit(mcp::client::run_hook()),
         // El guardián del modo shell: solo espera. Va antes de cargar nada más.
         Some("--shell-guard") => {
-            let code = args.get(1).and_then(|pid| pid.parse().ok()).map_or(2, shell::run_guard);
+            let code = args.get(1).and_then(|pid| pid.parse().ok()).map_or(2, |pid| shell::run_guard(pid, has(shell::TRIAL)));
             std::process::exit(code);
         }
+        // El relevo de Explorer a LightDesktop al probar el modo shell desde Ajustes.
+        Some("--shell-try") => std::process::exit(shell::run_try(args.get(1).and_then(|pid| pid.parse().ok()))),
         _ => {}
     }
 
@@ -247,7 +249,8 @@ fn main() {
     // vale si la sesión no tiene ya uno: con Explorer en marcha se sigue como siempre, encima.
     let shell_mode = has("--shell") && touch_shell && !platform::shell_window_exists();
     platform::set_shell_mode(shell_mode);
-    if shell_mode && !shell::begin() {
+    let trial = shell_mode && has(shell::TRIAL);
+    if shell_mode && !shell::begin(trial) {
         // Los arranques anteriores no aguantaron: Explorer ya tiene el mando.
         std::process::exit(shell::EXIT_CODE);
     }
@@ -279,6 +282,11 @@ fn main() {
         workers::seed_demo(&shared);
     }
     workers::spawn_all(&shared);
+    if trial {
+        shared.toast("LightDesktop hace ahora de Windows Explorer", "Es solo una prueba. Para volver: Ctrl+Alt+Mayús+E.", widgets::ToastLevel::Info, 20, None);
+    }
+    let ending = shared.clone();
+    platform::watch_session_end(move || shell::on_session_end(&ending));
     // `--open <pestaña>`: arranca con el Director abierto (capturas y accesos directos).
     if let Some(name) = args.iter().position(|a| a == "--open").and_then(|i| args.get(i + 1)) {
         let tab = state::Tab::parse(&name.to_lowercase()).unwrap_or(state::Tab::Director);

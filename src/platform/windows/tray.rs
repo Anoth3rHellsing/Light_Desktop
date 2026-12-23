@@ -390,7 +390,11 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                             }
                         }
                         // Barras acopladas (la nuestra incluida): eso lo sigue llevando Explorer.
+                        // Sin él, nosotros.
                         wire::COPYDATA_APPBAR => {
+                            if crate::platform::is_shell() {
+                                return appbars::answer(hwnd, bytes).unwrap_or_default();
+                            }
                             if let Some(result) = forward_own_appbar(wparam, data.dwData, bytes) {
                                 return result;
                             }
@@ -400,6 +404,17 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam
                 }
             }
             forward(hwnd, msg, wparam, lparam)
+        }
+        appbars::WM_APPLY_DOCKED => {
+            appbars::apply(wparam.0 as u32);
+            LRESULT(0)
+        }
+        WM_DISPLAYCHANGE => {
+            if crate::platform::is_shell() {
+                appbars::display_changed();
+                changed();
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_TIMER => {
             if wparam.0 == TIMER_KEEP_ON_TOP {
@@ -674,6 +689,9 @@ fn send_events(id: u64, events: impl FnOnce(u32) -> Vec<u32>) {
 
 /// Retira los iconos cuyos programas ya no existen. Barato: se puede llamar cada pocos segundos.
 pub fn tray_prune() {
+    if crate::platform::is_shell() {
+        unsafe { appbars::prune() };
+    }
     let entries: Vec<(u64, u32)> = HOST.lock().as_ref().map_or_else(Vec::new, |h| h.model.entries().iter().map(|e| (e.id, e.hwnd)).collect());
     let dead: Vec<u64> = entries
         .into_iter()

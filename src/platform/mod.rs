@@ -33,6 +33,7 @@ pub struct IconImage {
     pub rgba: Vec<u8>,
 }
 
+pub mod docked;
 pub mod jump_files;
 pub mod taskband_wire;
 pub mod tray_wire;

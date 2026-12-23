@@ -328,6 +328,49 @@ pub fn appbar_shared(bytes: &[u8]) -> Option<(u64, u32)> {
     (shared != 0).then_some((shared, pid))
 }
 
+/// Una petición de barra acoplada ya leída.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AppbarRequest {
+    /// `ABM_*`.
+    pub message: u32,
+    pub hwnd: u32,
+    pub callback: u32,
+    pub edge: u32,
+    pub rect: [i32; 4],
+    pub param: i64,
+}
+
+pub fn parse_appbar(bytes: &[u8]) -> Option<AppbarRequest> {
+    if bytes.len() != APPBAR_MESSAGE_SIZE {
+        return None;
+    }
+    Some(AppbarRequest { message: u32_at(bytes, 40), ..parse_appbar_data(bytes) })
+}
+
+/// Lo que hay dentro del APPBARDATA de 40 bytes, venga en el mensaje o en la memoria compartida.
+fn parse_appbar_data(bytes: &[u8]) -> AppbarRequest {
+    let side = |i: usize| u32_at(bytes, 16 + i * 4) as i32;
+    AppbarRequest {
+        message: 0,
+        hwnd: u32_at(bytes, 4),
+        callback: u32_at(bytes, 8),
+        edge: u32_at(bytes, 12),
+        rect: [side(0), side(1), side(2), side(3)],
+        param: (u32_at(bytes, 32) as u64 | (u32_at(bytes, 36) as u64) << 32) as i64,
+    }
+}
+
+/// Escribe la respuesta (borde y rectángulo) sobre el APPBARDATA de la memoria compartida.
+pub fn write_appbar_answer(shared: &mut [u8], edge: u32, rect: [i32; 4]) {
+    if shared.len() < APPBAR_SHARED_SIZE {
+        return;
+    }
+    shared[12..16].copy_from_slice(&edge.to_le_bytes());
+    for (i, side) in rect.iter().enumerate() {
+        shared[16 + i * 4..20 + i * 4].copy_from_slice(&side.to_le_bytes());
+    }
+}
+
 /// El mismo mensaje apuntando a otra memoria compartida, válida en el proceso `pid`.
 pub fn appbar_with_shared(bytes: &[u8], shared: u64, pid: u32) -> Vec<u8> {
     let mut message = bytes.to_vec();
@@ -364,6 +407,25 @@ mod appbar_tests {
         // El resto del mensaje no cambia.
         assert_eq!(patched[..48], message[..48]);
         assert_eq!(patched[60..], message[60..]);
+    }
+
+    #[test]
+    fn reads_a_request_and_writes_the_answer() {
+        let mut message = sample(0xc0cc, 3996);
+        message[8..12].copy_from_slice(&0x8001u32.to_le_bytes());
+        for (i, side) in [-10i32, 0, 1920, 30].iter().enumerate() {
+            message[16 + i * 4..20 + i * 4].copy_from_slice(&side.to_le_bytes());
+        }
+        message[32..40].copy_from_slice(&(-1i64).to_le_bytes());
+        let request = parse_appbar(&message).unwrap();
+        assert_eq!(request, AppbarRequest { message: 2, hwnd: 0x0009_001a, callback: 0x8001, edge: 1, rect: [-10, 0, 1920, 30], param: -1 });
+        assert_eq!(parse_appbar(&message[..63]), None);
+
+        let mut shared = message[..APPBAR_SHARED_SIZE].to_vec();
+        write_appbar_answer(&mut shared, 3, [-5, 44, 1900, 74]);
+        let answer = parse_appbar_data(&shared);
+        assert_eq!((answer.hwnd, answer.edge, answer.rect, answer.param), (0x0009_001a, 3, [-5, 44, 1900, 74], -1));
+        write_appbar_answer(&mut shared[..10], 0, [0; 4]);
     }
 
     #[test]

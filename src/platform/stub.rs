@@ -479,6 +479,10 @@ pub fn animations_enabled() -> bool {
 pub fn work_areas() -> Vec<[i32; 4]> {
     monitors().iter().map(|m| [m.x, m.y, m.x + m.width, m.y + m.height]).collect()
 }
+pub fn docked_bars() -> Vec<(u32, [i32; 4])> {
+    Vec::new()
+}
+pub fn docked_fullscreen(_monitor: Option<&Monitor>) {}
 pub fn run_dialog() {
     preview_note("preview-actions.log", "run");
 }
@@ -643,6 +647,11 @@ pub fn claim_shell_window() -> bool {
     true
 }
 pub fn signal_shell_ready() {}
+pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static) {}
+/// `LD_PREVIEW_EXPLORER_STAYS`: como si Explorer no quisiera cerrarse.
+pub fn close_explorer(_timeout: std::time::Duration) -> bool {
+    std::env::var("LD_PREVIEW_EXPLORER_STAYS").is_err()
+}
 pub fn session_ending() -> bool {
     false
 }

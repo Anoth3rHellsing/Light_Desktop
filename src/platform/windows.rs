@@ -29,6 +29,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 mod admin;
+mod appbars;
 mod drag;
 mod facts;
 mod gpu;
@@ -37,10 +38,12 @@ mod jumplist;
 mod net;
 mod panel;
 mod quick;
+mod session;
 mod shellmode;
 mod taskband;
 mod tray;
 pub use admin::{create_admin_dir, is_elevated, is_own_run, own_by_admins, powershell_reader, run_admin, run_admin_job, run_powershell_admin, run_script_admin, toolkit_dir, user_sid, AdminJob, Signal};
+pub use appbars::{docked_bars, docked_fullscreen};
 pub use drag::{drag_over, watch_drags};
 pub use facts::*;
 pub use gpu::GpuProbe;
@@ -49,6 +52,7 @@ pub use jumplist::{jump_list, jump_open};
 pub use net::{http_get, set_update_token, update_token, wait_for_exit};
 pub use panel::*;
 pub use quick::*;
+pub use session::{close_explorer, watch_session_end};
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
@@ -516,20 +520,16 @@ unsafe fn set_work_area(monitor: RECT, mut area: RECT) -> bool {
 unsafe fn reserve_work_area(placement: &BarPlacement) {
     let (left, top, right, bottom) = placement.monitor;
     let monitor = RECT { left, top, right, bottom };
-    let mut area = monitor;
-    if placement.edge == ABE_TOP {
-        area.top += placement.height;
-    } else {
-        area.bottom -= placement.height;
-    }
+    let area = appbars::set_own(&monitor, Some((placement.edge, placement.height)));
     set_work_area(monitor, area);
 }
 
-/// Devuelve al monitor su pantalla entera (la barra se va o LightDesktop se cierra).
+/// Devuelve al monitor el sitio de nuestra barra (se va o LightDesktop se cierra).
 unsafe fn free_work_area(placement: &BarPlacement) {
     let (left, top, right, bottom) = placement.monitor;
     let monitor = RECT { left, top, right, bottom };
-    set_work_area(monitor, monitor);
+    let area = appbars::set_own(&monitor, None);
+    set_work_area(monitor, area);
 }
 
 /// Cede el equipo al juego: este proceso pasa a prioridad baja de CPU y de memoria y a los
