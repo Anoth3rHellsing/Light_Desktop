@@ -231,10 +231,11 @@ fn glyph(p: &Painter, glyph: Glyph, c: Pos2, size: f32, color: Color32) {
     }
 }
 
-/// Un botón redondo (recto en Grafito). El principal va relleno.
+/// Un botón redondo (recto en Grafito). El principal va relleno, y es el que cambia de nombre: si con
+/// él cambiara de identidad, se perdería el clic que llega justo entonces.
 fn button(ui: &Ui, center: Pos2, side: f32, what: Glyph, name: &str, enabled: bool, main: bool, accent: Color32) -> bool {
     let rect = Rect::from_center_size(center, Vec2::splat(side));
-    let resp = ui.interact(rect, ui.scope_id().with(("sonando", name)), if enabled { Sense::click() } else { Sense::hover() });
+    let resp = ui.interact(rect, ui.scope_id().with(("sonando", if main { "principal" } else { name })), if enabled { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
     let (hot, pressed) = (enabled && resp.hovered(), enabled && resp.is_pointer_button_down_on());
     let p = ui.painter();
@@ -260,6 +261,10 @@ fn button(ui: &Ui, center: Pos2, side: f32, what: Glyph, name: &str, enabled: bo
     }
     glyph(p, what, center, side * 0.40, color);
     resp.clicked()
+}
+
+fn toggle(ui: &Ui, center: Pos2, on: bool, enabled: bool, accent: Color32) -> bool {
+    button(ui, center, 30.0, if on { Glyph::Pause } else { Glyph::Play }, if on { "Pausar" } else { "Reproducir" }, enabled, true, accent)
 }
 
 fn cover(p: &Painter, shared: &Shared, now: &Now, rect: Rect, badge: bool) {
@@ -327,7 +332,7 @@ fn card(ui: &Ui, shared: &Shared, now: &Now, at: Pos2, width: f32, side: f32, de
     if button(ui, pos2(x + 12.0, y), 26.0, Glyph::Previous, "Anterior", can.previous, false, accent) {
         shared.media.order(shared, MediaOrder::Previous);
     }
-    if button(ui, pos2(x + 45.0, y), 30.0, if *on { Glyph::Pause } else { Glyph::Play }, if *on { "Pausar" } else { "Reproducir" }, can.toggle, true, accent) {
+    if toggle(ui, pos2(x + 45.0, y), *on, can.toggle, accent) {
         shared.media.order(shared, if *on { MediaOrder::Pause } else { MediaOrder::Play });
     }
     if button(ui, pos2(x + 78.0, y), 26.0, Glyph::Next, "Siguiente", can.next, false, accent) {
@@ -481,6 +486,22 @@ mod tests {
         let sent: Vec<_> = cases.iter().map(|(gap, together)| seek(175.0, *gap, *together)).collect();
         assert_eq!(sent, vec![vec![0.75]; 4], "{cases:?}");
         assert!(seek(250.0, 0.016, false).is_empty(), "fuera de la línea");
+    }
+
+    #[test]
+    fn a_click_right_after_the_button_changes_still_counts() {
+        let ctx = egui::Context::default();
+        let at = pos2(50.0, 50.0);
+        let button_event = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        // Sonando dos dibujos; en el tercero ya está en pausa y llega, junto, el siguiente clic.
+        let frames = [(true, vec![egui::Event::PointerMoved(at)]), (true, vec![]), (false, vec![button_event(true), button_event(false)])];
+        let mut clicks = 0;
+        for (n, (on, events)) in frames.into_iter().enumerate() {
+            let input = egui::RawInput { time: Some(n as f64 * 0.1), events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0))), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| clicks += toggle(ui, at, on, true, Color32::WHITE) as u32);
+            out.textures_delta.clear();
+        }
+        assert_eq!(clicks, 1);
     }
 
     #[test]

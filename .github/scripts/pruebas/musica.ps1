@@ -124,19 +124,12 @@ Dato 'musica-lo-que-cuenta' (@(Get-Content $log | Where-Object { $_ -match '^(cu
 # la interfaz recibe el clic, así que dice si lo que falta es el clic o la orden.
 $lost = @()
 for ($i = 0; $i -lt 40; $i++) {
-    $at = if ($i % 4 -lt 2) { $pause } else { @(1700, 22) }; $what = if ($i % 2) { 'Play' } else { 'Pause' }
-    $before = Heard 'boton'; $was = Sounding; $clicked = Get-Date -Format 'ss.fff'
+    $at = if ($i % 4 -lt 2) { $pause } else { @(1700, 22) }; $was = Sounding; $what = if ($was) { 'Pause' } else { 'Play' }; $before = Heard "boton $what"
     [T]::Move($at[0] + 3, $at[1] + 2); [T]::Click($at[0], $at[1])
-    $seen = @(); $end = (Get-Date).AddSeconds(5)
-    while ((Get-Date) -lt $end) { $now = Sounding; if ($seen.Count -eq 0 -or $seen[-1] -notlike "$now*") { $seen += "$now@$(Get-Date -Format 'ss.fff')" }; if ((Heard 'boton') -gt $before) { break } }
-    $got = @(Get-Content $log | Where-Object { $_ -match '^boton' }) | Select-Object -Last 1
-    if ((Heard 'boton') -ne $before + 1 -or $got -notmatch "boton $what") {
-        $lost += "$i"; Dato 'musica-perdida' "$i $what en $($at -join ','), clic $clicked, antes $was, luego $($seen -join ' '), boton $($got) · $(@(Get-Content $log | Select-Object -Last 9) -join ' // ')"
-        # Que las siguientes empiecen como toca.
-        if ((Sounding) -ne [bool]($i % 2)) { [T]::Move($at[0] + 3, $at[1] + 2); [T]::Click($at[0], $at[1]); Start-Sleep -Seconds 1 }
-    }
+    $felt = WaitFor { (Sounding) -ne $was } 4; $obeyed = WaitFor { (Heard "boton $what") -gt $before } 4
+    if (-not ($felt -and $obeyed)) { $lost += "$i $what en $($at -join ','): clic $felt, orden $obeyed" }
 }
-Check 'musica-ninguna-perdida' ($lost.Count -eq 0) "fallan $($lost.Count) de 40: $($lost -join ', ')"
+Check 'musica-ninguna-perdida' ($lost.Count -eq 0) "fallan $($lost.Count) de 40 · $($lost -join ' · ')"
 # En la barra, a la izquierda de los accesos de Windows.
 Check 'musica-barra' ((Press 1700 22 'boton Pause') -and (WaitFor { -not (Sounding) } 8) -and (Press 1700 22 'boton Play')) 'pausa y sigue'
 [void](Press $next[0] $next[1] 'boton Next'); Start-Sleep -Seconds 2; $bad = Hue @cover; Shot 'musica-sin-caratula'
