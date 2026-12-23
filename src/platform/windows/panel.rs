@@ -15,7 +15,7 @@ use windows::Win32::System::Variant::VARIANT;
 
 /// Deja COM listo para cualquier hilo que no lo inicie por su cuenta, y para siempre: iniciarlo y
 /// cerrarlo en cada apertura dejaría colgando lo que Windows guarda entre una y otra.
-fn com_ready() {
+pub(super) fn com_ready() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| unsafe {
         let _ = CoIncrementMTAUsage();
@@ -228,6 +228,7 @@ macro_rules! answer {
         })
     };
 }
+pub(super) use answer;
 
 fn bluetooth_radio() -> Option<Radio> {
     com_ready();

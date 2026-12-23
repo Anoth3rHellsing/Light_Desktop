@@ -556,6 +556,76 @@ pub fn open_bluetooth_settings() -> bool {
     preview_note("preview-actions.log", "bluetooth-settings")
 }
 
+// LD_PREVIEW_MEDIA=si|pausa|directo|larga|sin-caratula: algo suena. Las órdenes funcionan de mentira.
+pub fn follow_media(news: &std::sync::mpsc::Receiver<super::media::MediaNews>, _send: &std::sync::mpsc::Sender<super::media::MediaNews>, _quiet: &dyn Fn() -> bool, publish: &dyn Fn(Option<super::media::Playing>)) {
+    use super::media::{Can, Cover, MediaNews, MediaOrder, Player, Playing, Timeline};
+    use std::time::{Duration, Instant};
+    let Ok(mode) = std::env::var("LD_PREVIEW_MEDIA") else { return };
+    let songs = [("Marea baja", "Los Ejemplos", 214), ("Otra ciudad", "Vera Prueba", 187), ("Kilómetro cero", "Los Ejemplos", 243)];
+    let cover = |n: usize| {
+        // Un sol sobre el horizonte, con los colores de cada canción.
+        let [sky, sea] = [[[250.0, 150.0, 90.0], [60.0, 40.0, 110.0]], [[90.0, 200.0, 190.0], [20.0, 60.0, 90.0]], [[230.0, 90.0, 130.0], [70.0, 20.0, 60.0]]][n];
+        let image = image::RgbaImage::from_fn(300, 300, |x, y| {
+            let (dx, dy, t) = (x as f32 - 150.0, y as f32 - 170.0, y as f32 / 300.0);
+            let sun = y < 190 && dx * dx + dy * dy < 5200.0;
+            let mix = |i: usize| if sun { 250.0 - 30.0 * i as f32 } else { sky[i] * (1.0 - t) + sea[i] * t } * if y >= 190 && y % 14 < 4 { 1.25 } else { 1.0 };
+            image::Rgba([mix(0) as u8, mix(1) as u8, mix(2) as u8, 255])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut png, image::ImageFormat::Png).ok()?;
+        Cover::decode(png.get_ref()).map(Arc::new)
+    };
+    let song = |n: usize, at: u64, on: bool| {
+        let (title, artist, secs) = songs[n];
+        let live = mode == "directo";
+        Playing {
+            player: Player { name: "Spotify".into(), icon: "C:/Spotify/Spotify.exe".into(), id: "Spotify.exe".into() },
+            title: if mode == "larga" { "Concierto para cuerda, viento y tres ascensores en si bemol menor (en vivo)".into() } else { title.to_string() },
+            artist: if live { String::new() } else { artist.to_string() },
+            cover: if mode == "sin-caratula" { None } else { cover(n) },
+            on,
+            timeline: Timeline::new(Duration::from_secs(at), Instant::now(), Duration::from_secs(if live { 0 } else { secs }), 1.0),
+            can: Can { toggle: true, next: !live, previous: !live, seek: !live },
+        }
+    };
+    let mut n = 0;
+    let mut now = song(0, 67, mode != "pausa");
+    publish(Some(now.clone()));
+    while let Ok(news) = news.recv() {
+        let at = Instant::now();
+        let MediaNews::Order(order) = news else { continue };
+        match order {
+            MediaOrder::Play | MediaOrder::Pause => {
+                now.timeline = now.timeline.map(|line| line.turned(now.on, at));
+                now.on = order == MediaOrder::Play;
+            }
+            MediaOrder::Next | MediaOrder::Previous => {
+                n = (n + if order == MediaOrder::Next { 1 } else { 2 }) % 3;
+                now = song(n, 0, now.on);
+            }
+            MediaOrder::Seek(to) => now.timeline = now.timeline.map(|line| Timeline { at: to, taken: at, ..line }),
+        }
+        publish(Some(now.clone()));
+    }
+}
+
+static PREVIEW_APPS: std::sync::Mutex<Vec<super::media::AppVolume>> = std::sync::Mutex::new(Vec::new());
+
+/// LD_PREVIEW_APPS=n: cuántas aplicaciones suenan.
+pub fn app_volumes() -> Vec<super::media::AppVolume> {
+    let count = std::env::var("LD_PREVIEW_APPS").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let mut apps = PREVIEW_APPS.lock().unwrap();
+    if apps.is_empty() {
+        let names = [("Spotify", 0.62, false), ("Discord", 1.0, false), ("Brave", 0.4, true), ("Steam", 0.8, false), ("Zen", 0.55, false), ("Código", 0.3, false), ("Vídeo", 0.9, false), ("Notas", 0.2, false)];
+        apps.extend(names.into_iter().take(count).map(|(name, level, muted)| super::media::AppVolume { exe: format!("C:/{name}/{name}.exe"), name: name.into(), level, muted, active: true }));
+    }
+    super::media::merge_volumes(apps.clone())
+}
+pub fn set_app_volume(exe: &str, level: f32, muted: bool) -> bool {
+    PREVIEW_APPS.lock().unwrap().iter_mut().filter(|app| app.exe == exe).for_each(|app| (app.level, app.muted) = (level, muted));
+    true
+}
+
 pub struct Backlight;
 
 impl Backlight {
