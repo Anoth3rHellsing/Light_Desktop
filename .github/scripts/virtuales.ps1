@@ -146,3 +146,17 @@ public static class Screens {
     public static int[] Desk() { return new[] { GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79) }; }
 }
 "@
+
+# --- Sonido ---
+# Una tarjeta de sonido que no suena en ningún sitio. $false si hoy no hay manera.
+function AddSoundCard() {
+    $dir = Fetch 'scream' 'https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip' 'FA33E25F9A46C61E4E0CD83362C51C3D2A45C6FE4091AAD7507E240E40F1A520'
+    if (-not $dir) { return $false }
+    foreach ($service in 'AudioEndpointBuilder', 'Audiosrv') { Set-Service $service -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service $service -ErrorAction SilentlyContinue }
+    TrustCatalog (Join-Path $dir 'Install\driver\x64\scream.cat')
+    if (-not (AddRootDevice (Join-Path $dir 'Install\driver\x64\Scream.inf') '*Scream')) { return $false }
+    $there = WaitFor { @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue).Count -gt 0 } 25
+    if (-not $there) { Dato 'tarjeta de sonido' (Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Select-Object FriendlyName, Status, Problem, InstanceId) }
+    return $there
+}
+function RemoveSoundCard() { RemoveRootDevice '*Scream' }
