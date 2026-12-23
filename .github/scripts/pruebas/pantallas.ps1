@@ -180,8 +180,9 @@ function CheckPlaces([string]$name, [int]$seconds = 20) {
     Check $name ($ok -and -not $wrong) $(if ($wrong) { $wrong -join ' · ' } else { "en su sitio en $took ms" })
     ShotAll $name
 }
-# Cuánto se han visto las barras de Windows desde que cambiaron los monitores.
-function Taskbars([string]$name) { $worst = [S]::Rest(); Dato "$name, ratos con barras de Windows a la vista" "el peor, $worst ms · $([S]::Spells() -join ' | ')" }
+# Explorer enseña sus barras cada vez que cambian los monitores: LightDesktop las esconde en unos
+# cientos de ms (sin el aviso tardaba entre 2,4 y 3,1 s al poner uno).
+function Taskbars([string]$name) { $worst = [S]::Rest(); Check "$name-sin-barras-de-windows" ($worst -lt 1500) "el rato más largo, $worst ms · $([S]::Spells() -join ' | ')" }
 # Una captura entera, reducida, y cada monitor a su tamaño si se pide.
 function ShotAll([string]$name, [switch]$Each) {
     $d = [Screens]::Desk(); $bmp = [System.Drawing.Bitmap]::new($d[2], $d[3]); $g = [System.Drawing.Graphics]::FromImage($bmp)
