@@ -1506,16 +1506,6 @@ pub fn bring_window(hwnd: isize) {
     }
 }
 
-/// Lleva a su sitio una ventana que aún no se ve. La biblioteca la crea con la escala del monitor
-/// principal: en otro, salía un momento donde no era y con otro tamaño.
-pub fn stage_window(title: &str, at: [i32; 4]) {
-    unsafe {
-        if let Some(hwnd) = own_window(title) {
-            put(hwnd, HWND_TOPMOST, at, SWP_NOACTIVATE);
-        }
-    }
-}
-
 /// Deja el selector de ventanas encima de todo. Con Alt+Tab no toma el foco: así, al soltar,
 /// la ventana de la que se venía sigue siendo la anterior.
 pub fn place_switcher(at: [i32; 4], focus: bool) -> bool {

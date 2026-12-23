@@ -25,9 +25,11 @@ public static class S {
         return list.ToArray();
     }
     // Mensajes de Windows en pantalla («ya hay una barra oculta en ese lado»): nadie los ha pedido.
-    public static string[] Messages() {
+    // `before`: los que ya tenía la máquina al empezar.
+    public static List<long> before = new List<long>();
+    public static string[] Messages(bool start) {
         var list = new List<string>();
-        EnumWindows((h, l) => { var s = new System.Text.StringBuilder(200); GetClassNameW(h, s, 200); if (s.ToString() == "#32770" && IsWindowVisible(h)) { GetWindowTextW(h, s, 200); list.Add("«" + s + "»"); } return true; }, IntPtr.Zero);
+        EnumWindows((h, l) => { var s = new System.Text.StringBuilder(200); GetClassNameW(h, s, 200); if (s.ToString() == "#32770" && IsWindowVisible(h) && !before.Contains((long)h)) { if (start) before.Add((long)h); GetWindowTextW(h, s, 200); list.Add("«" + s + "»"); } return true; }, IntPtr.Zero);
         return list.ToArray();
     }
     public static string Front() { var s = new System.Text.StringBuilder(200); GetWindowTextW(GetForegroundWindow(), s, 200); return s.ToString(); }
@@ -46,6 +48,7 @@ public static class S {
     public static void Zoom(IntPtr h) { ShowWindow(h, 3); }
 }
 "@
+$there = @([S]::Messages($true)); if ($there) { Dato 'mensajes que ya había' ($there -join ', ') }
 $source = @'
 using System; using System.Drawing; using System.IO; using System.Runtime.InteropServices; using System.Windows.Forms;
 static class P {
@@ -127,7 +130,7 @@ function CheckPlaces([string]$name, [int]$seconds = 20) {
     if ($took -gt 2500 -or -not $ok) { Dato "$name, barras de Windows" ([S]::Trays()) }
     # Y que se quede así.
     Start-Sleep -Milliseconds 1200; $wrong = @(Wrong)
-    $messages = @([S]::Messages()); if ($messages) { Check "$name-sin-mensajes" $false "mensajes de Windows en pantalla: $($messages -join ', ')" }
+    $messages = @([S]::Messages($false)); if ($messages) { Check "$name-sin-mensajes" $false "mensajes de Windows en pantalla: $($messages -join ', ')" }
     Check $name ($ok -and -not $wrong) $(if ($wrong) { $wrong -join ' · ' } else { "en su sitio en $took ms" })
     ShotAll $name
 }
@@ -208,7 +211,7 @@ function Post([string]$path, $body = $null) { Invoke-RestMethod "http://127.0.0.
 function Gone([string]$title) { WaitFor { -not [T]::Seen($title) } 6 }
 # Con Esc tiene que irse: si no, es que se abrió sin el teclado (y taparía lo que se prueba después).
 function Closes([string]$name, [string]$title) {
-    $front = [S]::Front(); if (-not (Gone $title)) { Check "$name-esc" $false "sigue abierto · delante: $front" }
+    $front = [S]::Front(); if (-not (Gone $title)) { Check "$name-esc" $false "sigue abierto · delante: $front, y ahora $([S]::Front()) · $((State).shell.switcher | ConvertTo-Json -Compress -Depth 4)" }
 }
 # ¿Se ve en blanco? Recién abierta, una ventana sin dibujar todavía lo estaría.
 function Blank([string]$title) {

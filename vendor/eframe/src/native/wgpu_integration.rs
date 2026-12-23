@@ -1176,8 +1176,22 @@ impl Viewport {
 
         let viewport_id = self.ids.this;
 
-        match egui_winit::create_window(egui_ctx, event_loop, &self.builder) {
+        // LightDesktop: winit enseña la ventana antes de darle tamaño y sitio, y luego los calcula con
+        // la escala del monitor en que ha nacido. Con varios, salía un momento donde no era.
+        let born_at = self.builder.title.as_ref().and_then(|title| crate::BORN_AT.lock().ok()?.get(title).copied());
+        let mut builder = self.builder.clone();
+        if born_at.is_some() {
+            builder.visible = Some(false);
+        }
+
+        match egui_winit::create_window(egui_ctx, event_loop, &builder) {
             Ok(window) => {
+                if let Some([left, top, right, bottom]) = born_at {
+                    window.set_outer_position(winit::dpi::PhysicalPosition::new(left, top));
+                    let _ = window.request_inner_size(winit::dpi::PhysicalSize::new((right - left).max(1) as u32, (bottom - top).max(1) as u32));
+                    window.set_visible(true);
+                }
+
                 windows_id.insert(window.id(), viewport_id);
 
                 let window = Arc::new(window);

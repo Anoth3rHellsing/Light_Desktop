@@ -377,7 +377,6 @@ impl Popup {
             // Hasta terminar el primer dibujo, la biblioteca de ventanas la vuelve a esconder.
             if !platform::panel_shown(title) && self.waited < 20 {
                 self.waited += 1;
-                platform::stage_window(title, at);
                 ctx.request_repaint();
                 return None;
             }

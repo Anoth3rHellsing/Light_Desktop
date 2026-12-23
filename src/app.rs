@@ -202,6 +202,13 @@ impl LightDesktopApp {
     }
 }
 
+/// Dónde nace una ventana, en píxeles: la biblioteca lo calcula con la escala de otro monitor.
+fn born_at(title: &str, rect: egui::Rect, scale: f32) {
+    if let Ok(mut places) = eframe::BORN_AT.lock() {
+        places.insert(title.to_string(), [rect.left(), rect.top(), rect.right(), rect.bottom()].map(|v| (v * scale).round() as i32));
+    }
+}
+
 /// Posición y tamaño de una ventana que ocupa un monitor entero, en puntos lógicos.
 fn monitor_geometry(monitor: &Monitor) -> (egui::Pos2, egui::Vec2) {
     let [x, y] = monitor.logical_pos();
@@ -322,6 +329,7 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.switcher.clone();
             viewports.push(switcher_viewport());
+            born_at(platform::SWITCHER_TITLE, rect, monitors[monitor].scale);
             ctx.show_viewport_deferred(
                 switcher_viewport(),
                 egui::ViewportBuilder::default()
@@ -348,6 +356,7 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.peek_ui.clone();
             viewports.push(peek_viewport());
+            born_at(platform::PEEK_TITLE, rect, scale);
             ctx.show_viewport_deferred(
                 peek_viewport(),
                 egui::ViewportBuilder::default()
@@ -377,6 +386,7 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.panel.clone();
             viewports.push(panel_viewport());
+            born_at(platform::PANEL_TITLE, place.rect, scale);
             if index == 0 {
                 beside = Some(place.rect.left());
             }
@@ -400,6 +410,7 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.menu.clone();
             viewports.push(menu_viewport());
+            born_at(platform::MENU_TITLE, rect, scale);
             if index == 0 && toasts::under(&monitors[0], rect) {
                 beside = Some(rect.left());
             }
@@ -431,6 +442,7 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.clipboard.clone();
             viewports.push(clipboard_viewport());
+            born_at(platform::CLIPBOARD_TITLE, rect, scale);
             ctx.show_viewport_deferred(
                 clipboard_viewport(),
                 egui::ViewportBuilder::default()
@@ -484,6 +496,7 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.launcher.clone();
             viewports.push(launcher_viewport());
+            born_at(platform::LAUNCHER_TITLE, egui::Rect::from_min_size(pos, size), monitors[launcher_monitor].scale);
             ctx.show_viewport_deferred(
                 launcher_viewport(),
                 egui::ViewportBuilder::default()
