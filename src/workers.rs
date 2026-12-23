@@ -405,6 +405,11 @@ fn updater(shared: Arc<Shared>, commands: std::sync::mpsc::Receiver<crate::updat
                 wait = interval;
                 continue;
             }
+            // Una cosa cada vez: primero, que esta demuestre que funciona.
+            if crate::trial::pending(&exe) && pending.is_none() {
+                wait = Duration::from_secs(if testing { 2 } else { 30 });
+                continue;
+            }
             // Con un juego en marcha no se toca ni la red ni el disco.
             if shared.game.read().is_some() {
                 wait = Duration::from_secs(600);

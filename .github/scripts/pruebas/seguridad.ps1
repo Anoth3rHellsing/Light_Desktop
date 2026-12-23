@@ -135,6 +135,6 @@ $names = @([regex]::Matches($text, '(?i)[a-z0-9_-]{3,24}\.dll') | ForEach-Object
 foreach ($name in $names) { Set-Content (Join-Path $beside $name) 'no es una biblioteca' }
 $p = Start-Process $copy '--version' -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $Out 'al-lado.txt')
 $ended = $p.WaitForExit(20000); if (-not $ended) { Stop-Process -Id $p.Id -Force }
-Check 'arranca con otros archivos al lado' ($ended -and $names.Count -gt 0 -and (Get-Content (Join-Path $Out 'al-lado.txt') -Raw) -match '^LightDesktop \d') ($names -join ' ')
+Check 'arranca con otros archivos al lado' ($ended -and $names.Count -gt 0 -and (Get-Content (Join-Path $Out 'al-lado.txt') -Raw) -match '^LightDesktop \d') (@([regex]::Matches($text, '(?i)[a-z0-9_-]{3,24}\.dll').Value | Sort-Object -Unique) -join ' ')
 Remove-Item -Recurse -Force $beside
 Finish

@@ -33,7 +33,7 @@ try {
     '{"first_run_done":true}' | Set-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'config.json') -Encoding utf8
     Publish 'v98.0.0' $broken
     $p = Start-Process $prog '--update-install' -NoNewWindow -Wait -PassThru -RedirectStandardOutput (Join-Path $Out 'version-rota.json')
-    Check 'lo que no se abre no se instala' ($p.ExitCode -ne 0 -and (Sha $prog) -eq $oldSha -and @(Get-ChildItem $dir -Filter 'LightDesktop.exe.*').Count -eq 0) (Get-Content (Join-Path $Out 'version-rota.json') -Raw | ConvertFrom-Json).error
+    Check 'lo que no se abre no se instala' ($p.ExitCode -ne 0 -and (Sha $prog) -eq $oldSha -and -not (Test-Path "$prog.*")) (Get-Content (Join-Path $Out 'version-rota.json') -Raw | ConvertFrom-Json).error
 
     Publish 'v99.0.0' $new
     Start-Process $prog; $first = Next @()
@@ -51,8 +51,10 @@ try {
     # A mano sí, y si aguanta se queda.
     Ask 'install'
     Check 'a mano se instala' ((WaitFor { (Update).state -in 'ready', 'failed' } 60) -and (Sha $prog) -eq $newSha) (Update).state
+    Stop-Process -Id $web.Id -Force # la publicada dice ser la 99 y no lo es: se instalaría otra vez
     Ask 'restart'; $fifth = Next @($first, $second, $third, $fourth)
-    Check 'si aguanta, se queda' ($fifth -ne 0 -and (WaitFor { @(Get-ChildItem $dir -Filter 'LightDesktop.exe.*').Count -eq 0 } 90) -and (Running) -eq $fifth -and (Sha $prog) -eq $newSha) ((Get-ChildItem $dir).Name -join ' ')
+    Check 'si aguanta, se queda' ($fifth -ne 0 -and (WaitFor { -not (Test-Path "$prog.*") } 90) -and (Running) -eq $fifth -and (Sha $prog) -eq $newSha) ((Get-ChildItem $dir).Name -join ' ')
+    Shot 'version-final'
     Check 'sin procesos de más' (WaitFor { @(Get-Process LightDesktop).Count -eq 1 } 10)
     Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell.log') -ErrorAction SilentlyContinue | Out-Host
 } finally {
