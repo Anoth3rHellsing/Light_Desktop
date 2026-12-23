@@ -21,7 +21,7 @@ public static class S {
     // Las ventanas de LightDesktop a la vista, de arriba abajo: «título|identificador».
     public static string[] Ours() {
         var list = new List<string>();
-        EnumWindows((h, l) => { if (IsWindowVisible(h)) { var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); var t = s.ToString(); if (t.StartsWith("LightDesktop") || t == "ventana de prueba") list.Add(t + "|" + (long)h); } return true; }, IntPtr.Zero);
+        EnumWindows((h, l) => { if (IsWindowVisible(h)) { var s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); var t = s.ToString(); if (t.StartsWith("LightDesktop") || t == "ventana de prueba" || t == "otra ventana") list.Add(t + "|" + (long)h); } return true; }, IntPtr.Zero);
         return list.ToArray();
     }
     public static void Send(IntPtr h, int x, int y, int w, int hh) { ShowWindow(h, 9); SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x14); }
@@ -35,7 +35,7 @@ static class P {
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
     [STAThread] static void Main(string[] a) {
         SetProcessDpiAwarenessContext(new IntPtr(-4));
-        Form f = new Form { Text = "ventana de prueba", StartPosition = FormStartPosition.Manual, Location = new Point(300, 300), Size = new Size(700, 450), BackColor = Color.FromArgb(30, 110, 160), AutoScaleMode = AutoScaleMode.None };
+        Form f = new Form { Text = a[1], StartPosition = FormStartPosition.Manual, Location = new Point(300, 300), Size = new Size(700, 450), BackColor = Color.FromArgb(30, 110, 160), AutoScaleMode = AutoScaleMode.None };
         // Lo que diga el archivo: «pantalla x y w h» o «normal».
         var t = new Timer { Interval = 150 }; string last = "";
         t.Tick += (s, e) => {
@@ -82,7 +82,13 @@ function RectOf([string]$title) { $h = [T]::ByTitle($title); if ([T]::Seen($titl
 function Same($a, $b, [int]$slack = 0) { if (-not $a -or -not $b) { return $false }; foreach ($i in 0..3) { if ([Math]::Abs($a[$i] - $b[$i]) -gt $slack) { return $false } }; return $true }
 function Whole($m) { , @($m.x, $m.y, ($m.x + $m.w), ($m.y + $m.h)) }
 $height = 44; $all = $true
-function BarRect([int]$i) { $m = $mons[$i]; $h = [int][Math]::Round($height * $m.scale / 100, [MidpointRounding]::AwayFromZero); , @($m.x, $m.y, ($m.x + $m.w), ($m.y + $h)) }
+$bottom = $false
+function BarRect([int]$i) {
+    $m = $mons[$i]; $h = [int][Math]::Round($height * $m.scale / 100, [MidpointRounding]::AwayFromZero)
+    if ($bottom) { , @($m.x, ($m.y + $m.h - $h), ($m.x + $m.w), ($m.y + $m.h)) } else { , @($m.x, $m.y, ($m.x + $m.w), ($m.y + $h)) }
+}
+# Lo que queda libre en el monitor.
+function Free([int]$i) { $r = Whole $mons[$i]; if ($all -or $i -eq 0) { $b = BarRect $i; if ($bottom) { $r[3] = $b[1] } else { $r[1] = $b[3] } }; , $r }
 # Lo que no está en su sitio, en palabras.
 function Wrong() {
     $bars = if ($all) { $mons.Count } else { 1 }
@@ -90,7 +96,8 @@ function Wrong() {
         $m = $mons[$i]; $whole = Whole $m; $area = [Screens]::Areas($m.x + 5, $m.y + 5)
         if (-not (Same $area[0..3] $whole)) { "Windows tiene el monitor $i en $($area[0..3] -join ',')" }
         $desk = RectOf (DeskName $i); if (-not (Same $desk $whole)) { "fondo $i en $($desk -join ',')" }
-        $want = @($whole); if ($i -lt $bars) { $bar = RectOf (BarName $i); $wantBar = BarRect $i; if (-not (Same $bar $wantBar)) { "barra $i en $($bar -join ','), no en $($wantBar -join ',')" }; $want[1] = $wantBar[3] }
+        if ($i -lt $bars) { $bar = RectOf (BarName $i); $wantBar = BarRect $i; if (-not (Same $bar $wantBar)) { "barra $i en $($bar -join ','), no en $($wantBar -join ',')" } }
+        $want = Free $i
         if (-not (Same $area[4..7] $want)) { "zona de trabajo $i en $($area[4..7] -join ','), no en $($want -join ',')" }
     }
     foreach ($i in $mons.Count..4) { if ([T]::Seen((DeskName $i))) { "sobra el fondo $i" } }
@@ -117,7 +124,8 @@ $app = BuildApp 'prueba' $source
 Arrange @((Mon $real 0 0 1920 1080 100), (Mon $left -2560 -200 2560 1440 150), (Mon $right 1920 0 1200 1920 125 1))
 Start-Sleep -Seconds 2
 Dato 'monitores' ([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds) $($_.Primary)" })
-$window = Start-Process $app -ArgumentList "`"$order`"" -PassThru
+$window = Start-Process $app -ArgumentList "`"$order`"", '"ventana de prueba"' -PassThru
+$second = Start-Process $app -ArgumentList "`"$order.no`"", '"otra ventana"' -PassThru
 Mark 'arranca LightDesktop'
 StartLightDesktop @{ bar = @{ all_monitors = $true; own_panel = $true } }
 foreach ($w in @{ id = 'ci'; title = 'Compilación'; source = 'CI'; kind = 'progress'; progress = 0.6 }, @{ id = 'n'; title = 'Pedidos'; kind = 'metric'; value = 128 }) { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/widget" -Method Post -ContentType 'application/json' -Body ($w | ConvertTo-Json) | Out-Null }
@@ -130,7 +138,7 @@ function CheckZoomed([string]$name) {
     $bad = @()
     for ($i = 0; $i -lt $mons.Count; $i++) {
         $m = $mons[$i]; [S]::Send($hwnd, $m.x + 120, $m.y + 200, 700, 450); Start-Sleep -Milliseconds 200; [S]::Zoom($hwnd)
-        $want = Whole $m; if ($all -or $i -eq 0) { $want[1] = (BarRect $i)[3] }
+        $want = Free $i
         if (-not (WaitFor { Same ([Screens]::Seen($hwnd)) $want } 3)) { $bad += "en el $i llega a $([Screens]::Seen($hwnd) -join ','), no a $($want -join ',')" }
         Start-Sleep -Milliseconds 500; ShotAll "$name-$i"
     }
@@ -166,8 +174,9 @@ function CheckWindows([string]$name) {
         $near = $r -and [Math]::Abs($r[1] - $bar[3] - 6 * $k) -le 1 -and [Math]::Abs($m.x + $m.w - $r[2] - 6 * $k) -le 1
         Check "$name-panel-$i" ((Inside $r $m) -and $near) "$($r -join ',') · barra $($bar -join ',') · ancho en puntos $($sizes["panel$i"])"
         ShotAll "$name-panel-$i"; [T]::Tap(0x1B); [void](Gone 'LightDesktop Panel')
-        # Miniaturas y menú del botón de una ventana
-        $button = (State).shell.taskbar.buttons | Where-Object { $_.monitor -eq $i -and $_.exe -eq 'prueba.exe' } | Select-Object -First 1
+        # Miniaturas y menú del botón de una ventana, que está en ese monitor
+        [S]::Send($hwnd, $m.x + 60, $m.y + 260, 700, 450)
+        $button = $null; [void](WaitFor { $script:button = (State).shell.taskbar.buttons | Where-Object { $_.monitor -eq $i -and $_.windows -contains [long]$hwnd } | Select-Object -First 1; $script:button } 6); $button = $script:button
         if (-not $button) { Check "$name-boton-$i" $false 'la ventana no está en esa barra'; continue }
         $b = $button.rect; $at = @([int](($b[0] + $b[2]) / 2), [int](($b[1] + $b[3]) / 2))
         [T]::Move($at[0] - 6, $at[1]); [T]::Move($at[0], $at[1]); [void](WaitFor { [T]::Seen('LightDesktop Miniatura') } 6); Start-Sleep -Milliseconds 700
@@ -193,8 +202,9 @@ $m = $mons[1]; Set-Content $order "pantalla $($m.x) $($m.y) $($m.w) $($m.h)"
 $ok = WaitFor { $l = @(Layers); $l[0] -and -not $l[1] -and $l[2] } 8; Start-Sleep -Milliseconds 500; ShotAll 'completa'
 Check 'pantalla-completa' $ok "encima de la aplicación: $((Layers) -join ',')"
 # Al seguir trabajando en otro monitor, el vídeo sigue entero.
-$desk = $mons[0]; [T]::Click($desk.x + 900, $desk.y + 800); Start-Sleep -Milliseconds 1500; $l = @(Layers); ShotAll 'completa-y-otra-cosa'
-Check 'pantalla-completa-sin-foco' ($l[0] -and -not $l[1] -and $l[2]) "encima de la aplicación: $($l -join ',')"
+$other = [T]::ByTitle('otra ventana'); [S]::Send($other, 1000, 500, 700, 450); [T]::Click(1300, 750); $front = WaitFor { [T]::GetForegroundWindow() -eq $other } 3
+Start-Sleep -Milliseconds 1500; $l = @(Layers); ShotAll 'completa-y-otra-cosa'
+Check 'pantalla-completa-sin-foco' ($front -and $l[0] -and -not $l[1] -and $l[2]) "delante la otra: $front · encima de la aplicación: $($l -join ',')"
 Set-Content $order 'normal'; Start-Sleep -Milliseconds 800; [S]::Send($hwnd, 300, 300, 700, 450); Mark 'pantalla completa'
 
 # --- Cambiar de principal, de escala y quitar uno, en marcha ---
@@ -202,13 +212,16 @@ Arrange @((Mon $left 0 0 2560 1440 200), (Mon $real -1920 100 1920 1080 125), (M
 CheckPlaces 'otro-principal'; ShotAll 'otro-principal' -Each
 CheckZoomed 'maximizada-otro'
 CheckWindows 'abre-otro'; Mark 'otro principal'
-Arrange @((Mon $left 0 0 1600 900 175), (Mon $real -1920 0 1920 1080 100))
+# Con la barra abajo, que es donde está la de Windows (escondida).
+StartLightDesktop @{ bar = @{ all_monitors = $true; position = 'bottom' }; desktop = @{ content_monitor = 2 } }; $bottom = $true
+CheckPlaces 'abajo'; CheckZoomed 'maximizada-abajo'
+Arrange @((Mon $left 0 0 1600 900 150), (Mon $real -1920 0 1920 1080 100))
 CheckPlaces 'uno-menos'; ShotAll 'uno-menos' -Each
 Arrange @((Mon $real 0 0 1920 1080 150), (Mon $left 0 -900 1600 900 125), (Mon $right 1920 200 1920 1200 100))
 CheckPlaces 'vuelve'; ShotAll 'vuelve' -Each; Mark 'quitar y poner'
 
 # --- Como shell, la zona de trabajo la reserva LightDesktop ---
-StartLightDesktop @{ bar = @{ all_monitors = $true } } -Shell
+StartLightDesktop @{ bar = @{ all_monitors = $true } } -Shell; $bottom = $false
 CheckPlaces 'shell'
 CheckZoomed 'maximizada-shell'
 Arrange @((Mon $left 0 0 2560 1440 150), (Mon $real -1920 0 1920 1080 100), (Mon $right 2560 0 1200 1920 125 1))
@@ -216,7 +229,7 @@ CheckPlaces 'shell-otro-principal'
 Arrange @((Mon $left 0 0 2560 1440 150))
 CheckPlaces 'shell-uno-solo'; Mark 'shell'
 
-Stop-Process -Id $window.Id -Force -ErrorAction SilentlyContinue
+Stop-Process -Id $window.Id, $second.Id -Force -ErrorAction SilentlyContinue
 CloseLightDesktop
 Arrange @((Mon $real 0 0 1920 1080 100)); RemoveDisplays
 Dato 'al acabar' ([Screens]::Names($false))

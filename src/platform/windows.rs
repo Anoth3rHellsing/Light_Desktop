@@ -300,6 +300,16 @@ unsafe fn window_rect(hwnd: HWND) -> RECT {
     rect
 }
 
+/// Pone una ventana nuestra en `at`, en píxeles. Al entrar en un monitor de otra escala, la
+/// biblioteca de ventanas la agranda o la encoge por su cuenta mientras se está moviendo: la segunda
+/// vez ya está en él y se queda como se pide.
+unsafe fn put(hwnd: HWND, after: HWND, at: [i32; 4], flags: SET_WINDOW_POS_FLAGS) -> bool {
+    let place = || SetWindowPos(hwnd, Some(after), at[0], at[1], at[2] - at[0], at[3] - at[1], flags).is_ok();
+    let done = place();
+    let now = window_rect(hwnd);
+    if [now.left, now.top, now.right, now.bottom] == at { done } else { place() }
+}
+
 // ---------------------------------------------------------------------------
 // Barra de tareas nativa
 // ---------------------------------------------------------------------------
@@ -671,6 +681,16 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
         };
 
         let mut bars = BARS.lock();
+        if bars.get(&index).is_none_or(|bar| bar.placement != Some(wanted)) {
+            // Al cambiar los monitores, otra barra nuestra puede seguir apuntada donde ahora está este:
+            // Windows pondría esta debajo de aquella. Se borra de la lista y pide sitio cuando le toque.
+            for other in bars.iter_mut().filter(|(other, _)| **other != index).map(|(_, bar)| bar) {
+                if other.placement.is_some() && overlap(&other.rect, &bounds) {
+                    leave_list(other);
+                    other.placement = None;
+                }
+            }
+        }
         let bar = bars.entry(index).or_insert(BarState {
             registered: None,
             placement: None,
@@ -783,15 +803,7 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             || current.bottom != rect.bottom;
         if moved || bar.topmost != Some(topmost) {
             let after = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
-            let _ = SetWindowPos(
-                hwnd,
-                Some(after),
-                rect.left,
-                rect.top,
-                rect.right - rect.left,
-                rect.bottom - rect.top,
-                SWP_NOACTIVATE,
-            );
+            put(hwnd, after, [rect.left, rect.top, rect.right, rect.bottom], SWP_NOACTIVATE);
             if !topmost {
                 // Con un juego a pantalla completa la barra se va al fondo del todo.
                 let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -1017,7 +1029,12 @@ unsafe fn slide_bar(hwnd: HWND, rect: RECT, edge: u32, show: bool) {
     SetWindowRgn(hwnd, None, true);
 }
 
-unsafe fn unregister_bar(bar: &mut BarState) {
+fn overlap(a: &RECT, b: &RECT) -> bool {
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
+/// Deja de contar entre las barras acopladas de Windows.
+unsafe fn leave_list(bar: &mut BarState) {
     if let Some(hwnd) = bar.registered.take() {
         let mut data = APPBARDATA {
             cbSize: std::mem::size_of::<APPBARDATA>() as u32,
@@ -1026,6 +1043,10 @@ unsafe fn unregister_bar(bar: &mut BarState) {
         };
         SHAppBarMessage(ABM_REMOVE, &mut data);
     }
+}
+
+unsafe fn unregister_bar(bar: &mut BarState) {
+    leave_list(bar);
     if let (true, Some(placement)) = (super::is_shell(), bar.placement) {
         free_work_area(&placement);
     }
@@ -1091,15 +1112,7 @@ pub fn place_desktop(desktop_index: usize, monitor: &Monitor) -> bool {
             || current.bottom != monitor.bottom
         {
             square_corners(hwnd);
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                monitor.left,
-                monitor.top,
-                monitor.right - monitor.left,
-                monitor.bottom - monitor.top,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
+            put(hwnd, HWND_TOP, [monitor.left, monitor.top, monitor.right, monitor.bottom], SWP_NOZORDER | SWP_NOACTIVATE);
         }
         if !IsWindowVisible(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -1170,15 +1183,7 @@ pub fn place_launcher(monitor: &Monitor) -> bool {
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         square_corners(hwnd);
         let monitor = rect_of(monitor);
-        let _ = SetWindowPos(
-            hwnd,
-            Some(HWND_TOPMOST),
-            monitor.left,
-            monitor.top,
-            monitor.right - monitor.left,
-            monitor.bottom - monitor.top,
-            SWP_SHOWWINDOW,
-        );
+        put(hwnd, HWND_TOPMOST, [monitor.left, monitor.top, monitor.right, monitor.bottom], SWP_SHOWWINDOW);
         if GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
             SwitchToThisWindow(hwnd, true);
         }
@@ -1247,6 +1252,7 @@ pub fn snapshot() -> ShellSnapshot {
         let mut snap = ShellSnapshot {
             monitors: handles.iter().map(|(_, monitor)| monitor.clone()).collect(),
             covered: vec![false; handles.len().max(1)],
+            fullscreen: vec![false; handles.len().max(1)],
             ..Default::default()
         };
         if snap.monitors.is_empty() {
@@ -1269,6 +1275,8 @@ pub fn snapshot() -> ShellSnapshot {
             }
         }
 
+        // En cada monitor manda la ventana de más arriba, sin contar las que siempre van encima.
+        let mut decided = vec![false; snap.fullscreen.len()];
         for hwnd in visible_zorder() {
             let pid = pid_of(hwnd);
             if pid == own_pid {
@@ -1293,7 +1301,12 @@ pub fn snapshot() -> ShellSnapshot {
             }
             let minimized = IsIconic(hwnd).as_bool();
             let monitor = monitor_of(hwnd);
-            if !minimized && (IsZoomed(hwnd).as_bool() || covers_monitor(hwnd)) {
+            let whole = !minimized && covers_monitor(hwnd);
+            if !minimized && !decided[monitor] && !ex.contains(WS_EX_TOPMOST) {
+                decided[monitor] = true;
+                snap.fullscreen[monitor] = whole;
+            }
+            if whole || (!minimized && IsZoomed(hwnd).as_bool()) {
                 if let Some(covered) = snap.covered.get_mut(monitor) {
                     *covered = true;
                 }
@@ -1377,7 +1390,7 @@ pub fn place_switcher(at: [i32; 4], focus: bool) -> bool {
         let Some(hwnd) = own_window(super::SWITCHER_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW);
         let flags = SWP_SHOWWINDOW;
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], if focus { flags } else { flags | SWP_NOACTIVATE });
+        put(hwnd, HWND_TOPMOST, at, if focus { flags } else { flags | SWP_NOACTIVATE });
         if focus && GetForegroundWindow() != hwnd && !SetForegroundWindow(hwnd).as_bool() {
             SwitchToThisWindow(hwnd, true);
         }
@@ -1397,7 +1410,7 @@ pub fn place_peek(at: [i32; 4]) -> bool {
     unsafe {
         let Some(hwnd) = own_window(super::PEEK_TITLE) else { return false };
         ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
-        SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], SWP_SHOWWINDOW | SWP_NOACTIVATE).is_ok()
+        put(hwnd, HWND_TOPMOST, at, SWP_SHOWWINDOW | SWP_NOACTIVATE)
     }
 }
 
@@ -1458,7 +1471,7 @@ pub fn place_toasts(at: [i32; 4], opacity: f32, round: bool, raise: bool) -> boo
         }
         let corners: i32 = if round { 2 } else { 1 }; // DWMWCP_ROUND, DWMWCP_DONOTROUND
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners as *const i32 as *const c_void, std::mem::size_of::<i32>() as u32);
-        SetWindowPos(hwnd, Some(HWND_TOPMOST), at[0], at[1], at[2] - at[0], at[3] - at[1], SWP_SHOWWINDOW | SWP_NOACTIVATE).is_ok()
+        put(hwnd, HWND_TOPMOST, at, SWP_SHOWWINDOW | SWP_NOACTIVATE)
     }
 }
 

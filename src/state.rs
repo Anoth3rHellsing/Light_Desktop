@@ -110,6 +110,8 @@ pub struct ShellSnapshot {
     pub monitors: Vec<crate::platform::Monitor>,
     /// Monitor donde la ventana activa ocupa toda la pantalla (juego, vídeo): su barra se aparta.
     pub fullscreen_monitor: Option<usize>,
+    /// Por monitor: lo ocupa entero una aplicación, aunque ahora se esté usando otra en otro monitor.
+    pub fullscreen: Vec<bool>,
     /// Por monitor: hay una ventana maximizada tapando el escritorio y el fondo deja de animarse.
     pub covered: Vec<bool>,
     pub idle_secs: u32,
@@ -118,6 +120,10 @@ pub struct ShellSnapshot {
 impl ShellSnapshot {
     pub fn all_covered(&self) -> bool {
         !self.covered.is_empty() && self.covered.iter().all(|covered| *covered)
+    }
+
+    pub fn is_fullscreen(&self, monitor: usize) -> bool {
+        self.fullscreen_monitor == Some(monitor) || self.fullscreen.get(monitor).copied().unwrap_or(false)
     }
 
     pub fn is_covered(&self, monitor: usize) -> bool {
@@ -132,6 +138,7 @@ impl ShellSnapshot {
             && self.foreground == other.foreground
             && self.monitors == other.monitors
             && self.fullscreen_monitor == other.fullscreen_monitor
+            && self.fullscreen == other.fullscreen
             && self.covered == other.covered
     }
 

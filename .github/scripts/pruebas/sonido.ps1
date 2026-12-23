@@ -122,7 +122,7 @@ Check 'panel-aplicacion' ($down -and $off -and $on -and [Math]::Abs([A]::Level()
 [A]::App($tone.Id, 90); Start-Sleep -Milliseconds 3600; Shot 'panel-aplicacion-desde-fuera'
 
 # --- Sin salida de sonido, y otra vez con ella ---
-$card = Get-PnpDevice -Class MEDIA -Status OK | Where-Object { $_.FriendlyName -match 'Scream' }
+$card = Get-PnpDevice -Class MEDIA -Status OK | Where-Object { $_.FriendlyName -match 'VB-Audio' }
 Disable-PnpDevice $card.InstanceId -Confirm:$false; $clock2 = [Diagnostics.Stopwatch]::StartNew()
 $none = WaitFor { $null -eq (Volume) } 8; $took = $clock2.ElapsedMilliseconds; Start-Sleep -Milliseconds 800; Shot 'sin-salida'
 Check 'sin-salida' $none "en $took ms"

@@ -119,12 +119,16 @@ impl LightDesktopApp {
         }
 
         if self.touch_shell {
-            // Con un juego o un vídeo a pantalla completa, la barra de ese monitor cambia de capa.
-            let fullscreen = self.shared.shell.read().fullscreen_monitor;
-            platform::docked_fullscreen(fullscreen.and_then(|index| monitors.get(index)));
+            // Con un juego o un vídeo a pantalla completa, la barra de ese monitor cambia de capa, y
+            // sigue así aunque entretanto se use otro monitor.
+            let fullscreen: Vec<bool> = {
+                let shell = self.shared.shell.read();
+                (0..monitors.len()).map(|index| shell.is_fullscreen(index)).collect()
+            };
+            platform::docked_fullscreen(&monitors.iter().zip(&fullscreen).filter(|(_, full)| **full).map(|(monitor, _)| monitor).collect::<Vec<_>>());
             for (index, monitor) in monitors.iter().enumerate().take(bars) {
                 // Qué hace entonces lo decide Ajustes › Barra.
-                let layer = match (bar_cfg.on_fullscreen, fullscreen == Some(index)) {
+                let layer = match (bar_cfg.on_fullscreen, fullscreen[index]) {
                     (FullscreenBar::OnTop, _) => BarLayer::Insist,
                     (_, false) => BarLayer::Top,
                     (FullscreenBar::Yield, true) => BarLayer::Bottom,

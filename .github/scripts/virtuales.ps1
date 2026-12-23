@@ -2,7 +2,7 @@
 # sonido. Solo se usan aquí: ni entran en LightDesktop ni se guardan en el repositorio. Se descargan de
 # la release de cada proyecto, siempre la misma versión, y no se tocan si la suma no es la esperada.
 #   Virtual Display Driver (MIT, firmado por SignPath)  https://github.com/VirtualDrivers/Virtual-Display-Driver
-#   Scream (MS-PL)                                      https://github.com/duncanthrax/scream
+#   VB-CABLE (gratuito), como LABSN/sound-ci-helpers    https://vb-audio.com/Cable
 #   nefcon (MIT): crea el dispositivo raíz, que pnputil no sabe
 # Se carga después de `pruebas/comun.ps1`.
 if (-not $env:GITHUB_ACTIONS) { throw 'Solo en la máquina de pruebas: instala controladores.' }
@@ -149,14 +149,19 @@ public static class Screens {
 
 # --- Sonido ---
 # Una tarjeta de sonido que no suena en ningún sitio. $false si hoy no hay manera.
+# Scream no vale: su firma caducó sin sello de tiempo y Windows pregunta en pantalla.
 function AddSoundCard() {
-    $dir = Fetch 'scream' 'https://github.com/duncanthrax/scream/releases/download/4.0/Scream4.0.zip' 'FA33E25F9A46C61E4E0CD83362C51C3D2A45C6FE4091AAD7507E240E40F1A520'
+    $dir = Fetch 'vbcable' 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip' 'PENDIENTE'
     if (-not $dir) { return $false }
     foreach ($service in 'AudioEndpointBuilder', 'Audiosrv') { Set-Service $service -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service $service -ErrorAction SilentlyContinue }
-    TrustCatalog (Join-Path $dir 'Install\driver\x64\scream.cat')
-    if (-not (AddRootDevice (Join-Path $dir 'Install\driver\x64\Scream.inf') '*Scream')) { return $false }
-    $there = WaitFor { @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue).Count -gt 0 } 25
-    if (-not $there) { Dato 'tarjeta de sonido' (Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Select-Object FriendlyName, Status, Problem, InstanceId) }
-    return $there
+    Get-ChildItem $dir -Recurse -Filter '*.cat' | ForEach-Object { TrustCatalog $_.FullName }
+    foreach ($inf in 'vbMmeCable64_win10.inf', 'vbMmeCable64_win7.inf') {
+        $file = Get-ChildItem $dir -Recurse -Filter $inf | Select-Object -First 1
+        if (-not $file -or -not (AddRootDevice $file.FullName 'VBAudioVACWDM')) { continue }
+        if (WaitFor { @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue).Count -gt 0 } 12) { Dato 'tarjeta de sonido' $inf; return $true }
+        Dato "con $inf" (Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Select-Object FriendlyName, Status, Problem, InstanceId)
+        RemoveSoundCard
+    }
+    return $false
 }
-function RemoveSoundCard() { RemoveRootDevice '*Scream' }
+function RemoveSoundCard() { RemoveRootDevice 'VBAudioVACWDM' }

@@ -17,7 +17,7 @@ const MAX_BARS: usize = 64;
 /// `BARS` cogido.
 static DOCKED: Mutex<Docked> = Mutex::new(Docked::new());
 /// Monitor con algo a pantalla completa, el último del que se avisó.
-static FULLSCREEN: Mutex<Option<Area>> = Mutex::new(None);
+static FULLSCREEN: Mutex<Vec<Area>> = Mutex::new(Vec::new());
 
 fn area_of(rect: &RECT) -> Area {
     [rect.left, rect.top, rect.right, rect.bottom]
@@ -164,18 +164,18 @@ pub(super) unsafe fn prune() {
 
 /// Algo se ha puesto (o ha dejado de estar) a pantalla completa: las barras acopladas de ese
 /// monitor tienen que apartarse, como hacen con Explorer.
-pub fn docked_fullscreen(monitor: Option<&Monitor>) {
-    let now = monitor.map(|m| area_of(&rect_of(m)));
-    let before = std::mem::replace(&mut *FULLSCREEN.lock(), now);
+pub fn docked_fullscreen(monitors: &[&Monitor]) {
+    let now: Vec<Area> = monitors.iter().map(|m| area_of(&rect_of(m))).collect();
+    let before = std::mem::replace(&mut *FULLSCREEN.lock(), now.clone());
     if before == now || !crate::platform::is_shell() {
         return;
     }
     unsafe {
-        for (area, on) in [(before, false), (now, true)] {
-            if let Some(area) = area {
-                let listeners = DOCKED.lock().listeners_on(area);
-                notify(listeners, ABN_FULLSCREENAPP, on);
-            }
+        let ended = before.iter().filter(|area| !now.contains(area)).map(|area| (*area, false));
+        let begun = now.iter().filter(|area| !before.contains(area)).map(|area| (*area, true));
+        for (area, on) in ended.chain(begun) {
+            let listeners = DOCKED.lock().listeners_on(area);
+            notify(listeners, ABN_FULLSCREENAPP, on);
         }
     }
 }
