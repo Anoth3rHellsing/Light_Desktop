@@ -367,6 +367,10 @@ impl WidgetStore {
             }
             self.widgets.push(widget);
         }
+        if expires.is_some() {
+            // Quien lo retira a su hora está dormido y no sabe que hay una nueva.
+            crate::platform::notice(crate::platform::notice::PLANS);
+        }
         self.last_pulse = Some(now);
         Ok(id)
     }

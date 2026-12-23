@@ -125,7 +125,10 @@ impl LightDesktopApp {
                     (FullscreenBar::Yield, true) => BarLayer::Bottom,
                     (FullscreenBar::Reveal, true) => BarLayer::Reveal,
                 };
-                platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height, layer);
+                if !platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height, layer) {
+                    // Su ventana aún no existe (un monitor recién enchufado).
+                    ctx.request_repaint_after(Duration::from_millis(500));
+                }
                 let shared = self.shared.clone();
                 platform::watch_drags(&platform::bar_title(index), move || shared.repaint_bar());
             }
@@ -147,6 +150,9 @@ impl LightDesktopApp {
             if !self.shell_ready && (self.placed_bars > 0 || self.shell_claimed) {
                 platform::signal_shell_ready();
                 self.shell_ready = true;
+            }
+            if !(self.shell_claimed && self.shell_ready) {
+                ctx.request_repaint_after(Duration::from_secs(3));
             }
         }
 
