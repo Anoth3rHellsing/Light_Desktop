@@ -37,21 +37,20 @@ if ($button) {
     $shown = WaitFor { [T]::Seen($picker) } 20
     Start-Sleep -Seconds 2; Shot 'elegir-imagen'
     Check 'sale-la-ventana-de-windows' ($shown -and [T]::GetForegroundWindow() -eq [T]::ByTitle($picker))
-    Check 'el-director-espera-abierto' ([T]::Seen($director))
-    [System.Windows.Forms.SendKeys]::SendWait($photo); Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    [System.Windows.Forms.SendKeys]::SendWait($photo); Start-Sleep -Seconds 1; Shot 'escrita'; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     $kept = WaitFor { $c = Config; $c.desktop.image_path -eq $photo -and $c.desktop.wallpaper -eq 'image' } 15
     Check 'la-imagen-queda-elegida' $kept (Config).desktop.image_path
+    Check 'y-vuelve-el-director' (WaitFor { [T]::Seen($director) -and -not [T]::Seen($picker) } 15)
     Start-Sleep -Seconds 2
-    Check 'y-el-director-sigue' ([T]::Seen($director) -and -not [T]::Seen($picker))
     Shot 'imagen-elegida'
 }
 
 # «apagar» solo abre el menú, con esa fila lista. Aquí no se mantiene nada pulsado.
 OpenAt 'director'
-[System.Windows.Forms.SendKeys]::SendWait('apagar'); Start-Sleep -Seconds 2; Shot 'buscar-apagar'
+[System.Windows.Forms.SendKeys]::SendWait('apagar'); Start-Sleep -Seconds 4; Shot 'buscar-apagar'
 [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
 $row = Named 'Apagar: mant*' 10
-Check 'apagar-abre-su-menu' ($null -ne $row -and $row.Current.HasKeyboardFocus)
+Check 'apagar-abre-su-menu' ($null -ne $row -and (WaitFor { $row.Current.HasKeyboardFocus } 8))
 Shot 'menu-apagar'
 Check 'y-no-apaga-nada' (Get-Process LightDesktop -ErrorAction SilentlyContinue)
 CloseLightDesktop

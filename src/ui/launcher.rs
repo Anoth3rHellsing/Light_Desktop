@@ -500,10 +500,6 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     if focused == Some(true) {
         state.had_focus = true;
     }
-    // La ventana de elegir imagen se lleva el foco: al volver se empieza de cero.
-    if super::settings::picking() {
-        state.had_focus = false;
-    }
     if !onboarding_mode {
         let lost_focus = cfg!(windows) && state.had_focus && focused == Some(false);
         if close_requested || lost_focus {

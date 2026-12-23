@@ -1161,7 +1161,7 @@ pub fn drag_out(monitor: usize, paths: Vec<String>) {
 }
 
 /// La ventana de Windows de abrir archivos, para elegir una imagen. Va en un hilo aparte: no vuelve
-/// hasta que se elige o se cancela. Con el Director de dueño sale por encima de él.
+/// hasta que se elige o se cancela.
 pub fn pick_image() -> Option<String> {
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     com_init();
@@ -1170,10 +1170,12 @@ pub fn pick_image() -> Option<String> {
         dialog.SetTitle(w!("Elegir la imagen del fondo")).ok()?;
         dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Imágenes (PNG, JPG)"), pszSpec: w!("*.png;*.jpg;*.jpeg") }]).ok()?;
         dialog.SetOptions(dialog.GetOptions().ok()? | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_DONTADDTORECENT).ok()?;
-        let front = GetForegroundWindow();
-        let mut pid = 0;
-        GetWindowThreadProcessId(front, Some(&mut pid));
-        dialog.Show((pid == GetCurrentProcessId()).then_some(front)).ok()?;
+        // El Director, que va encima de todo, se está cerrando: hasta que no esté, la taparía.
+        let started = Instant::now();
+        while FindWindowW(None, &HSTRING::from(LAUNCHER_TITLE)).is_ok_and(|director| IsWindowVisible(director).as_bool()) && started.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        dialog.Show(None).ok()?;
         let name = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let path = name.to_string().ok();
         CoTaskMemFree(Some(name.0 as *const c_void));

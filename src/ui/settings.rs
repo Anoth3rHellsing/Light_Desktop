@@ -3,7 +3,7 @@
 use super::launcher::LauncherUi;
 use super::{components, keys, thumb};
 use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, SameApp, UiStyle, WallpaperStyle};
-use crate::state::Shared;
+use crate::state::{Shared, Tab};
 use crate::theme;
 use eframe::egui::accesskit::Role;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, UiBuilder};
@@ -198,16 +198,13 @@ fn slider(ui: &mut egui::Ui, name: &str, slider: egui::Slider<'_>) -> egui::Resp
 
 static PICKING: AtomicBool = AtomicBool::new(false);
 
-/// ¿Está abierta la ventana de Windows para elegir la imagen? El Director la espera sin cerrarse.
-pub fn picking() -> bool {
-    PICKING.load(Ordering::Relaxed)
-}
-
-/// La ventana de Windows de abrir archivos, en su hilo.
+/// La ventana de Windows de abrir archivos, en su hilo. El Director se quita de en medio y vuelve
+/// después: con los dos a la vez comparten el teclado, y donde dibujar cuesta se escribe a tirones.
 fn pick_image(shared: &Arc<Shared>) {
     if PICKING.swap(true, Ordering::Relaxed) {
         return;
     }
+    shared.close_launcher();
     let shared = shared.clone();
     let spawned = std::thread::Builder::new().name("ld-pick".into()).spawn(move || {
         if let Some(path) = crate::platform::pick_image() {
@@ -217,7 +214,8 @@ fn pick_image(shared: &Arc<Shared>) {
             });
         }
         PICKING.store(false, Ordering::Relaxed);
-        shared.repaint_all();
+        shared.ui.lock().settings_section = Some(Section::Look);
+        shared.open_launcher(Some(Tab::Settings));
     });
     if spawned.is_err() {
         PICKING.store(false, Ordering::Relaxed);
@@ -380,7 +378,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 note(ui, edit.desktop.wallpaper.about());
                 if edit.desktop.wallpaper == WallpaperStyle::Image {
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!picking(), egui::Button::new("Elegir imagen…")).clicked() {
+                        if ui.button("Elegir imagen…").clicked() {
                             pick_image(shared);
                         }
                         ui.add(egui::TextEdit::singleline(&mut edit.desktop.image_path).hint_text("o escribe aquí su ruta").desired_width(f32::INFINITY));
