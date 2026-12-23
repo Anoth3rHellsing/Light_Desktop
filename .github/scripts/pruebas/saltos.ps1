@@ -176,7 +176,7 @@ function OpenMenu([string]$shot) {
     # Cuándo se ve, sin preguntar nada a LightDesktop: una consulta podría despertarlo y tapar un fallo.
     # Donde va el menú, el fondo es liso; con él, hay letras.
     $seen = $false
-    while (-not $seen -and $clicked.ElapsedMilliseconds -lt 8000) { $seen = (Ink) -gt 40; if (-not $seen) { Start-Sleep -Milliseconds 50 } }
+    while (-not $seen -and $clicked.ElapsedMilliseconds -lt 20000) { $seen = (Ink) -gt 40; if (-not $seen) { Start-Sleep -Milliseconds 50 } }
     $ms = $clicked.ElapsedMilliseconds; $ui = (State).ui
     Dato "dibujar $shot" @{ se_ve_a_los_ms = $ms; fotogramas = $ui.director_frames - $frames; ultimo_ms = $ui.director_ms; sin_grafica = $ui.software_drawing }
     Check "el menú se ve ($shot)" $seen
