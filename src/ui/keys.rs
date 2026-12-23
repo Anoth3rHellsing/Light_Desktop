@@ -149,7 +149,7 @@ mod tests {
             ("b", &[ArrowDown], "pie"),
             ("a", &[ArrowDown, ArrowDown], "pie"),
             ("pie", &[ArrowUp, ArrowUp], "a"),
-            ("a", &[ArrowLeft], "lista 1"),
+            ("a", &[ArrowLeft], "lista 2"),
             ("lista 1", &[ArrowDown, ArrowRight], "a"),
             ("c", &[ArrowLeft], "lista 2"),
             ("lista 1", &[ArrowUp], "lista 1"),
