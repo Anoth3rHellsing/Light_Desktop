@@ -1203,4 +1203,13 @@ pub fn demo_programs() -> Option<Vec<crate::system::ProcInfo>> {
     Some([("Discord.exe", 612), ("Spotify.exe", 388), ("LightDesktop.exe", 70)].map(|(name, mb)| crate::system::ProcInfo { name: name.into(), cpu: 0.0, mem: mb << 20 }).to_vec())
 }
 
+/// LD_PREVIEW_PC=1: los discos y los procesos de un equipo con Windows, para las capturas.
+pub fn demo_pc() -> Option<(Vec<crate::system::DiskInfo>, Vec<crate::system::ProcInfo>)> {
+    std::env::var("LD_PREVIEW_PC").ok()?;
+    let disk = |mount: &str, free: u64, total: u64, kind: &str| crate::system::DiskInfo { mount: mount.into(), total: total << 30, free: free << 30, kind: kind.into(), removable: false, file_system: "NTFS".into() };
+    let program = |(name, mb, cpu): (&str, u64, f32)| crate::system::ProcInfo { name: name.into(), cpu, mem: mb << 20 };
+    let programs = [("chrome.exe", 412, 6.1), ("Code.exe", 326, 9.4), ("Discord.exe", 148, 1.2), ("Spotify.exe", 121, 2.0), ("claude.exe", 104, 3.3), ("explorer.exe", 88, 0.4), ("LightDesktop.exe", 70, 1.0), ("OneDrive.exe", 41, 0.1)];
+    Some((vec![disk("C:", 48, 476, "SSD"), disk("D:", 612, 931, "HDD")], programs.map(program).to_vec()))
+}
+
 pub fn keep_input(_options: &mut eframe::NativeOptions) {}

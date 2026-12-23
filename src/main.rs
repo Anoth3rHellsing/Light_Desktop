@@ -40,7 +40,7 @@ Uso: LightDesktop.exe [opción]
 
   (sin opciones)   Inicia LightDesktop
   --demo           Inicia con datos de ejemplo (agentes y widgets ficticios)
-  --open <pestaña> Abre el Director en director, biblioteca, agentes, dispositivo o ajustes
+  --open <pestaña> Abre el Director en director, biblioteca, agentes, dispositivo, optimizar o ajustes
   --no-shell       No oculta la barra de Windows ni reserva espacio en pantalla
   --shell          Arranca como shell de Windows, en lugar de Explorer (experimental).
                    Solo tiene efecto si Explorer no está en marcha en la sesión

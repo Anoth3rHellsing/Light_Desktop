@@ -69,7 +69,7 @@ Los ajustes se guardan en `config.json`, en la carpeta de datos (`%APPDATA%\Ligh
 ```
 LightDesktop.exe                 Inicia LightDesktop
   --demo                         Datos de ejemplo (agentes y widgets ficticios)
-  --open <pestaña>               Arranca con el Director abierto (director, biblioteca, agentes, dispositivo, ajustes)
+  --open <pestaña>               Arranca con el Director abierto (director, biblioteca, agentes, dispositivo, optimizar, ajustes)
   --no-shell                     No toca la barra de Windows ni reserva espacio en pantalla
   --restore                      Devuelve la barra de tareas de Windows
   --install / --uninstall        Instala en tu perfil, o cierra LightDesktop y lo quita del equipo
@@ -113,7 +113,7 @@ La pestaña **Optimizar** del Director limpia, ajusta y deshace sin salir de Lig
 
 ## Mantenimiento: Another's Toolbox
 
-LightDesktop lleva dentro [Another's Toolbox](https://github.com/Anoth3rHellsing/EmiToolkit) (Emi Toolkit) 0.4.0: limpieza de disco, optimización de Windows 11, telemetría, programas de inicio, informe de salud y un historial para deshacer. Se abre desde Director › Optimizar › *Todas las herramientas*, buscándolo en la Biblioteca o con `LightDesktop.exe --toolkit`.
+LightDesktop lleva dentro [Another's Toolbox](https://github.com/Anoth3rHellsing/EmiToolkit) (Emi Toolkit) 0.4.0: limpieza de disco, optimización de Windows 11, telemetría, programas de inicio, informe de salud y un historial para deshacer. Se abre desde Director › Optimizar › *Herramientas*, buscándolo en la Biblioteca o con `LightDesktop.exe --toolkit`.
 
 - **LightDesktop sigue sin ser administrador.** Al abrirlo, Windows pide permiso solo para el Toolkit, que corre en su propio proceso y con su propia ventana.
 - **Su copia vive en `Program Files\LightDesktop\Toolkit`**, donde solo escriben los administradores. Si alguien la cambia, o si LightDesktop se actualiza con otra versión, se rehace al abrirlo.
