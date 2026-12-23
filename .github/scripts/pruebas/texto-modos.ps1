@@ -17,6 +17,13 @@ public static class Z {
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint how);
     public static IntPtr Under(int x, int y) { return GetAncestor(WindowFromPoint((long)y << 32 | (uint)x), 2); }
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+    [StructLayout(LayoutKind.Sequential)] struct CI { public int Size, Flags; public IntPtr Cursor; public int X, Y; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CI c);
+    // Lo menea un píxel: si no, aquí Windows lo da por oculto, y con el puntero oculto la barra no sale.
+    public static void Push(int x, int y) { SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); mouse_event(1, -1, 0, 0, UIntPtr.Zero); }
+    public static string Mouse() { var c = new CI { Size = Marshal.SizeOf(typeof(CI)) }; GetCursorInfo(ref c); return (c.Flags & 1) != 0 ? "a la vista" : "oculto"; }
     // La consola de la máquina tapa parte del escritorio: se minimiza y vuelve al acabar.
     public static void Show(IntPtr h, bool on) { ShowWindow(h, on ? 4 : 7); }
 }
@@ -139,9 +146,9 @@ function CheckReveal([string]$name, [int]$tall) {
     $over = [T]::ByTitle('Juego de prueba'); $bar = [T]::ByTitle('LightDesktop Bar')
     # Donde empieza a contar el ratón, y dentro de lo que ha crecido la barra.
     $edge = if ($bottom) { 1079 } else { 0 }; $deep = if ($bottom) { 1080 - $tall + 3 } else { $tall - 4 }
-    [T]::Move(960, 540); $hidden = WaitFor { -not [Z]::Above($bar, $over) } 10
-    [T]::Move(960, $edge); $shown = WaitFor { [T]::Move(960, $edge); [Z]::Above($bar, $over) } 10
-    [T]::Move(960, $deep); Start-Sleep -Milliseconds 1500; $stays = [Z]::Above($bar, $over)
+    [Z]::Push(960, 540); $hidden = WaitFor { -not [Z]::Above($bar, $over) } 10
+    [Z]::Push(960, $edge); $shown = WaitFor { [Z]::Above($bar, $over) } 10; $mouse = [Z]::Mouse()
+    [Z]::Push(960, $deep); Start-Sleep -Milliseconds 1500; $stays = [Z]::Above($bar, $over)
     $where = (BarNow) -join ','; $right = $where -eq $(if ($bottom) { "0,$(1080 - $tall),1920,1080" } else { "0,0,1920,$tall" })
     # El juego es negro: lo que no lo sea en esa franja es la barra.
     $bmp = [System.Drawing.Bitmap]::new(1, $tall); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(700, $(if ($bottom) { 1080 - $tall } else { 0 }), 0, 0, $bmp.Size)
@@ -149,8 +156,8 @@ function CheckReveal([string]$name, [int]$tall) {
     Shot "completa-$name"
     # El reloj, pulsado también ahí.
     [T]::Click(1850, $deep); $panel = WaitFor { [T]::Seen('LightDesktop Panel') } 8; Start-Sleep -Milliseconds 400; Shot "completa-$name-panel"; [T]::Tap(0x1B); [void](WaitFor { -not [T]::Seen('LightDesktop Panel') } 8)
-    [T]::Move(960, 540); $gone = WaitFor { -not [Z]::Above($bar, $over) } 10
-    Check "completa-$name" ($hidden -and $shown -and $stays -and $right -and $lit -ge $tall - 2 -and $panel -and $gone) "se esconde $hidden · sale $shown · sigue con el ratón a $deep $stays · $where, $lit filas pintadas · el reloj abre el panel $panel · se vuelve a esconder $gone"
+    [Z]::Push(960, 540); $gone = WaitFor { -not [Z]::Above($bar, $over) } 10
+    Check "completa-$name" ($hidden -and $shown -and $stays -and $right -and $lit -ge $tall - 2 -and $panel -and $gone) "se esconde $hidden · con el ratón $mouse sale $shown · sigue con el ratón a $deep $stays · $where, $lit filas pintadas · el reloj abre el panel $panel · se vuelve a esconder $gone"
     Stop-Process -Id $p.Id -Force; [void](WaitFor { -not [T]::Seen('Juego de prueba') } 8)
 }
 
