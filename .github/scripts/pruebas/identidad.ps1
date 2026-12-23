@@ -160,7 +160,7 @@ foreach ($n in 'uno', 'dos') { Set-Content (Join-Path $Out "guion-$n.ps1") "Add-
     $start = New-Object System.Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Out "guion-$n.ps1")`""; $start.UseShellExecute = $false; $start.CreateNoWindow = $true
     $own += [System.Diagnostics.Process]::Start($start) }
 [void](WaitFor { (Hwnd 'Ventana uno') -and (Hwnd 'Ventana dos') -and (ButtonOf (Hwnd 'Ventana uno')) -and (ButtonOf (Hwnd 'Ventana dos')) } 20)
-$one = ButtonOf (Hwnd 'Ventana uno'); $two = ButtonOf (Hwnd 'Ventana dos')
+[void](WaitFor { (ButtonOf (Hwnd 'Ventana uno')).name -eq 'Guion-uno' -and (ButtonOf (Hwnd 'Ventana dos')).name -eq 'Guion-dos' } 6); $one = ButtonOf (Hwnd 'Ventana uno'); $two = ButtonOf (Hwnd 'Ventana dos')
 Check 'dos guiones de PowerShell' ($one.name -eq 'Guion-uno' -and $two.name -eq 'Guion-dos' -and $one.key -ne $two.key) ("{0} | {1}" -f (Show $one), (Show $two))
 [void][T]::SetForegroundWindow([IntPtr](Hwnd 'Ventana uno')); $script:used = $null
 [void](WaitFor { (State).system.usage_today.top_apps | Where-Object { "$($_ | ConvertTo-Json -Compress)" -match 'Guion-uno' } } 12); $used = (State).system.usage_today.top_apps | ConvertTo-Json -Compress
@@ -172,14 +172,14 @@ Check 'dos consolas de mmc' ($consoles.Count -eq 2 -and $consoles[0].key -ne $co
 if (Get-Command pythonw.exe -ErrorAction SilentlyContinue) {
     Set-Content (Join-Path $Out 'dibujo.py') "import tkinter`nr = tkinter.Tk(); r.title('Ventana de Python'); r.mainloop()"
     $own += Start-Process pythonw.exe -PassThru -ArgumentList "`"$(Join-Path $Out 'dibujo.py')`""
-    if (WaitFor { (Hwnd 'Ventana de Python') -and (ButtonOf (Hwnd 'Ventana de Python')) } 15) { Check 'un programa de Python' ((ButtonOf (Hwnd 'Ventana de Python')).name -eq 'Dibujo') (Show (ButtonOf (Hwnd 'Ventana de Python'))) } else { Dato 'Python' 'sin ventana (¿sin tkinter?)' }
+    if (WaitFor { (Hwnd 'Ventana de Python') -and (ButtonOf (Hwnd 'Ventana de Python')) } 15) { Check 'un programa de Python' (WaitFor { (ButtonOf (Hwnd 'Ventana de Python')).name -eq 'Dibujo' } 6) (Show (ButtonOf (Hwnd 'Ventana de Python'))) } else { Dato 'Python' 'sin ventana (¿sin tkinter?)' }
 }
 $javac = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\javac.exe' } else { 'javac.exe' }
 if (Get-Command $javac -ErrorAction SilentlyContinue) {
     Set-Content (Join-Path $Out 'Pintor.java') 'public class Pintor { public static void main(String[] a) { javax.swing.JFrame f = new javax.swing.JFrame("Ventana de Java"); f.setSize(300, 200); f.setVisible(true); } }' -Encoding ascii
     & $javac -d $Out (Join-Path $Out 'Pintor.java') | Out-Host
     $own += Start-Process ($javac -replace 'javac', 'javaw') -PassThru -ArgumentList '-cp', "`"$Out`"", 'Pintor'
-    if (WaitFor { (Hwnd 'Ventana de Java') -and (ButtonOf (Hwnd 'Ventana de Java')) } 20) { Check 'un programa de Java' ((ButtonOf (Hwnd 'Ventana de Java')).name -eq 'Pintor') (Show (ButtonOf (Hwnd 'Ventana de Java'))) } else { Dato 'Java' 'sin ventana' }
+    if (WaitFor { (Hwnd 'Ventana de Java') -and (ButtonOf (Hwnd 'Ventana de Java')) } 20) { Check 'un programa de Java' (WaitFor { (ButtonOf (Hwnd 'Ventana de Java')).name -eq 'Pintor' } 6) (Show (ButtonOf (Hwnd 'Ventana de Java'))) } else { Dato 'Java' 'sin ventana' }
 }
 Shot 'interpretes'
 Get-Process mmc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
