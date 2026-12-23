@@ -19,7 +19,6 @@ use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::*;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
-use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Shell::Common::{ITEMIDLIST, STRRET};
 
 // ---------------------------------------------------------------------------
@@ -708,6 +707,9 @@ unsafe fn desk_key(vk: u16) -> Option<DeskKey> {
         _ => None,
     }
 }
+
+/// Está con los controles comunes, que no se usan para nada más.
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 unsafe extern "system" fn desk_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
     match msg {
