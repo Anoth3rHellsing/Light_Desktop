@@ -11,6 +11,7 @@ mod brakes;
 mod calc;
 mod clipboard;
 mod config;
+mod crash;
 mod drives;
 mod mcp;
 mod news;

@@ -1071,6 +1071,10 @@ pub fn own_client(_: std::net::SocketAddr, _: std::net::SocketAddr) -> bool {
 
 pub fn restore_after_crash() {}
 
+pub fn remove_graphics(_device: &eframe::wgpu::Device) -> bool {
+    false
+}
+
 pub fn only_system_dlls() {}
 
 pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) -> bool {

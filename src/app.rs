@@ -53,6 +53,7 @@ impl LightDesktopApp {
         if let Some(render) = &cc.wgpu_render_state {
             theme::set_software_drawing(render.adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu);
         }
+        crate::crash::rehearse(cc.wgpu_render_state.as_ref());
         if let Some(monitor) = shared.shell.read().monitors.first() {
             access::set_zoom(&cc.egui_ctx, bar_viewport(0), access::bar_zoom(monitor));
         }
