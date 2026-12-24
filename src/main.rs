@@ -189,13 +189,7 @@ fn main() {
         } else if has("--bench") {
             selftest::bench()
         } else if has("--restore") {
-            // Tras una caída: cuando la que se ha caído ya no esté, o la volvería a esconder.
-            if let Some(pid) = after {
-                platform::wait_for_exit(pid, std::time::Duration::from_secs(20));
-            }
-            if after.is_none() || !platform::instance_running() {
-                platform::restore_native_taskbar();
-            }
+            platform::restore_native_taskbar();
             println!("Barra de tareas de Windows restaurada.");
             0
         } else if has("--shell-install") {

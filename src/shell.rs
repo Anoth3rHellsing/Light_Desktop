@@ -395,10 +395,11 @@ pub fn run_guard(pid: u32, trial: bool) -> i32 {
             return 0;
         }
         // Si no, la prueba se acaba: el registro sigue diciendo Explorer, así que Windows lo suele
-        // levantar él mismo. Se le espera, y si no viene se arranca.
+        // levantar él mismo. Se le espera, y si no viene se arranca. Si el programa llegó a despedirse,
+        // no va a venir: con `EXIT_CODE`, para él no ha habido caída.
         write_early(0);
         let _ = std::fs::remove_file(intent_path());
-        let came = wait_for_shell(Duration::from_secs(10));
+        let came = wait_for_shell(if crate::crash::explained(pid) { Duration::ZERO } else { Duration::from_secs(10) });
         log(&format!("guardián: caída durante la prueba; Explorer de vuelta por Windows: {came}"));
         if !came {
             platform::start_explorer();

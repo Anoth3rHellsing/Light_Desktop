@@ -82,7 +82,7 @@ impl Crash {
         let why = match self.cause.as_str() {
             GRAPHICS => "Windows reinició la gráfica".to_string(),
             NO_DRAWING => "no había forma de dibujar en la pantalla".to_string(),
-            OUTSIDE => format!("por un fallo en {}", self.what.split_whitespace().last().and_then(|at| at.split('+').next()).unwrap_or("otro programa")),
+            OUTSIDE => format!("por un fallo en {}", self.what.split_whitespace().last().and_then(|at| at.split('+').next()).filter(|name| *name != "?").unwrap_or("otro programa")),
             _ => "por un error suyo".to_string(),
         };
         format!("Se cerró solo el {}: {why}. El detalle está en caidas.log, en la carpeta de datos.", self.at.format("%d/%m a las %H:%M"))
@@ -123,10 +123,11 @@ pub fn to_json() -> serde_json::Value {
     serde_json::json!({ "recent": recent(), "last": last })
 }
 
+/// `what`, ya limpio (ver `clean`).
 fn note(pid: u32, mode: &str, cause: &str, what: &str, place: &str) {
     let thread = std::thread::current().name().unwrap_or("sin nombre").replace('|', "/");
     let now = Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false);
-    let line = format!("{now} | {} | {pid} | {mode} | {thread} | {cause} | {} | {place}", env!("CARGO_PKG_VERSION"), clean(what));
+    let line = format!("{now} | {} | {pid} | {mode} | {thread} | {cause} | {what} | {place}", env!("CARGO_PKG_VERSION"));
     let old = std::fs::read_to_string(log_path()).unwrap_or_default();
     let mut lines: Vec<&str> = old.lines().collect();
     lines.drain(..(lines.len() + 1).saturating_sub(KEEP));
@@ -135,7 +136,7 @@ fn note(pid: u32, mode: &str, cause: &str, what: &str, place: &str) {
 }
 
 fn note_own(cause: &str, what: &str, place: &str) {
-    note(std::process::id(), LIFE.get().map_or("", |life| life.mode), cause, what, place);
+    note(std::process::id(), LIFE.get().map_or("", |life| life.mode), cause, &clean(what), place);
 }
 
 /// Un mensaje de error puede llevar dentro el título de una ventana, una ruta o una clave: se quita
@@ -158,7 +159,7 @@ fn clean(text: &str) -> String {
     let mut out = String::new();
     let mut rest = plain.as_str();
     while let Some(at) = path_start(rest) {
-        let end = [": ", "'", " (", ")"].iter().filter_map(|stop| rest[at + 3..].find(stop)).min().map_or(rest.len(), |i| at + 3 + i);
+        let end = [": ", "'", " (", ")"].iter().filter_map(|stop| rest[at + 2..].find(stop)).min().map_or(rest.len(), |i| at + 2 + i);
         out.push_str(&rest[..at]);
         out.push('…');
         rest = &rest[end..];
@@ -293,14 +294,13 @@ pub fn no_drawing(error: &str, was_working: bool) -> bool {
     // Recién abierto y sin nada detrás no es la gráfica volviendo: es que aquí no funciona.
     let retry = was_working || recent() > 0;
     note_own(NO_DRAWING, error, "");
-    match LIFE.get().filter(|life| retry && !life.shell && recent() <= MAX) {
-        Some(life) => {
-            std::thread::sleep(Duration::from_secs(3));
-            reopen_after(life);
-            true
-        }
-        None => false,
+    let Some(life) = LIFE.get().filter(|_| retry && recent() <= MAX) else { return false };
+    std::thread::sleep(Duration::from_secs(3));
+    // Como shell lo reabre el guardián, que lleva su propia cuenta.
+    if !life.shell {
+        reopen_after(life);
     }
+    true
 }
 
 /// `--crashed`: espera a que el que se ha caído termine de cerrarse, devuelve la barra de Windows y
@@ -314,7 +314,8 @@ pub fn run_after(args: &[String]) -> i32 {
         if flag == NATIVE {
             args = rest;
             let mode = if has(args, crate::shell::TRIAL) { "prueba de shell" } else if shell { "shell" } else { "normal" };
-            note(pid, mode, OUTSIDE, &format!("{code} {module}"), "");
+            // Solo el nombre de un fichero de programa: no hay nada que limpiar.
+            note(pid, mode, OUTSIDE, &format!("{code} {}", module.replace('|', "/")), "");
         }
     }
     // Como shell, de lo demás se encarga el guardián.
@@ -376,6 +377,8 @@ mod tests {
         assert_eq!(clean("Err: Os { path: \"/home/ana/x\", code: 2 }"), "Err: Os { path: \"…\", code: 2 }");
         assert_eq!(clean("clave ghp_0123456789abcdefABCDEF no vale"), "clave … no vale");
         assert_eq!(clean("de \\\\servidor\\carpeta y /home/ana"), "de …");
+        assert_eq!(clean("\\\\ñu\\x"), "…");
+        assert_eq!(clean("/añil: no"), "…: no");
         assert_eq!(clean("sin cerrar \"Mi documento"), "sin cerrar \"…\"");
         assert_eq!(clean("Failed to create staging buffer for index data.\n Index count: 12"), "Failed to create staging buffer for index data. Index count: 12");
         assert!(clean(&"ñ".repeat(900)).chars().count() == 300);
