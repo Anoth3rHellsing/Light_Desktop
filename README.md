@@ -54,7 +54,7 @@ Se quedan tus ajustes (`%APPDATA%\LightDesktop`, que puedes borrar) y lo que hay
 
 ### Si algo va mal
 
-LightDesktop oculta la barra de tareas de Windows y la devuelve al cerrarse, también si termina por un error interno. Si lo matas desde el Administrador de tareas no le da tiempo; en ese caso, o en cualquier otro en que te quedes sin barra:
+LightDesktop oculta la barra de tareas de Windows y la devuelve al cerrarse, también si termina por un error interno. En ese caso, o si Windows reinicia la gráfica (al volver de la suspensión, al actualizar su controlador), se vuelve a abrir solo, y deja de intentarlo a la cuarta en diez minutos. El motivo queda en `%APPDATA%\LightDesktop\caidas.log`, sin títulos de ventanas ni rutas tuyas. Si lo matas desde el Administrador de tareas no le da tiempo; en ese caso, o en cualquier otro en que te quedes sin barra:
 
 ```
 LightDesktop.exe --restore
@@ -238,7 +238,7 @@ Lo que no hace:
 
 LightDesktop puede arrancar **en lugar de Explorer**, como shell de Windows. Están la base y la red de seguridad (fase 0 del [plan](https://github.com/Anoth3rHellsing/Light_Desktop/issues/1)) y parte de la fase 1, lo que hacía Explorer sin que se notara. Sirve para probar, todavía no para el día a día.
 
-**Probarlo sin dejar nada cambiado.** En *Ajustes › Modo shell*, «Mantener pulsado para probarlo ahora» cierra Explorer y pone LightDesktop en su sitio sin tocar el registro. Se vuelve con `Ctrl+Alt+Mayús+E`; si algo falla durante la prueba, vuelve Explorer solo.
+**Probarlo sin dejar nada cambiado.** En *Ajustes › Modo shell*, «Mantener pulsado para probarlo ahora» cierra Explorer y pone LightDesktop en su sitio sin tocar el registro. Se vuelve con `Ctrl+Alt+Mayús+E`; si algo falla en el primer minuto, vuelve Explorer solo; si se cae más tarde, se vuelve a abrir y la prueba sigue.
 
 **Para dejarlo puesto, mejor en otro usuario de Windows, no en el tuyo.** El cambio es por usuario y no pide administrador. Se hace desde el mismo sitio o con estas órdenes:
 
@@ -259,7 +259,7 @@ El cambio es un valor del registro, `Shell`, en `HKCU\Software\Microsoft\Windows
 4. A mano: `Ctrl+Mayús+Esc` → *Ejecutar nueva tarea* → `explorer.exe`.
 5. Desde otra cuenta, o en modo seguro: borrar el valor `Shell` de la clave de arriba.
 
-El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni hilos, solo espera a que el proceso principal termine, así que no consume CPU. Cada decisión (arranque, relanzamiento, vuelta a Explorer) queda apuntada en `shell.log`, en la carpeta de datos.
+El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni hilos, solo espera a que el proceso principal termine, así que no consume CPU. Cada decisión (arranque, relanzamiento, vuelta a Explorer) queda apuntada en `shell.log`, en la carpeta de datos, y el motivo de cada caída, en `caidas.log`.
 
 **Lo que hace en lugar de Explorer:**
 

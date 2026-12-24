@@ -7,6 +7,7 @@ Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como
 - **El tamaño de texto de Windows** (Configuración › Accesibilidad) agranda ya todo LightDesktop, no solo el Director: la barra, los iconos y widgets del escritorio, el panel del reloj, los avisos, los menús, el portapapeles y el selector de ventanas. Se nota al momento, sin reiniciar.
 - **La barra crece como mucho la mitad más,** para no quitarte sitio. Lo demás, hasta donde quepa en tu pantalla.
 - **A pantalla completa, la barra vuelve a salir con el ratón** aunque la hayas pulsado antes. Los programas de la bandeja abren sus ventanas junto a su icono, y como shell las ventanas maximizadas siguen a la barra si cambia de alto.
+- **Si se cierra solo, se vuelve a abrir.** Al volver de la suspensión o al actualizar la gráfica, Windows puede llevarse por delante lo que hay dibujado: ahora LightDesktop vuelve en unos segundos y tal como estaba, también a mitad de la prueba del modo shell. En Ajustes se ve cuándo fue la última vez y por qué.
 
 ## Varios monitores, bien puestos · diciembre de 2026
 

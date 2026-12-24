@@ -87,6 +87,7 @@ fn main() {
         }
         // El relevo de Explorer a LightDesktop al probar el modo shell desde Ajustes.
         Some("--shell-try") => std::process::exit(shell::run_try(args.get(1).and_then(|pid| pid.parse().ok()))),
+        Some(crash::AFTER) => std::process::exit(crash::run_after(&args[1..])),
         Some(trial::GUARD) => std::process::exit(trial::run_guard(&args[1..])),
         _ => {}
     }
@@ -312,30 +313,8 @@ fn main() {
         trial::spawn_guard(&exe, &args);
     }
 
-    // Si algo revienta, la barra de Windows no puede quedarse escondida.
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if touch_shell {
-            // Desde otro hilo y con un límite: este puede tener cogido lo que hace falta para
-            // devolverla, y se quedaría esperándose a sí mismo.
-            let (done, wait) = std::sync::mpsc::channel();
-            for restore in [platform::restore_native_taskbar, platform::release_bar] {
-                let done = done.clone();
-                let _ = std::thread::Builder::new().spawn(move || {
-                    restore();
-                    let _ = done.send(());
-                });
-            }
-            drop(done);
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            while wait.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).is_ok() {}
-        }
-        default_hook(info);
-    }));
-
-    if touch_shell && !shell_mode {
-        platform::restore_after_crash();
-    }
+    // Si algo revienta, que quede escrito, la barra de Windows no se quede escondida y se vuelva a abrir.
+    crash::arm(&exe, &args, shell_mode, trial, touch_shell);
 
     // Un escritorio pasa el día encendido: preferimos la gráfica integrada.
     if std::env::var_os("WGPU_POWER_PREF").is_none() {
@@ -357,7 +336,7 @@ fn main() {
     if trial {
         shared.toast("LightDesktop hace ahora de Windows Explorer", "Es solo una prueba. Para volver: Ctrl+Alt+Mayús+E.", widgets::ToastLevel::Info, 20, None);
     }
-    let (ending, ours, leaving) = (shared.clone(), exe.clone(), shared.clone());
+    let (ending, ours, leaving, waking) = (shared.clone(), exe.clone(), shared.clone(), shared.clone());
     platform::watch_session_end(
         move || {
             // Apagar el equipo no es una caída de la versión recién instalada.
@@ -365,6 +344,12 @@ fn main() {
             shell::on_session_end(&ending);
         },
         move || shell::leave(&leaving),
+        move |awake| {
+            shell::log(if awake { "vuelta de la suspensión" } else { "el equipo se suspende" });
+            if awake {
+                waking.woke_up();
+            }
+        },
     );
     if platform::is_installed_copy(&exe) {
         let _ = std::thread::Builder::new().name("ld-listed".into()).stack_size(128 * 1024).spawn(platform::list_as_installed);
@@ -403,6 +388,7 @@ fn main() {
     options.wgpu_options.surface = eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY;
 
     let app_shared = shared.clone();
+    let started = std::time::Instant::now();
     let result = eframe::run_native(
         "LightDesktop",
         options,
@@ -417,9 +403,11 @@ fn main() {
     shared.request_quit();
     mcp::close(&shared);
     if let Err(err) = result {
+        // Al volver de la suspensión la gráfica puede tardar en estar lista: se insiste un poco.
+        let again = crash::no_drawing(&err.to_string(), started.elapsed().as_secs() >= 60);
         // En modo shell no se bloquea aquí con un cuadro de diálogo: el guardián ya está relanzando.
         // Tampoco con una versión a prueba: se vuelve a intentar o vuelve la anterior.
-        if !shell_mode && on_trial != trial::Start::Trying {
+        if !again && !shell_mode && on_trial != trial::Start::Trying {
             platform::show_error(&format!("LightDesktop no pudo iniciar la interfaz gráfica:\n{err}"));
         }
         std::process::exit(1);

@@ -52,6 +52,7 @@ impl LightDesktopApp {
         platform::reader_wake(move || director.repaint_of(launcher_viewport()));
         if let Some(render) = &cc.wgpu_render_state {
             theme::set_software_drawing(render.adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu);
+            crate::crash::watch_graphics(render, shared.clone());
         }
         crate::crash::rehearse(cc.wgpu_render_state.as_ref());
         if let Some(monitor) = shared.shell.read().monitors.first() {

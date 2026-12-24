@@ -36,6 +36,7 @@ mod bars;
 mod capture;
 mod clipboard;
 mod contextmenu;
+mod crashes;
 mod drag;
 mod drives;
 mod facts;
@@ -66,11 +67,12 @@ pub use apps::*;
 pub use bars::*;
 pub use capture::capture_area;
 pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_watch, paste_into, typing_at};
+pub use crashes::{end_now, watch_exceptions};
 pub use drag::{drag_over, watch_drags};
 pub use drives::{discs, drive_left, drive_look, eject, open_drive, take_drive_changes};
 pub use facts::*;
 pub use files::{clipboard_has_files, clipboard_mark, clipboard_text, desktop_can_undo, desktop_do, desktop_dropped, desktop_items, desktop_keys, desktop_last, desktop_over, desktop_refresh, desktop_spots, drag_out, pick_image, watch_desktop};
-pub use gpu::{remove_graphics, GpuProbe};
+pub use gpu::{remove_graphics, wait_graphics, GpuProbe};
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use install::*;
 pub use jumplist::{jump_list, jump_open};
@@ -139,30 +141,6 @@ pub fn show_error(message: &str) {
     unsafe {
         MessageBoxW(None, &HSTRING::from(message), w!("LightDesktop"), MB_OK | MB_ICONERROR);
     }
-}
-
-/// Si se cae por algo que no es nuestro (la gráfica, una extensión del explorador), la barra de
-/// Windows tampoco puede quedarse escondida: otro proceso la devuelve cuando este ha terminado.
-pub fn restore_after_crash() {
-    use windows::Win32::System::Diagnostics::Debug::{SetUnhandledExceptionFilter, EXCEPTION_POINTERS};
-    // La orden se prepara ahora: al caerse, la memoria puede estar ya estropeada.
-    static ORDER: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
-    unsafe extern "system" fn crashed(_: *const EXCEPTION_POINTERS) -> i32 {
-        static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if let Some(order) = ORDER.get().filter(|order| order.len() <= 1024 && !ONCE.swap(true, std::sync::atomic::Ordering::AcqRel)) {
-            let mut line = [0u16; 1024]; // Windows pide poder escribir en ella
-            line[..order.len()].copy_from_slice(order);
-            let info = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
-            let mut process = PROCESS_INFORMATION::default();
-            let _ = CreateProcessW(None, Some(PWSTR(line.as_mut_ptr())), None, None, false, CREATE_NO_WINDOW_FLAG, None, None, &info, &mut process);
-        }
-        0 // que Windows siga como siempre, con su informe del error
-    }
-    const CREATE_NO_WINDOW_FLAG: PROCESS_CREATION_FLAGS = PROCESS_CREATION_FLAGS(CREATE_NO_WINDOW);
-    let Ok(exe) = std::env::current_exe() else { return };
-    let order = format!("\"{}\" --restore {} {}\0", exe.display(), crate::update::AFTER_UPDATE, std::process::id());
-    let _ = ORDER.set(order.encode_utf16().collect());
-    unsafe { SetUnhandledExceptionFilter(Some(crashed)) };
 }
 
 /// Para lo que corre como administrador: las bibliotecas, solo de la carpeta de Windows.

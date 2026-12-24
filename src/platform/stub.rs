@@ -967,7 +967,7 @@ pub fn claim_shell_window() -> bool {
     true
 }
 pub fn signal_shell_ready() {}
-pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static, _on_quit: impl Fn() + Send + Sync + 'static) {}
+pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static, _on_quit: impl Fn() + Send + Sync + 'static, _on_power: impl Fn(bool) + Send + Sync + 'static) {}
 
 pub fn close_running(_timeout: std::time::Duration) -> bool {
     true
@@ -1069,7 +1069,13 @@ pub fn own_client(_: std::net::SocketAddr, _: std::net::SocketAddr) -> bool {
     true
 }
 
-pub fn restore_after_crash() {}
+pub fn watch_exceptions(_head: &str, _native: &str, _tail: &str, _exit: Option<i32>) {}
+
+pub fn end_now(code: i32) -> ! {
+    std::process::exit(code)
+}
+
+pub fn wait_graphics(_limit: std::time::Duration) {}
 
 pub fn remove_graphics(_device: &eframe::wgpu::Device) -> bool {
     false
