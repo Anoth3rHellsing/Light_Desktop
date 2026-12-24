@@ -1,0 +1,41 @@
+& {
+$p = Get-Process LightDesktop -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 1
+if (-not $p) { 'Abre LightDesktop y repite.'; return }
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { 'Sal antes del modo shell (Ctrl+Alt+Mayús+E).'; return }
+$exe = $p.Path; $dir = if ($env:LIGHTDESKTOP_DATA_DIR) { $env:LIGHTDESKTOP_DATA_DIR } else { "$env:APPDATA\LightDesktop" }
+Add-Type -Name Ld -Namespace Medir -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
+function Salir {
+    $all = @(Get-Process LightDesktop -ErrorAction SilentlyContinue)
+    [void][Medir.Ld]::PostMessageW([Medir.Ld]::FindWindowW('LightDesktop.Sesion', [NullString]::Value), 0x8001, 0, 0)
+    foreach ($one in $all) { if (-not $one.WaitForExit(10000)) { Stop-Process -Id $one.Id -Force; $forced = $true } }
+    if ($forced) { Start-Process $exe '--restore' -Wait }
+}
+function Pedir($method, $path, $body) {
+    $port = (Get-Content "$dir\runtime.json" -Raw | ConvertFrom-Json).port; $token = (Get-Content "$dir\config.json" -Raw | ConvertFrom-Json).mcp.token
+    $head = @{}; if ($token) { $head.Authorization = "Bearer $token" }
+    Invoke-RestMethod "http://127.0.0.1:$port$path" -Method $method -Headers $head -Body $body -ContentType 'application/json' -TimeoutSec 5
+}
+function Medir($name) {
+    $end = (Get-Date).AddSeconds(25); $m = $null
+    while (-not $m -and (Get-Date) -lt $end) { Start-Sleep 1; try { $m = (Pedir Get '/api/state').own_memory } catch { } }
+    if (-not $m) { return [pscustomobject]@{ Prueba = $name; Abierto = 'no arranca'; Usado = ''; Reservada = ''; Compartida = ''; Dedicada = ''; Dibuja = '' } }
+    Start-Sleep 12; $m = (Pedir Get '/api/state').own_memory
+    $id = (Get-Content "$dir\runtime.json" -Raw | ConvertFrom-Json).pid
+    $gpu = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory -ErrorAction SilentlyContinue | Where-Object Name -like "pid_${id}_*")
+    [void](Pedir Post '/api/open' '{"tab":"library"}'); Start-Sleep 5; [void](Pedir Post '/api/close' '{}'); Start-Sleep 5
+    $after = (Pedir Get '/api/state').own_memory
+    [pscustomobject]@{ Prueba = $name; Abierto = $m.active_mb; Usado = $after.active_mb; Reservada = $m.reserved_mb
+        Compartida = [int](($gpu | Measure-Object SharedUsage -Sum).Sum / 1MB); Dedicada = [int](($gpu | Measure-Object DedicatedUsage -Sum).Sum / 1MB); Dibuja = $m.drawn_with }
+}
+$rows = @(Medir 'como está')
+$dlls = (Get-Process -Id (Get-Content "$dir\runtime.json" -Raw | ConvertFrom-Json).pid).Modules | Where-Object ModuleMemorySize -gt 8MB | Sort-Object ModuleMemorySize -Descending | Select-Object -First 12 | ForEach-Object { "$($_.ModuleName) $([int]($_.ModuleMemorySize / 1MB))" }
+try {
+    foreach ($try in @('vulkan', 'low'), @('vulkan', 'high'), @('dx12', 'low'), @('dx12', 'high')) {
+        "Probando $($try -join ' ')..." | Out-Host; Salir
+        $env:WGPU_BACKEND = $try[0]; $env:WGPU_POWER_PREF = $try[1]; Start-Process $exe
+        $rows += Medir ($try -join ' ')
+    }
+} finally { Remove-Item Env:WGPU_BACKEND, Env:WGPU_POWER_PREF -ErrorAction SilentlyContinue; Salir; Start-Process $exe }
+$text = ($rows | Format-Table -AutoSize | Out-String -Width 200) + "Bibliotecas: $($dlls -join ', ')`n" + ((Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name) $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }) -join ' / ')
+$text; Set-Clipboard $text; 'Copiado: pégalo en el chat.'
+}
