@@ -191,6 +191,9 @@ pub use web::{WebLogger, WebRunner};
 /// crearse, por su título. Las que estén aquí nacen ocultas y se enseñan ya colocadas.
 pub static BORN_AT: std::sync::Mutex<std::collections::BTreeMap<String, [i32; 4]>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
+/// LightDesktop: la tarjeta con la que se quiere dibujar (fabricante y modelo PCI), si está.
+pub static DRAW_WITH: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+
 // ----------------------------------------------------------------------------
 // When compiling natively
 

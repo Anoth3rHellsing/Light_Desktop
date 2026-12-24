@@ -423,10 +423,14 @@ fn one_backend_each(options: &egui_wgpu::WgpuConfiguration) -> Vec<egui_wgpu::Wg
     }
     let saving = setup.power_preference == wgpu::PowerPreference::LowPower;
     let choose = move |adapters: &[wgpu::Adapter], surface: Option<&wgpu::Surface<'_>>| {
-        let rank = |adapter: &&wgpu::Adapter| match adapter.get_info().device_type {
-            wgpu::DeviceType::IntegratedGpu => u8::from(!saving),
-            wgpu::DeviceType::DiscreteGpu => u8::from(saving),
-            _ => 2,
+        let rank = |adapter: &&wgpu::Adapter| {
+            let info = adapter.get_info();
+            let kind = match info.device_type {
+                wgpu::DeviceType::IntegratedGpu => u8::from(!saving),
+                wgpu::DeviceType::DiscreteGpu => u8::from(saving),
+                _ => 2,
+            };
+            (crate::DRAW_WITH.get() != Some(&(info.vendor, info.device)), kind)
         };
         adapters
             .iter()
