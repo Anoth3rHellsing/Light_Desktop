@@ -22,6 +22,8 @@ use std::time::Duration;
 /// `--crashed <pid> [--native <código> <módulo>] [opciones]`: recoge lo que ha dejado una caída.
 pub const AFTER: &str = "--crashed";
 const NATIVE: &str = "--native";
+/// Se estaba cerrando a propósito: se apunta y se deja Windows como estaba, pero no se vuelve a abrir.
+const CLOSING: &str = "--closing";
 /// Las caídas que se perdonan seguidas; con más, algo no tiene arreglo y se deja de insistir.
 pub const MAX: usize = 3;
 const TOGETHER: Duration = Duration::from_secs(600);
@@ -50,6 +52,14 @@ static LIFE: OnceLock<Life> = OnceLock::new();
 static DRAWING: OnceLock<(AdapterInfo, Arc<Shared>)> = OnceLock::new();
 /// Ya hay una caída en marcha. Perder la gráfica suele traer detrás un error al ir a dibujar.
 static DYING: AtomicBool = AtomicBool::new(false);
+/// Se está cerrando a propósito (ver `CLOSING`).
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// A partir de aquí se cierra porque alguien lo ha pedido.
+pub fn closing() {
+    LEAVING.store(true, Ordering::Release);
+    platform::exceptions_note(CLOSING);
+}
 
 // ---------------------------------------------------------------------------
 // Lo que queda escrito
@@ -251,7 +261,7 @@ fn graphics_lost(message: &str, place: &str) -> ! {
     note_own(GRAPHICS, &drawing.map_or(message.to_string(), |(info, _)| format!("{} ({:?}): {message}", info.name, info.backend)), place);
     if let Some((info, shared)) = drawing {
         shared.save_now();
-        if info.device_type != DeviceType::Cpu {
+        if info.device_type != DeviceType::Cpu && !LEAVING.load(Ordering::Acquire) {
             platform::wait_graphics(GRAPHICS_BACK);
         }
     }
@@ -284,7 +294,7 @@ fn leave(life: &Life) {
         let until = std::time::Instant::now() + Duration::from_secs(2);
         while wait.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).is_ok() {}
     }
-    if !life.shell {
+    if !life.shell && !LEAVING.load(Ordering::Acquire) {
         reopen_after(life);
     }
 }
@@ -301,7 +311,7 @@ pub fn no_drawing(error: &str, was_working: bool) -> bool {
         std::thread::sleep(Duration::from_secs(30));
     }
     // Recién abierto y sin nada detrás no es la gráfica volviendo: es que aquí no funciona.
-    let retry = was_working || recent() > 0;
+    let retry = (was_working || recent() > 0) && !LEAVING.load(Ordering::Acquire);
     note_own(NO_DRAWING, error, "");
     let Some(life) = LIFE.get().filter(|_| retry && recent() <= MAX) else { return false };
     std::thread::sleep(Duration::from_secs(3));
@@ -334,6 +344,9 @@ pub fn run_after(args: &[String]) -> i32 {
     if !has(args, "--no-shell") {
         platform::restore_native_taskbar();
     }
+    if has(args, CLOSING) {
+        return 0;
+    }
     let Some(exe) = crate::update::exe_path() else { return 1 };
     // Una versión recién instalada ya tiene quien la relance, y lleva su propia cuenta.
     if recent() > MAX || crate::trial::counting(&exe) {
@@ -348,7 +361,7 @@ pub fn run_after(args: &[String]) -> i32 {
 // ---------------------------------------------------------------------------
 
 /// Solo para pruebas: con esta variable puesta al arrancar, provoca la caída que se escriba en el
-/// fichero que diga (`gpu`, `panic` o `native`). Sin ella no hay ni hilo.
+/// fichero que diga (`gpu`, `panic` o `native`; con «salir» delante, mientras se cierra). Sin ella no hay ni hilo.
 const REHEARSAL: &str = "LIGHTDESKTOP_CRASH_FILE";
 
 pub fn rehearse(render: Option<&RenderState>) {
@@ -362,6 +375,12 @@ pub fn rehearse(render: Option<&RenderState>) {
         if what.is_empty() || !always && std::fs::remove_file(&path).is_err() {
             continue;
         }
+        let what = what.strip_prefix("salir ").map_or(what, |what| {
+            if let Some((_, shared)) = DRAWING.get() {
+                shared.request_quit();
+            }
+            what
+        });
         match what {
             "gpu" => {
                 device.as_ref().map(platform::remove_graphics);

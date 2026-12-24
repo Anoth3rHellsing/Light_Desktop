@@ -691,6 +691,7 @@ impl Shared {
 
     pub fn request_quit(&self) {
         self.quit.store(true, Ordering::SeqCst);
+        crate::crash::closing();
         self.wake_workers();
         self.repaint_bar();
     }

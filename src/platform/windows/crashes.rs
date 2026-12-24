@@ -14,6 +14,8 @@ struct Order {
 }
 
 static ORDER: OnceLock<Order> = OnceLock::new();
+/// Una opción más para la orden, si las cosas han cambiado desde que se preparó.
+static NOTE: OnceLock<Vec<u16>> = OnceLock::new();
 
 /// Una línea que se escribe sin pedir memoria.
 struct Line {
@@ -66,6 +68,9 @@ unsafe extern "system" fn crashed(info: *const EXCEPTION_POINTERS) -> i32 {
     line.put(&[u16::from(b' ')]);
     put_place(&mut line, address);
     line.put(&order.tail);
+    if let Some(note) = NOTE.get() {
+        line.put(note);
+    }
     let info = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
     let mut process = PROCESS_INFORMATION::default();
     let _ = CreateProcessW(None, Some(PWSTR(line.text.as_mut_ptr())), None, None, false, PROCESS_CREATION_FLAGS(CREATE_NO_WINDOW), None, None, &info, &mut process);
@@ -81,6 +86,11 @@ unsafe extern "system" fn crashed(info: *const EXCEPTION_POINTERS) -> i32 {
 pub fn watch_exceptions(head: &str, native: &str, tail: &str, exit: Option<i32>) {
     let _ = ORDER.set(Order { head: format!("{head} {native} ").encode_utf16().collect(), tail: tail.encode_utf16().collect(), exit });
     unsafe { SetUnhandledExceptionFilter(Some(crashed)) };
+}
+
+/// Añade una opción a la orden de `watch_exceptions`.
+pub fn exceptions_note(option: &str) {
+    let _ = NOTE.set(format!(" {option}").encode_utf16().collect());
 }
 
 /// Termina ya, sin despedirse de las bibliotecas: con la gráfica perdida, la suya puede no contestar.

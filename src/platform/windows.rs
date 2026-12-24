@@ -67,7 +67,7 @@ pub use apps::*;
 pub use bars::*;
 pub use capture::capture_area;
 pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_watch, paste_into, typing_at};
-pub use crashes::{end_now, watch_exceptions};
+pub use crashes::{end_now, exceptions_note, watch_exceptions};
 pub use drag::{drag_over, watch_drags};
 pub use drives::{discs, drive_left, drive_look, eject, open_drive, take_drive_changes};
 pub use facts::*;

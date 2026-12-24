@@ -1071,6 +1071,8 @@ pub fn own_client(_: std::net::SocketAddr, _: std::net::SocketAddr) -> bool {
 
 pub fn watch_exceptions(_head: &str, _native: &str, _tail: &str, _exit: Option<i32>) {}
 
+pub fn exceptions_note(_option: &str) {}
+
 pub fn end_now(code: i32) -> ! {
     std::process::exit(code)
 }

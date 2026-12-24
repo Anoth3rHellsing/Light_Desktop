@@ -51,6 +51,13 @@ try {
     Check 'y la barra de Windows vuelve' ([T]::IsShown('Shell_TrayWnd'))
     Dato 'caidas.log' (Get-Content $log -Raw)
     Remove-Item $log
+    # Cerrándolo a propósito, un fallo de última hora no lo vuelve a abrir.
+    foreach ($what in 'panic', 'native') {
+        StartLightDesktop @{}; Start-Sleep -Seconds 2; $old = Current; Set-Content $order "salir $what"
+        $null = WaitFor { -not (Alive $old) } 15; Start-Sleep -Seconds 6
+        Check "al cerrarlo, un fallo ($what) no lo vuelve a abrir" ((Mains) -eq 0 -and [T]::IsShown('Shell_TrayWnd')) "$(Mains) en marcha · $(Get-Content $log -Tail 1 -ErrorAction SilentlyContinue)"
+    }
+    Remove-Item $log -ErrorAction SilentlyContinue
 
     # --- Probando el modo shell ---
     Start-Process $Exe -ArgumentList '--shell-try'
