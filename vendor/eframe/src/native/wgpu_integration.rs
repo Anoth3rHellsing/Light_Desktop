@@ -236,7 +236,7 @@ impl<'app> WgpuWinitApp<'app> {
         {
             create_new.display_handle = Some(Box::new(event_loop.owned_display_handle()));
         }
-        let mut painter = pollster::block_on(egui_wgpu::winit::Painter::new(
+        let new_painter = |wgpu_options| pollster::block_on(egui_wgpu::winit::Painter::new(
             egui_ctx.clone(),
             wgpu_options,
             self.native_options.viewport.transparent.unwrap_or(false),
@@ -269,10 +269,18 @@ impl<'app> WgpuWinitApp<'app> {
 
         let window = Arc::new(window);
 
-        {
-            profiling::scope!("set_window");
-            pollster::block_on(painter.set_window(ViewportId::ROOT, Some(Arc::clone(&window))))?;
-        }
+        // LightDesktop: una biblioteca gráfica cada vez, en el orden en que las elige wgpu. Con todas a
+        // la vez se quedan cargadas las que no se usan, cada una con su controlador.
+        let mut one_by_one = one_backend_each(&wgpu_options).into_iter();
+        let painter = loop {
+            let last = one_by_one.len() == 0;
+            let mut painter = new_painter(one_by_one.next().unwrap_or_else(|| wgpu_options.clone()));
+            match pollster::block_on(painter.set_window(ViewportId::ROOT, Some(Arc::clone(&window)))) {
+                Ok(()) => break painter,
+                Err(err) if last => return Err(err.into()),
+                Err(err) => log::debug!("Not with this backend: {err}"),
+            }
+        };
 
         let wgpu_render_state = painter.render_state();
 
@@ -400,6 +408,43 @@ impl<'app> WgpuWinitApp<'app> {
             pending_deltas: Default::default(),
         }))
     }
+}
+
+/// LightDesktop: la configuración de siempre, pero con una sola biblioteca gráfica cada una y solo si
+/// dibuja una tarjeta de verdad. Si ninguna sirve, queda la original, con todas.
+fn one_backend_each(options: &egui_wgpu::WgpuConfiguration) -> Vec<egui_wgpu::WgpuConfiguration> {
+    use egui_wgpu::wgpu;
+    let egui_wgpu::WgpuSetup::CreateNew(setup) = &options.wgpu_setup else {
+        return Vec::new();
+    };
+    // Con `WGPU_BACKEND` ya la ha elegido alguien.
+    if !cfg!(windows) || std::env::var_os("WGPU_BACKEND").is_some() || std::env::var_os("LD_TURNS").is_some() {
+        return Vec::new();
+    }
+    let saving = setup.power_preference == wgpu::PowerPreference::LowPower;
+    let choose = move |adapters: &[wgpu::Adapter], surface: Option<&wgpu::Surface<'_>>| {
+        let rank = |adapter: &&wgpu::Adapter| match adapter.get_info().device_type {
+            wgpu::DeviceType::IntegratedGpu => u8::from(!saving),
+            wgpu::DeviceType::DiscreteGpu => u8::from(saving),
+            _ => 2,
+        };
+        adapters
+            .iter()
+            .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)
+            .filter(|adapter| surface.is_none_or(|surface| adapter.is_surface_supported(surface)))
+            .min_by_key(rank)
+            .cloned()
+            .ok_or_else(|| "no hardware adapter".to_owned())
+    };
+    [wgpu::Backends::VULKAN, wgpu::Backends::DX12]
+        .into_iter()
+        .map(|backend| {
+            let mut setup = setup.clone();
+            setup.instance_descriptor.backends = backend;
+            setup.native_adapter_selector = Some(Arc::new(choose));
+            egui_wgpu::WgpuConfiguration { wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(setup), ..options.clone() }
+        })
+        .collect()
 }
 
 impl WinitApp for WgpuWinitApp<'_> {

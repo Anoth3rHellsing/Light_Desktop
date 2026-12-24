@@ -12,6 +12,7 @@ mod calc;
 mod clipboard;
 mod config;
 mod drives;
+mod heap;
 mod mcp;
 mod news;
 mod optimize;
@@ -32,6 +33,9 @@ mod workers;
 
 use eframe::egui;
 use std::sync::Arc;
+
+#[global_allocator]
+static HEAP: heap::Counting = heap::Counting;
 
 const HELP: &str = "\
 LightDesktop — barra, fondo dinámico, lanzador y widgets MCP para Windows
@@ -394,7 +398,13 @@ fn main() {
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         let base = setup.device_descriptor.clone();
         setup.device_descriptor =
-            Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) });
+            Arc::new(move |adapter| {
+                let mut wanted = eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) };
+                if let Some(n) = std::env::var("LD_BIND").ok().and_then(|v| v.parse().ok()) {
+                    wanted.required_limits.max_non_sampler_bindings = n;
+                }
+                wanted
+            });
     }
 
     // Dos imágenes por ventana en vez de tres: a pantalla completa son 8 MB menos por monitor, y en
