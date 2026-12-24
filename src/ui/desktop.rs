@@ -1,6 +1,6 @@
 //! Capa de escritorio: fondo dinámico, widgets e iconos del Escritorio agrupados por tipo.
 
-use super::{cards, components, icons, wallpaper};
+use super::{access, cards, components, icons, wallpaper};
 use crate::config::{BarPosition, Config, WallpaperStyle};
 use crate::state::{Shared, Tab};
 use crate::system::{self, health};
@@ -35,12 +35,23 @@ impl Default for DesktopUi {
 /// La imagen elegida como fondo. Una para todas las ventanas: en 4K cada copia son 33 MB.
 struct Picture {
     path: String,
+    /// Lo más ancho y lo más alto de los monitores que había al leerla.
+    room: (u32, u32),
     texture: Option<egui::TextureHandle>,
     tried: Instant,
     loading: bool,
 }
 
 static PICTURE: Mutex<Option<Picture>> = Mutex::new(None);
+
+/// A qué tamaño se guarda una imagen: lo justo para cubrir el monitor más grande, y 4K como mucho.
+fn stored_size(image: (u32, u32), room: (u32, u32)) -> (u32, u32) {
+    let (w, h) = (image.0.max(1) as f64, image.1.max(1) as f64);
+    // Sin monitores todavía no se sabe: tal cual.
+    let cover = if room.0 == 0 || room.1 == 0 { 1.0 } else { (room.0 as f64 / w).max(room.1 as f64 / h) };
+    let scale = cover.min(3840.0 / w).min(2160.0 / h).min(1.0);
+    ((w * scale).round().max(1.0) as u32, (h * scale).round().max(1.0) as u32)
+}
 
 /// Se lee aparte, para no parar la ventana, y mientras no está se ve el degradado. Si falla se vuelve
 /// a probar: puede estar en una unidad que todavía no se ha conectado.
@@ -52,7 +63,9 @@ pub fn wallpaper_image(ctx: &egui::Context, shared: &Arc<Shared>, cfg: &Config) 
         *slot = None;
         return None;
     }
-    let same = slot.as_ref().filter(|picture| picture.path == path);
+    let room = shared.shell.read().monitors.iter().fold((0, 0), |room: (u32, u32), m| (room.0.max(m.width.max(0) as u32), room.1.max(m.height.max(0) as u32)));
+    // Con un monitor más grande se vuelve a leer: la guardada se le quedaría corta.
+    let same = slot.as_ref().filter(|picture| picture.path == path && picture.room.0 >= room.0 && picture.room.1 >= room.1);
     if let Some(picture) = same {
         if picture.texture.is_some() || picture.loading {
             return picture.texture.clone();
@@ -64,19 +77,19 @@ pub fn wallpaper_image(ctx: &egui::Context, shared: &Arc<Shared>, cfg: &Config) 
     }
     // Mientras llega la nueva se sigue viendo la de antes.
     let before = slot.take().and_then(|picture| picture.texture);
-    *slot = Some(Picture { path: path.to_string(), texture: before.clone(), tried: Instant::now(), loading: true });
+    *slot = Some(Picture { path: path.to_string(), room, texture: before.clone(), tried: Instant::now(), loading: true });
     let (ctx, shared, path) = (ctx.clone(), shared.clone(), path.to_string());
     let _ = std::thread::Builder::new().name("ld-wallpaper".into()).spawn(move || {
         let texture = std::fs::read(&path).ok().and_then(|bytes| image::load_from_memory(&bytes).ok()).map(|img| {
-            // 4K como mucho: más no aporta nada y ocupa memoria de vídeo.
-            let img = if img.width() > 3840 || img.height() > 2160 { img.thumbnail(3840, 2160) } else { img };
+            let (width, height) = stored_size((img.width(), img.height()), room);
+            let img = if width < img.width() || height < img.height() { img.thumbnail_exact(width, height) } else { img };
             let rgba = img.to_rgba8();
             let size = [rgba.width() as usize, rgba.height() as usize];
             let pixels = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
             ctx.load_texture("wallpaper-image", pixels, egui::TextureOptions::LINEAR)
         });
-        if let Some(picture) = PICTURE.lock().as_mut().filter(|picture| picture.path == path) {
-            *picture = Picture { path, texture, tried: Instant::now(), loading: false };
+        if let Some(picture) = PICTURE.lock().as_mut().filter(|picture| picture.path == path && picture.room == room) {
+            *picture = Picture { path, room, texture, tried: Instant::now(), loading: false };
         }
         shared.repaint_all();
     });
@@ -386,7 +399,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
 
     theme::set_wallpaper(cfg.desktop.wallpaper);
     let image = wallpaper_image(&ctx, shared, &cfg);
-    wallpaper::paint(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
+    wallpaper::paint_unzoomed(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
     wallpaper::set_shown(state.time, state.energy);
 
     // --- Menú contextual del fondo (se declara antes que los elementos para quedar debajo) ---
@@ -449,9 +462,11 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     let mut area = full.shrink(MARGIN);
     let has_bar = cfg.bar.enabled && (monitor == 0 || cfg.bar.all_monitors);
     if has_bar && crate::platform::DESKTOP_UNDER_BAR {
+        // En los puntos de aquí: la barra no se amplía lo mismo.
+        let height = cfg.bar.height * place.as_ref().map_or(1.0, access::bar_zoom) / access::zoom_of(ctx.viewport_id());
         match cfg.bar.position {
-            BarPosition::Top => area.min.y += cfg.bar.height,
-            BarPosition::Bottom => area.max.y -= cfg.bar.height,
+            BarPosition::Top => area.min.y += height,
+            BarPosition::Bottom => area.max.y -= height,
         }
     }
 
@@ -546,5 +561,22 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     } else {
         // Una espera larga pedida aquí se cumpliría aunque entretanto algo lo tape todo.
         shared.desktop_due(rest);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stored_size;
+
+    #[test]
+    fn a_picture_takes_what_the_biggest_screen_needs() {
+        assert_eq!(stored_size((3840, 2160), (1920, 1080)), (1920, 1080));
+        // Cubre por los dos lados, también con otra forma.
+        assert_eq!(stored_size((4000, 3000), (1920, 1080)), (1920, 1440));
+        assert_eq!(stored_size((3000, 4000), (1920, 1080)), (1620, 2160));
+        // Nunca se agranda, ni pasa de 4K.
+        assert_eq!(stored_size((1280, 720), (3840, 2160)), (1280, 720));
+        assert_eq!(stored_size((7680, 4320), (5120, 2880)), (3840, 2160));
+        assert_eq!(stored_size((7680, 4320), (0, 0)), (3840, 2160));
     }
 }

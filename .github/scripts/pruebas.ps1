@@ -12,6 +12,10 @@ $scripts = @(for ($i = $turn - 1; $i -lt $scripts.Count; $i += $of) { $scripts[$
 # En una máquina recién hecha puede no existir hasta que algún programa se apunta, y las pruebas se apuntan.
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 if (-not (Test-Path $run)) { $null = New-Item $run -Force }
+# Una prueba cortada a medias no puede dejar a las demás con otro tamaño de texto.
+$access = 'HKCU:\Software\Microsoft\Accessibility'
+function TextSize() { (Get-ItemProperty $access -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor }
+$text = TextSize
 $failed = @()
 foreach ($script in $scripts) {
     $name = $script.BaseName
@@ -25,6 +29,10 @@ foreach ($script in $scripts) {
     elseif ($p.ExitCode -ne 0) { $failed += $name }
     # El vigilante, el primero: si no, volvería a levantar lo que se está cerrando.
     Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | Sort-Object { $_.CommandLine -notmatch '--shell-guard' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    if ((TextSize) -ne $text) {
+        Write-Host "$name ha dejado cambiado el tamaño de texto"
+        if ($null -ne $text) { Set-ItemProperty $access -Name TextScaleFactor -Value $text -Type DWord } else { Remove-ItemProperty $access -Name TextScaleFactor }
+    }
     # La siguiente empieza de cero: con la barra de Windows a la vista y un Explorer recién abierto.
     $restore = Start-Process $Exe -ArgumentList '--restore' -PassThru; $null = $restore.WaitForExit(15000)
     Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3

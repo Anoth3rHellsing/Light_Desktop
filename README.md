@@ -54,7 +54,7 @@ Se quedan tus ajustes (`%APPDATA%\LightDesktop`, que puedes borrar) y lo que hay
 
 ### Si algo va mal
 
-LightDesktop oculta la barra de tareas de Windows y la devuelve al cerrarse, también si termina por un error interno. Si lo matas desde el Administrador de tareas no le da tiempo; en ese caso, o en cualquier otro en que te quedes sin barra:
+LightDesktop oculta la barra de tareas de Windows y la devuelve al cerrarse, también si termina por un error interno. En ese caso, o si Windows reinicia la gráfica (al volver de la suspensión, al actualizar su controlador), se vuelve a abrir solo, y deja de intentarlo a la cuarta en diez minutos. El motivo queda en `%APPDATA%\LightDesktop\caidas.log`, sin títulos de ventanas ni rutas tuyas. Si lo matas desde el Administrador de tareas no le da tiempo; en ese caso, o en cualquier otro en que te quedes sin barra:
 
 ```
 LightDesktop.exe --restore
@@ -69,7 +69,7 @@ Los ajustes se guardan en `config.json`, en la carpeta de datos (`%APPDATA%\Ligh
 ```
 LightDesktop.exe                 Inicia LightDesktop
   --demo                         Datos de ejemplo (agentes y widgets ficticios)
-  --open <pestaña>               Arranca con el Director abierto (director, biblioteca, agentes, dispositivo, ajustes)
+  --open <pestaña>               Arranca con el Director abierto (director, biblioteca, agentes, dispositivo, optimizar, ajustes)
   --no-shell                     No toca la barra de Windows ni reserva espacio en pantalla
   --restore                      Devuelve la barra de tareas de Windows
   --install / --uninstall        Instala en tu perfil, o cierra LightDesktop y lo quita del equipo
@@ -113,7 +113,7 @@ La pestaña **Optimizar** del Director limpia, ajusta y deshace sin salir de Lig
 
 ## Mantenimiento: Another's Toolbox
 
-LightDesktop lleva dentro [Another's Toolbox](https://github.com/Anoth3rHellsing/EmiToolkit) (Emi Toolkit) 0.4.0: limpieza de disco, optimización de Windows 11, telemetría, programas de inicio, informe de salud y un historial para deshacer. Se abre desde Director › Optimizar › *Todas las herramientas*, buscándolo en la Biblioteca o con `LightDesktop.exe --toolkit`.
+LightDesktop lleva dentro [Another's Toolbox](https://github.com/Anoth3rHellsing/EmiToolkit) (Emi Toolkit) 0.4.0: limpieza de disco, optimización de Windows 11, telemetría, programas de inicio, informe de salud y un historial para deshacer. Se abre desde Director › Optimizar › *Herramientas*, buscándolo en la Biblioteca o con `LightDesktop.exe --toolkit`.
 
 - **LightDesktop sigue sin ser administrador.** Al abrirlo, Windows pide permiso solo para el Toolkit, que corre en su propio proceso y con su propia ventana.
 - **Su copia vive en `Program Files\LightDesktop\Toolkit`**, donde solo escriben los administradores. Si alguien la cambia, o si LightDesktop se actualiza con otra versión, se rehace al abrirlo.
@@ -181,7 +181,7 @@ Lo que no puede hacer nadie desde fuera: dibujar sobre un juego en **pantalla co
 
 ### Clic derecho en la barra
 
-En una ventana, un grupo o una aplicación fijada salen sus tareas y archivos recientes, y debajo abrir otra ventana, fijarla o quitarla, minimizar y cerrar. En un hueco: mostrar el escritorio, Administrador de tareas, ajustes de la barra y salir de LightDesktop. Se maneja también con flechas, Intro y Escape. Mayús+clic en un botón abre otra ventana de esa aplicación.
+En una ventana, un grupo o una aplicación fijada salen sus tareas y archivos recientes, y debajo abrir otra ventana, fijarla o quitarla, minimizar y cerrar. Si una ventana no responde o no hace caso a «Cerrar», aparece también *Forzar el cierre*, que pierde lo que no hayas guardado. En un hueco: mostrar el escritorio, Administrador de tareas, ajustes de la barra y salir de LightDesktop. Se maneja también con flechas, Intro y Escape. Mayús+clic en un botón abre otra ventana de esa aplicación.
 
 ## Teclado
 
@@ -238,7 +238,7 @@ Lo que no hace:
 
 LightDesktop puede arrancar **en lugar de Explorer**, como shell de Windows. Están la base y la red de seguridad (fase 0 del [plan](https://github.com/Anoth3rHellsing/Light_Desktop/issues/1)) y parte de la fase 1, lo que hacía Explorer sin que se notara. Sirve para probar, todavía no para el día a día.
 
-**Probarlo sin dejar nada cambiado.** En *Ajustes › Modo shell*, «Mantener pulsado para probarlo ahora» cierra Explorer y pone LightDesktop en su sitio sin tocar el registro. Se vuelve con `Ctrl+Alt+Mayús+E`; si algo falla durante la prueba, vuelve Explorer solo.
+**Probarlo sin dejar nada cambiado.** En *Ajustes › Modo shell*, «Mantener pulsado para probarlo ahora» cierra Explorer y pone LightDesktop en su sitio sin tocar el registro. Se vuelve con `Ctrl+Alt+Mayús+E`; si algo falla en el primer minuto, vuelve Explorer solo; si se cae más tarde, se vuelve a abrir y la prueba sigue.
 
 **Para dejarlo puesto, mejor en otro usuario de Windows, no en el tuyo.** El cambio es por usuario y no pide administrador. Se hace desde el mismo sitio o con estas órdenes:
 
@@ -259,7 +259,7 @@ El cambio es un valor del registro, `Shell`, en `HKCU\Software\Microsoft\Windows
 4. A mano: `Ctrl+Mayús+Esc` → *Ejecutar nueva tarea* → `explorer.exe`.
 5. Desde otra cuenta, o en modo seguro: borrar el valor `Shell` de la clave de arriba.
 
-El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni hilos, solo espera a que el proceso principal termine, así que no consume CPU. Cada decisión (arranque, relanzamiento, vuelta a Explorer) queda apuntada en `shell.log`, en la carpeta de datos.
+El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni hilos, solo espera a que el proceso principal termine, así que no consume CPU. Cada decisión (arranque, relanzamiento, vuelta a Explorer) queda apuntada en `shell.log`, en la carpeta de datos, y el motivo de cada caída, en `caidas.log`.
 
 **Lo que hace en lugar de Explorer:**
 
@@ -270,7 +270,7 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 - **Lanza los programas de inicio** (`Run`, `RunOnce` del usuario, directivas y la carpeta Inicio), una sola vez por sesión, poco a poco y respetando lo que esté desactivado en el Administrador de tareas. Deja la misma marca que Explorer, así que si luego vuelves a Explorer en la misma sesión él tampoco los repite. `LightDesktop.exe --startup-list` enseña qué hay apuntado y qué lanzaría, sin lanzar nada. En *Ajustes › Modo shell* está la lista, con lo que se abrió y lo que falló, y se encienden y apagan uno a uno.
 - **El Explorador de archivos sigue disponible** como aplicación: las carpetas se abren en sus ventanas de siempre sin que Explorer vuelva a quedarse con el escritorio. Si prefieres otro gestor de archivos, se elige en *Ajustes › Modo shell*.
 - **Hace sitio a las barras acopladas de otros programas** y les avisa cuando algo se pone a pantalla completa. Si uno se cierra de golpe, recupera su hueco.
-- **La bandeja del sistema es la de LightDesktop**, siempre encendida (sin Explorer no hay otra). Los globos de aviso de los programas salen como avisos de LightDesktop. Arranca también los iconos del propio Windows, como «Quitar hardware con seguridad» (salvo con LowEnd).
+- **La bandeja del sistema es la de LightDesktop**, siempre encendida (sin Explorer no hay otra). Los globos de aviso de los programas salen como avisos de LightDesktop. Arranca también los iconos del propio Windows, como «Quitar hardware con seguridad» (salvo con LowEnd). El de Bluetooth abre el panel de LightDesktop y, con el clic derecho, añade un dispositivo y envía o recibe archivos.
 - **Volumen y red en la barra**, junto al reloj: la rueda sube y baja el volumen, un clic silencia y el botón derecho abre los ajustes de sonido; el icono de red dice si hay internet, solo red local o nada, y abre los ajustes de red.
 - **El reloj abre un panel propio** en la pantalla donde se pulsa: calendario, volumen, brillo, red, Bluetooth y batería. Lo que el equipo no tiene no sale. La salida de sonido se ve, pero se cambia en los ajustes de sonido: Windows no da una forma documentada de hacerlo. Con Explorer debajo, el reloj abre lo de Windows salvo que marques «El reloj abre el panel de LightDesktop» en *Ajustes › Barra*.
 - **Las ventanas que piden atención** (un mensaje nuevo, una descarga terminada) laten en ámbar en la barra hasta que las miras.
@@ -281,7 +281,7 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 **Límites que no dependen de nosotros,** medidos en la CI:
 
 - **Notificaciones modernas** (correo, Teams, el antivirus): Windows no deja leerlas a un programa sin empaquetar. Los globos clásicos de la bandeja sí salen.
-- **La Configuración moderna no se abre sin Explorer.** LightDesktop abre el panel clásico de cada cosa cuando lo hay; pantalla e impresoras no tienen.
+- **La Configuración moderna no se abre sin Explorer.** LightDesktop abre el panel clásico de cada cosa cuando lo hay; pantalla e impresoras no tienen. Si ya estaba abierta al pasar a modo shell, no hace caso a «Cerrar»: clic derecho en su botón › *Forzar el cierre*.
 - **Panel de emojis** (`Win+.`): es de Explorer y sin él no se abre.
 - **Escritorios virtuales:** los lleva Explorer y no hay una forma documentada de sustituirlo.
 - **Muchas aplicaciones de la Microsoft Store no se ven sin Explorer,** porque es él quien dibuja su ventana. La Biblioteca las marca y, si abres una y no aparece, explica por qué. Otras, como Terminal, funcionan. Game Bar y las de Xbox están sin probar.
@@ -321,7 +321,7 @@ Lo que no hace: el ejecutable no va firmado, así que la suma SHA-256 protege de
 - **Por defecto no es el shell de Windows.** Explorer sigue ejecutándose por debajo; LightDesktop se pone encima del escritorio y oculta la barra de tareas. Es deliberado: si LightDesktop falla, Windows sigue funcionando. Existe un [modo shell](#modo-shell-experimental) experimental, todavía incompleto.
 - **Varios monitores:** cada pantalla tiene su fondo y, si quieres, su barra (con sus ventanas), con su resolución y su escala, también en vertical o a la izquierda de la principal. Los iconos y los widgets van en la que elijas en Ajustes, y el Director se abre donde esté el cursor. Se pueden enchufar, quitar o cambiar de principal en marcha, aunque entonces la barra de Windows puede asomar un instante. Una aplicación a pantalla completa solo tapa la barra de su monitor. La CI lo prueba con monitores virtuales a distinta escala; con pantallas de verdad, todavía no.
 - **La bandeja del sistema propia es experimental y viene apagada.** Sin ella, los botones de la derecha abren el centro de notificaciones (`Win+N`), los ajustes rápidos (`Win+A`) y muestran un momento la barra de Windows para llegar a los iconos de segundo plano. Con ella (ver [Bandeja del sistema](#bandeja-del-sistema-experimental)) esos iconos se dibujan en la barra, con los límites que se explican allí.
-- **El tamaño de texto de Windows agranda el Director,** que es donde más se lee. La barra, los widgets, el panel del reloj y los avisos siguen a su tamaño: ahí manda la escala de la pantalla.
+- **El tamaño de texto de Windows agranda cada ventana entera, hasta donde quepa.** La barra crece como mucho la mitad más, porque está siempre a la vista. Lo demás se queda por debajo del 225 % en pantallas pequeñas, y el selector de ventanas crece menos cuantas más haya. Con todo más grande cabe menos: en el escritorio, los widgets y los grupos que no entran no salen.
 - **GPU:** se mide el uso y la memoria de vídeo, no la temperatura ni la velocidad de los ventiladores (Windows no las publica sin el software del fabricante).
 - La salud de los discos se lee con PowerShell (`Get-PhysicalDisk`); en equipos donde esté bloqueado, esa comprobación aparece como desconocida y no resta nota.
 

@@ -574,6 +574,11 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
             {
                 use std::sync::atomic::Ordering::Relaxed;
                 let beat = &shared.ui_beat;
+                state["own_memory"] = {
+                    let (active, reserved) = crate::platform::own_memory();
+                    let mb = |bytes: u64| (bytes as f64 / 104_857.6).round() / 10.0;
+                    json!({ "active_mb": active.map(mb), "reserved_mb": mb(reserved), "drawn_with": shared.drawn_with.get() })
+                };
                 state["ui"] = json!({
                     "frames": beat.frames.load(Relaxed),
                     "logic": beat.logic.load(Relaxed),
@@ -585,6 +590,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                     "software_drawing": crate::theme::software_drawing(),
                     "director_ms": beat.director_ms.load(Relaxed),
                     "reader": crate::platform::reader_active(),
+                    "text_scale": crate::ui::access::text_scale(),
                     "turns_given": beat.turns_given.load(Relaxed),
                 });
             }
@@ -640,6 +646,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                 });
             }
             state["shell"]["watch"] = json!({ "passes": shared.passes.load(Ordering::Relaxed), "notices": crate::platform::notice_counts(), "quick": crate::platform::quick_hears() });
+            state["crashes"] = crate::crash::to_json();
             state["update"] = shared.update.read().to_json();
             state["tray"] = json!({
                 "active": crate::platform::tray_active(),

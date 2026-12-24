@@ -36,6 +36,9 @@ const ROW: f32 = 48.0;
 /// Hueco entre el panel y la barra, y entre el panel y el borde del monitor.
 const MARGIN: f32 = 6.0;
 
+/// Los puntos que necesita en su forma ancha, con sitio al lado para los avisos.
+pub const NEEDS: Vec2 = vec2(1083.0, 480.0);
+
 /// Cada cuánto se repasa lo que puede cambiar solo mientras el panel está a la vista.
 const REFRESH: Duration = Duration::from_secs(3);
 /// Cuánto tiene que estar otra ventana delante para dar el panel por abandonado.

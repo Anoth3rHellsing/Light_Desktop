@@ -8,6 +8,7 @@ use windows::Win32::System::Ole::IOleCommandTarget;
 
 static ON_END: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static ON_QUIT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+static ON_POWER: OnceLock<Box<dyn Fn(bool) + Send + Sync>> = OnceLock::new();
 const CLASS: PCWSTR = w!("LightDesktop.Sesion");
 /// Otro LightDesktop (el que desinstala) pide a este que se cierre por las buenas.
 const QUIT: u32 = WM_APP + 1;
@@ -15,9 +16,10 @@ const QUIT: u32 = WM_APP + 1;
 /// Avisa de que la sesión se acaba de verdad (cerrar sesión, reiniciar, apagar). Windows lo
 /// manda a las ventanas principales y mata el proceso en cuanto contestan: por eso va en una
 /// ventana invisible con su propio hilo, que atiende aunque la interfaz esté ocupada dibujando.
-/// `on_quit`: cerrarse porque lo pide otro LightDesktop.
-pub fn watch_session_end(on_end: impl Fn() + Send + Sync + 'static, on_quit: impl Fn() + Send + Sync + 'static) {
-    if ON_END.set(Box::new(on_end)).is_err() || ON_QUIT.set(Box::new(on_quit)).is_err() {
+/// `on_quit`: cerrarse porque lo pide otro LightDesktop. `on_power`: el equipo se suspende (falso) o
+/// vuelve (cierto).
+pub fn watch_session_end(on_end: impl Fn() + Send + Sync + 'static, on_quit: impl Fn() + Send + Sync + 'static, on_power: impl Fn(bool) + Send + Sync + 'static) {
+    if ON_END.set(Box::new(on_end)).is_err() || ON_QUIT.set(Box::new(on_quit)).is_err() || ON_POWER.set(Box::new(on_power)).is_err() {
         return;
     }
     let _ = std::thread::Builder::new().name("ld-session".into()).stack_size(256 * 1024).spawn(|| unsafe {
@@ -52,6 +54,18 @@ unsafe extern "system" fn session_proc(hwnd: HWND, message: u32, wparam: WPARAM,
                 }
             }
             LRESULT(0)
+        }
+        WM_POWERBROADCAST => {
+            // La vuelta también se avisa de otra forma si ha sido una persona; esta llega siempre.
+            let awake = match wparam.0 as u32 {
+                PBT_APMSUSPEND => Some(false),
+                PBT_APMRESUMEAUTOMATIC => Some(true),
+                _ => None,
+            };
+            if let (Some(awake), Some(on_power)) = (awake, ON_POWER.get()) {
+                on_power(awake);
+            }
+            LRESULT(1)
         }
         QUIT => {
             if let Some(on_quit) = ON_QUIT.get() {

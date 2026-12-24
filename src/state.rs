@@ -375,6 +375,8 @@ pub struct Shared {
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
     pub ui_beat: UiBeat,
+    /// Con qué biblioteca gráfica y qué tarjeta se dibuja (diagnóstico).
+    pub drawn_with: OnceLock<String>,
     /// Cómo va la actualización automática.
     pub update: RwLock<crate::update::Status>,
     update_tx: Mutex<Option<std::sync::mpsc::Sender<crate::update::Command>>>,
@@ -542,6 +544,7 @@ impl Shared {
             media: Default::default(),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
+            drawn_with: OnceLock::new(),
             update: RwLock::new(crate::update::Status::default()),
             update_tx: Mutex::new(None),
             config_rev: AtomicU64::new(0),
@@ -667,6 +670,15 @@ impl Shared {
         self.repaint_of(launcher_viewport());
     }
 
+    /// Mira si ha cambiado el tamaño de texto de Windows. La barra cambia de alto con él: que se
+    /// recoloque ya.
+    pub fn check_text_scale(&self) {
+        if crate::ui::access::refresh() {
+            self.layout_rev.fetch_add(1, Ordering::Relaxed);
+            self.repaint_all();
+        }
+    }
+
     pub fn quitting(&self) -> bool {
         self.quit.load(Ordering::Relaxed)
     }
@@ -682,6 +694,7 @@ impl Shared {
 
     pub fn request_quit(&self) {
         self.quit.store(true, Ordering::SeqCst);
+        crate::crash::closing();
         self.wake_workers();
         self.repaint_bar();
     }
@@ -799,6 +812,27 @@ impl Shared {
         snapshot.save();
     }
 
+    /// Guarda lo que solo está en memoria, sin esperar por nadie: el proceso está a punto de morir y
+    /// la interfaz podría tener cogido un candado y no soltarlo.
+    pub fn save_now(&self) {
+        if let Some(mut usage) = self.usage.try_lock_for(Duration::from_millis(500)) {
+            usage.save_if_dirty();
+        }
+        if let Some(cfg) = self.config.try_read_for(Duration::from_millis(500)) {
+            cfg.save();
+        }
+    }
+
+    /// El equipo vuelve de la suspensión: todo se mira ya, sin esperar a que le toque a cada cosa. Y se
+    /// dibuja, que es como se sabe si la gráfica sigue ahí.
+    pub fn woke_up(&self) {
+        use crate::platform::notice;
+        crate::platform::notice(notice::WINDOWS | notice::ORDER | notice::SOUND | notice::NETWORK | notice::TEXT);
+        self.layout_rev.fetch_add(1, Ordering::Relaxed);
+        self.bells.metrics.ring();
+        self.repaint_all();
+    }
+
     /// Modifica la configuración, la guarda y repinta todo.
     pub fn update_config(&self, change: impl FnOnce(&mut Config)) {
         self.change_config(change);
@@ -883,11 +917,11 @@ impl Shared {
     }
 
     pub fn open_launcher(&self, tab: Option<Tab>) {
+        // Aquí y no al dibujar: cerrado y abierto entre dos dibujos, se quedaría el de antes.
+        self.check_text_scale();
         {
             let mut ui = self.ui.lock();
             if !ui.launcher_open {
-                // Aquí y no al dibujar: cerrado y abierto entre dos dibujos, se quedaría el de antes.
-                crate::ui::access::refresh();
                 ui.launcher_open = true;
                 ui.launcher_opened = Instant::now();
                 ui.launcher_monitor = crate::platform::cursor_monitor();

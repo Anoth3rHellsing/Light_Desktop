@@ -13,6 +13,7 @@ use super::*;
 use crate::platform::notice as bit;
 use std::cell::RefCell;
 use std::sync::OnceLock;
+use windows::Win32::System::Registry::{RegNotifyChangeKeyValue, HKEY, REG_NOTIFY_CHANGE_LAST_SET};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 
 static PENDING: AtomicU32 = AtomicU32::new(0);
@@ -41,6 +42,33 @@ pub fn take_notices(bits: u32) -> u32 {
     PENDING.fetch_and(!bits, Ordering::SeqCst) & bits
 }
 
+/// Lo que avisa de que ha cambiado el tamaño de texto. Windows solo lo deja escrito en el registro.
+struct TextWatch {
+    key: winreg::RegKey,
+    changed: HANDLE,
+}
+
+impl TextWatch {
+    fn new() -> Option<TextWatch> {
+        // Se crea si falta: Windows no lo hace hasta que se cambia por primera vez.
+        let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).create_subkey_with_flags(ACCESSIBILITY, winreg::enums::KEY_NOTIFY).ok()?.0;
+        let changed = unsafe { CreateEventW(None, false, false, PCWSTR::null()) }.ok()?;
+        let watch = TextWatch { key, changed };
+        watch.arm().then_some(watch)
+    }
+
+    /// Vale para un solo aviso.
+    fn arm(&self) -> bool {
+        unsafe { RegNotifyChangeKeyValue(HKEY(self.key.raw_handle() as _), false, REG_NOTIFY_CHANGE_LAST_SET, Some(self.changed), true) }.is_ok()
+    }
+}
+
+impl Drop for TextWatch {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.changed) };
+    }
+}
+
 /// Duerme hasta que llegue un aviso nuevo o pase `limit`. Entretanto atiende los mensajes del hilo,
 /// que es por donde llegan los avisos de `watch_windows` y los de la red.
 pub fn wait_notice(limit: Duration) {
@@ -48,8 +76,21 @@ pub fn wait_notice(limit: Duration) {
     loop {
         // Hacia arriba: despertar un pelo antes de la hora sería despertar dos veces.
         let left = until.saturating_duration_since(Instant::now()).as_micros().div_ceil(1000).min(3_600_000) as u32;
-        let woke = unsafe { MsgWaitForMultipleObjectsEx(Some(&[event()]), left, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
-        if woke != WAIT_EVENT(WAIT_OBJECT_0.0 + 1) {
+        let text = TEXT.with_borrow(|text| text.as_ref().map(|text| text.changed));
+        let both = [event(), text.unwrap_or_default()];
+        let handles = &both[..1 + text.is_some() as usize];
+        let woke = unsafe { MsgWaitForMultipleObjectsEx(Some(handles), left, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+        if text.is_some() && woke == WAIT_EVENT(WAIT_OBJECT_0.0 + 1) {
+            // Antes de leerlo, para no perder otro cambio. Si han borrado la clave, se empieza de nuevo.
+            TEXT.with_borrow_mut(|text| {
+                if !text.as_ref().is_some_and(TextWatch::arm) {
+                    *text = TextWatch::new();
+                }
+            });
+            PENDING.fetch_or(bit::TEXT, Ordering::SeqCst);
+            return;
+        }
+        if woke != WAIT_EVENT(WAIT_OBJECT_0.0 + handles.len() as u32) {
             if woke == WAIT_FAILED {
                 std::thread::sleep(limit.min(Duration::from_millis(250)));
             }
@@ -116,6 +157,7 @@ struct Watched {
 
 thread_local! {
     static WATCHED: RefCell<Watched> = RefCell::default();
+    static TEXT: RefCell<Option<TextWatch>> = const { RefCell::new(None) };
 }
 
 unsafe fn listen(first: u32, last: u32, process: u32, thread: u32, flags: u32) -> Option<HWINEVENTHOOK> {
@@ -126,6 +168,7 @@ unsafe fn listen(first: u32, last: u32, process: u32, thread: u32, flags: u32) -
 /// Pide los avisos. Hay que llamarla desde el hilo que después espera con `wait_notice`.
 pub fn watch_windows() {
     com_init();
+    TEXT.set(TextWatch::new());
     unsafe {
         // La activa se quiere saber también cuando es nuestra (el Director).
         listen(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, 0, 0);

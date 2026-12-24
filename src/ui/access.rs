@@ -1,25 +1,83 @@
-//! Accesibilidad del Director: el tamaño de texto de Windows y los lectores de pantalla.
+//! Accesibilidad: el tamaño de texto de Windows, en todas las ventanas, y los lectores de pantalla, en
+//! el Director.
 //!
 //! eframe solo sabe hacerlo con la ventana principal, que aquí es la barra. Este complemento de egui
-//! se pone entre Windows y el dibujo del Director, y con las demás ventanas no hace nada.
+//! se pone entre Windows y el dibujo de cada ventana. Cada una se amplía entera, no solo sus letras:
+//! así nada se corta ni se pisa. Por dentro no se entera: tiene menos puntos de pantalla, y más grandes.
 
-use crate::platform;
+use crate::platform::{self, Monitor};
 use eframe::egui::accesskit::{Node, NodeId, Role, TreeUpdate};
-use eframe::egui::{self, Event, RawInput, Rect};
+use eframe::egui::{self, vec2, Event, RawInput, Rect, Vec2, ViewportId};
+use parking_lot::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// Cuánto se amplía el Director, en tanto por ciento.
+/// El tamaño de texto de Windows, en tanto por ciento.
 static SCALE: AtomicU32 = AtomicU32::new(100);
+/// Cuánto se amplía cada ventana. Las que no están, nada.
+static ZOOMS: Mutex<Vec<(ViewportId, f32)>> = Mutex::new(Vec::new());
 
-/// Vuelve a mirar el tamaño de texto de Windows. Se llama al abrir el Director.
-pub fn refresh() {
-    SCALE.store(platform::text_scale().clamp(100, 225), Ordering::Relaxed);
+/// Los puntos de pantalla que necesita cada cosa: se amplía hasta que solo quede eso.
+pub const SCREEN: Vec2 = vec2(1000.0, 600.0);
+pub const POPUP: Vec2 = vec2(853.0, 480.0);
+const BAR: Vec2 = vec2(900.0, 480.0);
+/// La barra está siempre a la vista y le quita sitio a todo lo demás: crece hasta la mitad más.
+const BAR_MOST: f32 = 1.5;
+
+/// Vuelve a mirar el tamaño de texto de Windows y dice si ha cambiado. Se llama al arrancar, cuando
+/// Windows avisa y, por si acaso, al abrir el Director.
+pub fn refresh() -> bool {
+    let now = platform::text_scale().clamp(100, 225);
+    SCALE.swap(now, Ordering::Relaxed) != now
 }
 
-/// Se amplía entero, no solo las letras: así nada se corta ni se pisa. Hasta donde quepa.
-fn scale_for(percent: u32, screen: egui::Vec2) -> f32 {
-    let room = (screen.x / 1000.0).min(screen.y / 600.0).max(1.0);
+pub fn text_scale() -> u32 {
+    SCALE.load(Ordering::Relaxed)
+}
+
+fn scale_for(percent: u32, screen: Vec2, needs: Vec2) -> f32 {
+    let room = (screen / needs).min_elem().max(1.0);
     (percent as f32 / 100.0).clamp(1.0, room)
+}
+
+/// Cuánto se amplía en ese monitor algo que necesita `needs` puntos para verse entero.
+pub fn zoom(monitor: &Monitor, needs: Vec2) -> f32 {
+    scale_for(text_scale(), monitor.logical_size().into(), needs)
+}
+
+pub fn bar_zoom(monitor: &Monitor) -> f32 {
+    zoom(monitor, BAR).min(BAR_MOST)
+}
+
+/// Un monitor visto desde una ventana ampliada: sus medidas van en los puntos de esa ventana.
+pub struct Zoomed {
+    pub monitor: Monitor,
+    pub zoom: f32,
+    /// Por esto se pasa de puntos de la barra a puntos de la ventana.
+    pub from_bar: f32,
+}
+
+pub fn zoomed(monitor: &Monitor, zoom: f32) -> Zoomed {
+    Zoomed { monitor: Monitor { scale: monitor.scale * zoom, ..monitor.clone() }, zoom, from_bar: bar_zoom(monitor) / zoom }
+}
+
+/// Ampliado todo lo que deje algo que necesita `needs` puntos.
+pub fn fit(monitor: &Monitor, needs: Vec2) -> Zoomed {
+    zoomed(monitor, zoom(monitor, needs))
+}
+
+/// Lo que se amplía una ventana desde su próximo dibujo.
+pub fn set_zoom(ctx: &egui::Context, id: ViewportId, zoom: f32) {
+    if zoom != zoom_of(id) {
+        let mut zooms = ZOOMS.lock();
+        zooms.retain(|(other, _)| *other != id);
+        zooms.push((id, zoom));
+        drop(zooms);
+        ctx.request_repaint_of(id);
+    }
+}
+
+pub fn zoom_of(id: ViewportId) -> f32 {
+    ZOOMS.lock().iter().find(|(other, _)| *other == id).map_or(1.0, |(_, zoom)| *zoom)
 }
 
 #[derive(Default)]
@@ -43,26 +101,23 @@ impl egui::Plugin for Access {
             self.reading = reading;
             if reading { ctx.enable_accesskit() } else { ctx.disable_accesskit() }
         }
-        if !self.director {
-            return;
-        }
         if reading {
             input.events.extend(platform::reader_requests().into_iter().map(Event::AccessKitActionRequest));
         }
-        self.scale = input.screen_rect.map_or(1.0, |screen| scale_for(SCALE.load(Ordering::Relaxed), screen.size()));
+        self.scale = zoom_of(input.viewport_id);
         if self.scale > 1.0 {
             enlarge(input, self.scale);
         }
     }
 
     fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
-        if !self.director {
-            return;
-        }
         if let Some(ime) = &mut output.platform_output.ime {
             // Windows coloca ahí la ventana de escritura (acentos, emojis, chino…).
             ime.rect = ime.rect * self.scale;
             ime.cursor_rect = ime.cursor_rect * self.scale;
+        }
+        if !self.director {
+            return;
         }
         if let Some(mut update) = output.platform_output.accesskit_update.take() {
             read_aloud(&mut update, &output.shapes);
@@ -76,8 +131,12 @@ fn enlarge(input: &mut RawInput, scale: f32) {
     let id = input.viewport_id;
     if let Some(view) = input.viewports.get_mut(&id) {
         view.native_pixels_per_point = Some(view.native_pixels_per_point.unwrap_or(1.0) * scale);
+        // De ahí salen los sitios en pantalla de los botones y de los iconos de la bandeja.
+        for rect in [&mut view.inner_rect, &mut view.outer_rect].into_iter().flatten() {
+            *rect = *rect / scale;
+        }
     }
-    input.screen_rect = input.screen_rect.map(|r| Rect::from_min_max(r.min / scale, r.max / scale));
+    input.screen_rect = input.screen_rect.map(|r| r / scale);
     for event in &mut input.events {
         match event {
             Event::PointerMoved(pos) | Event::PointerButton { pos, .. } | Event::Touch { pos, .. } => *pos = *pos / scale,
@@ -154,14 +213,23 @@ fn sound(mut update: TreeUpdate) -> TreeUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eframe::egui::{pos2, vec2};
+    use eframe::egui::pos2;
 
     #[test]
     fn the_text_size_grows_only_as_far_as_it_fits() {
-        assert_eq!(scale_for(100, vec2(1920.0, 1080.0)), 1.0);
-        assert_eq!(scale_for(150, vec2(1920.0, 1080.0)), 1.5);
-        assert!((scale_for(225, vec2(1366.0, 768.0)) - 1.28).abs() < 0.01);
-        assert_eq!(scale_for(200, vec2(800.0, 600.0)), 1.0, "nunca menos que ahora");
+        assert_eq!(scale_for(100, vec2(1920.0, 1080.0), SCREEN), 1.0);
+        assert_eq!(scale_for(150, vec2(1920.0, 1080.0), SCREEN), 1.5);
+        assert!((scale_for(225, vec2(1366.0, 768.0), SCREEN) - 1.28).abs() < 0.01);
+        assert_eq!(scale_for(200, vec2(800.0, 600.0), SCREEN), 1.0, "nunca menos que ahora");
+        assert_eq!(scale_for(225, vec2(1920.0, 1080.0), POPUP), 2.25, "un menú cabe entero");
+    }
+
+    #[test]
+    fn at_the_usual_size_nothing_changes() {
+        let monitor = Monitor { x: 1920, y: 100, scale: 1.25, ..Monitor::fallback() };
+        let same = zoomed(&monitor, scale_for(100, monitor.logical_size().into(), POPUP));
+        assert_eq!((same.monitor, same.zoom, same.from_bar), (monitor, 1.0, 1.0));
+        assert_eq!(zoom_of(ViewportId::ROOT), 1.0);
     }
 
     #[test]

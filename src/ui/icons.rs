@@ -247,6 +247,8 @@ pub struct IconsUi {
     /// Primera fila visible de cada grupo.
     scroll: BTreeMap<&'static str, usize>,
     spots: Vec<(String, Rect)>,
+    /// Dónde empezaba el monitor y a qué escala, la última vez que se dijo dónde están.
+    told: ([i32; 2], f32),
     want: Option<DeskWant>,
     was_focused: bool,
 }
@@ -819,7 +821,9 @@ fn publish(state: &mut IconsUi, monitor: usize, origin: [i32; 2], scale: f32, it
         let ([l, t], [r, b]) = (to_screen(origin, rect.min, scale), to_screen(origin, rect.max, scale));
         [l, t, r, b]
     };
-    if state.spots != spots {
+    // Con otra escala u otro tamaño de texto pueden ser los mismos puntos y otros píxeles.
+    if state.spots != spots || state.told != (origin, scale) {
+        state.told = (origin, scale);
         platform::desktop_spots(monitor, spots.iter().map(|(path, rect)| (path.clone(), pixels(rect))).collect());
         state.spots = spots;
     }

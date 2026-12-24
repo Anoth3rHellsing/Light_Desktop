@@ -2,6 +2,16 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## Todo más grande, si lo necesitas · diciembre de 2026
+
+- **El tamaño de texto de Windows** (Configuración › Accesibilidad) agranda ya todo LightDesktop, no solo el Director: la barra, los iconos y widgets del escritorio, el panel del reloj, los avisos, los menús, el portapapeles y el selector de ventanas. Se nota al momento, sin reiniciar.
+- **La barra crece como mucho la mitad más,** para no quitarte sitio. Lo demás, hasta donde quepa en tu pantalla.
+- **A pantalla completa, la barra vuelve a salir con el ratón** aunque la hayas pulsado antes. Los programas de la bandeja abren sus ventanas junto a su icono, y como shell las ventanas maximizadas siguen a la barra si cambia de alto. Si la barra crece con el Director abierto, ya no se le pone delante.
+- **«Forzar el cierre»,** en el clic derecho de la barra, para lo que no responde o no se deja cerrar. Como shell sale siempre en la Configuración de Windows, que sin Explorer no hace caso.
+- **Bluetooth como shell:** su icono ya no da «Class not registered». Un clic abre el panel; el derecho añade un dispositivo y envía o recibe archivos.
+- **Si se cierra solo, se vuelve a abrir.** Al volver de la suspensión o al actualizar la gráfica, Windows puede llevarse por delante lo que hay dibujado: ahora LightDesktop vuelve en unos segundos y tal como estaba, también a mitad de la prueba del modo shell. En Ajustes se ve cuándo fue la última vez y por qué.
+- **Ocupa menos memoria:** ya no carga controladores de la gráfica que no usa, y la imagen de fondo se guarda a la medida de tu pantalla. En nuestras pruebas, sin tarjeta gráfica, reserva la mitad recién abierto (de 112 a 55 MB), y con una imagen 4K en una pantalla de 1080 ocupa 49 MB en vez de 65. Con tarjeta, la cifra depende de su controlador.
+
 ## Varios monitores, bien puestos · diciembre de 2026
 
 - **Cada cosa en su sitio con pantallas de distinta escala:** la barra, el Director, el panel y el selector de ventanas salían a veces con otro tamaño o en otro lugar.

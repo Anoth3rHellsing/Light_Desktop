@@ -65,6 +65,8 @@ pub mod notice {
     pub const PLANS: u32 = 64;
     /// Unidades que llegan o se van (modo shell).
     pub const DRIVES: u32 = 128;
+    /// El tamaño de texto de Windows.
+    pub const TEXT: u32 = 256;
 }
 
 pub mod docked;

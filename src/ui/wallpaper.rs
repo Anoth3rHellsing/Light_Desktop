@@ -422,6 +422,24 @@ pub fn paint(painter: &Painter, rect: Rect, scene: &Scene) {
     }
 }
 
+/// El fondo es un paisaje, no texto: en una ventana ampliada se queda como estaba, y así la barra de
+/// Cristal sigue casando con lo que tiene debajo.
+pub fn paint_unzoomed(painter: &Painter, rect: Rect, scene: &Scene) {
+    let zoom = super::access::zoom_of(painter.ctx().viewport_id());
+    if zoom == 1.0 {
+        return paint(painter, rect, scene);
+    }
+    let layer = painter.layer_id();
+    let start = painter.ctx().graphics_mut(|g| g.entry(layer).next_idx());
+    let mut large = painter.clone();
+    large.set_clip_rect(painter.clip_rect() * zoom);
+    paint(&large, rect * zoom, scene);
+    painter.ctx().graphics_mut(|g| {
+        let list = g.entry(layer);
+        list.transform_range(start, list.next_idx(), egui::emath::TSTransform::from_scaling(1.0 / zoom));
+    });
+}
+
 /// El instante y la energía con que se dibujó el escritorio por última vez, para que la barra de
 /// Cristal pinte el mismo trozo que hay debajo.
 static SHOWN: parking_lot::Mutex<(f64, f32)> = parking_lot::Mutex::new((0.0, 0.0));

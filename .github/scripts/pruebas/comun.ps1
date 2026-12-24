@@ -36,6 +36,8 @@ function Check([string]$name, [bool]$ok, [string]$detail = '') {
     if (-not $ok) { $script:failures++ }
     Write-Host ("[{0}] {1} {2}" -f $(if ($ok) { 'OK' } else { 'FALLO' }), $name, $detail)
 }
+# En el `catch` del bloque de una prueba: sin él, un error a medias se salta lo que queda y sale en verde.
+function Broken($problem) { Check 'sin-cortes' $false "$($problem.Exception.Message) · $($problem.ScriptStackTrace -replace '\s*\n\s*', ' < ')" }
 function Dato([string]$name, $value) { Write-Host ("[DATO] {0}: {1}" -f $name, $(if ($value -is [string]) { $value } else { $value | ConvertTo-Json -Compress -Depth 8 })) }
 function Shot([string]$name) {
     $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -69,6 +71,14 @@ function StartLightDesktop([hashtable]$config = @{}, [switch]$Shell) {
     $up = WaitFor { [T]::Seen('LightDesktop Bar') } 40
     Start-Sleep -Seconds 4
     Check 'arranca' $up $(if (-not $up) { "en marcha: $(@(Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }) -join ' · ')" })
+}
+# El tamaño de texto de Windows. La que lo toque acaba con `RestoreText`.
+$textKey = 'HKCU:\Software\Microsoft\Accessibility'; $textKeyMissing = -not (Test-Path $textKey)
+$textBefore = (Get-ItemProperty $textKey -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor
+function SetText([int]$percent) { if (-not (Test-Path $textKey)) { New-Item $textKey -Force | Out-Null }; Set-ItemProperty $textKey -Name TextScaleFactor -Value $percent -Type DWord }
+function RestoreText() {
+    if ($null -ne $textBefore) { SetText $textBefore } else { Remove-ItemProperty $textKey -Name TextScaleFactor -ErrorAction SilentlyContinue }
+    if ($textKeyMissing) { CloseLightDesktop; Remove-Item $textKey -Force -ErrorAction SilentlyContinue }
 }
 function Port() { (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'runtime.json') -Raw | ConvertFrom-Json).port }
 function State() { Invoke-RestMethod "http://127.0.0.1:$(Port)/api/state" -TimeoutSec 10 }

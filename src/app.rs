@@ -5,6 +5,7 @@ use crate::config::FullscreenBar;
 use crate::platform::{self, BarLayer, Monitor};
 use crate::state::{bar_viewport, clipboard_viewport, desktop_viewport, launcher_viewport, menu_viewport, panel_viewport, peek_viewport, switcher_viewport, toasts_viewport, Shared};
 use crate::theme;
+use crate::ui::access::{self, Zoomed, POPUP, SCREEN};
 use crate::ui::{bar, bar_menu, clipboard, desktop, launcher, quick_panel, switcher, toasts};
 use crate::widgets::{ToastLevel, ToastLink};
 use eframe::egui;
@@ -46,11 +47,19 @@ impl LightDesktopApp {
         shared.set_ctx(cc.egui_ctx.clone());
         theme::install_fonts(&cc.egui_ctx);
         theme::set_high_contrast(platform::high_contrast());
-        cc.egui_ctx.add_plugin(crate::ui::access::Access::default());
+        cc.egui_ctx.add_plugin(access::Access::default());
         let director = shared.clone();
         platform::reader_wake(move || director.repaint_of(launcher_viewport()));
         if let Some(render) = &cc.wgpu_render_state {
             theme::set_software_drawing(render.adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu);
+            crate::crash::watch_graphics(render, shared.clone());
+        }
+        crate::crash::rehearse(cc.wgpu_render_state.as_ref());
+        if let Some(monitor) = shared.shell.read().monitors.first() {
+            access::set_zoom(&cc.egui_ctx, bar_viewport(0), access::bar_zoom(monitor));
+        }
+        if let Some(card) = cc.wgpu_render_state.as_ref().map(|render| render.adapter.get_info()) {
+            let _ = shared.drawn_with.set(format!("{:?} · {}", card.backend, card.name));
         }
         shared.announce_news();
         Self {
@@ -137,7 +146,7 @@ impl LightDesktopApp {
                     (FullscreenBar::Yield, true) => BarLayer::Bottom,
                     (FullscreenBar::Reveal, true) => BarLayer::Reveal,
                 };
-                if !platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height, layer) {
+                if !platform::place_bar(index, monitor, bar_cfg.position, bar_cfg.height * access::bar_zoom(monitor), layer) {
                     // Su ventana aún no existe (un monitor recién enchufado).
                     ctx.request_repaint_after(Duration::from_millis(500));
                 }
@@ -215,6 +224,11 @@ fn born_at(title: &str, rect: egui::Rect, scale: f32) {
     }
 }
 
+/// Dónde va una ventana ampliada: `rect` está en sus puntos, y la biblioteca cuenta en los del monitor.
+fn put(window: egui::ViewportBuilder, rect: egui::Rect, zoom: f32) -> egui::ViewportBuilder {
+    window.with_position(rect.min * zoom).with_inner_size(rect.size() * zoom)
+}
+
 /// Posición y tamaño de una ventana que ocupa un monitor entero, en puntos lógicos.
 fn monitor_geometry(monitor: &Monitor) -> (egui::Pos2, egui::Vec2) {
     let [x, y] = monitor.logical_pos();
@@ -257,10 +271,16 @@ impl eframe::App for LightDesktopApp {
             self.desktops.push(Arc::new(Mutex::new(desktop::DesktopUi::default())));
         }
 
+        // El tamaño de texto de Windows: con cada barra crece lo que ocupa.
+        let bar_height = |monitor: &Monitor| if cfg.bar.enabled { cfg.bar.height * access::bar_zoom(monitor) } else { 0.0 };
+        for (index, monitor) in monitors.iter().enumerate() {
+            access::set_zoom(&ctx, bar_viewport(index), access::bar_zoom(monitor));
+            access::set_zoom(&ctx, desktop_viewport(index), access::zoom(monitor, SCREEN));
+        }
+
         // La barra del monitor principal es esta misma ventana.
         bar::draw(ui, &self.shared, &mut self.bars[0].lock(), 0);
 
-        let bar_height = if cfg.bar.enabled { cfg.bar.height } else { 0.0 };
         let bar_top = cfg.bar.position == crate::config::BarPosition::Top;
 
         let mut viewports = Vec::new();
@@ -269,7 +289,8 @@ impl eframe::App for LightDesktopApp {
         if cfg.bar.enabled && cfg.bar.all_monitors {
             for (index, monitor) in monitors.iter().enumerate().skip(1) {
                 let (pos, size) = monitor_geometry(monitor);
-                let y = if bar_top { pos.y } else { pos.y + size.y - bar_height };
+                let height = bar_height(monitor);
+                let y = if bar_top { pos.y } else { pos.y + size.y - height };
                 let shared = self.shared.clone();
                 let state = self.bars[index].clone();
                 viewports.push(bar_viewport(index));
@@ -283,7 +304,7 @@ impl eframe::App for LightDesktopApp {
                         .with_active(false)
                         .with_always_on_top()
                         .with_position([pos.x, y])
-                        .with_inner_size([size.x, bar_height]),
+                        .with_inner_size([size.x, height]),
                     move |ui, _class| {
                         bar::draw(ui, &shared, &mut state.lock(), index);
                     },
@@ -302,9 +323,9 @@ impl eframe::App for LightDesktopApp {
                 // Vista previa fuera de Windows: el escritorio se coloca junto a la barra, no debajo.
                 let has_bar = cfg.bar.enabled && (index == 0 || cfg.bar.all_monitors);
                 if !platform::DESKTOP_UNDER_BAR && has_bar {
-                    size.y -= bar_height;
+                    size.y -= bar_height(monitor);
                     if bar_top {
-                        pos.y += bar_height;
+                        pos.y += bar_height(monitor);
                     }
                 }
                 let shared = self.shared.clone();
@@ -331,22 +352,21 @@ impl eframe::App for LightDesktopApp {
         if let Some((_, _, _, Some(quiet))) = switching {
             ctx.request_repaint_after(quiet);
         } else if let Some((count, monitor, pinned, None)) = switching {
-            let rect = switcher::geometry(count, &monitors[monitor]);
+            let (rect, zoomed) = switcher::place(count, &monitors[monitor]);
             let shared = self.shared.clone();
             let state = self.switcher.clone();
             viewports.push(switcher_viewport());
-            born_at(platform::SWITCHER_TITLE, rect, monitors[monitor].scale);
+            born_at(platform::SWITCHER_TITLE, rect, zoomed.monitor.scale);
+            access::set_zoom(&ctx, switcher_viewport(), zoomed.zoom);
             ctx.show_viewport_deferred(
                 switcher_viewport(),
-                egui::ViewportBuilder::default()
+                put(egui::ViewportBuilder::default(), rect, zoomed.zoom)
                     .with_title(platform::SWITCHER_TITLE)
                     .with_decorations(false)
                     .with_taskbar(false)
                     .with_resizable(false)
                     .with_active(pinned)
-                    .with_always_on_top()
-                    .with_position(rect.min)
-                    .with_inner_size(rect.size()),
+                    .with_always_on_top(),
                 move |ui, _class| switcher::draw(ui, &shared, &mut state.lock()),
             );
         } else {
@@ -355,25 +375,25 @@ impl eframe::App for LightDesktopApp {
 
         // Las miniaturas del botón que tiene el ratón encima.
         let peek = self.shared.peek.lock().clone().filter(|p| cfg.bar.enabled && p.monitor < monitors.len());
-        if let Some(peek) = peek {
-            let monitor = &monitors[peek.monitor];
-            let (rect, layout) = switcher::peek_geometry(&peek, monitor, bar_height, bar_top);
-            let scale = monitor.scale;
+        if let Some(mut peek) = peek {
+            let place = access::fit(&monitors[peek.monitor], POPUP);
+            peek.x *= place.from_bar;
+            let (rect, layout) = switcher::peek_geometry(&peek, &place.monitor, cfg.bar.height * place.from_bar, bar_top);
+            let scale = place.monitor.scale;
             let shared = self.shared.clone();
             let state = self.peek_ui.clone();
             viewports.push(peek_viewport());
             born_at(platform::PEEK_TITLE, rect, scale);
+            access::set_zoom(&ctx, peek_viewport(), place.zoom);
             ctx.show_viewport_deferred(
                 peek_viewport(),
-                egui::ViewportBuilder::default()
+                put(egui::ViewportBuilder::default(), rect, place.zoom)
                     .with_title(platform::PEEK_TITLE)
                     .with_decorations(false)
                     .with_taskbar(false)
                     .with_resizable(false)
                     .with_active(false)
-                    .with_always_on_top()
-                    .with_position(rect.min)
-                    .with_inner_size(rect.size()),
+                    .with_always_on_top(),
                 move |ui, _class| switcher::draw_peek(ui, &shared, &mut state.lock(), &peek, &layout, rect, scale),
             );
         } else {
@@ -387,49 +407,49 @@ impl eframe::App for LightDesktopApp {
         if panel.is_some_and(|index| !cfg.bar.enabled || index >= monitors.len()) {
             self.shared.close_panel("sin barra");
         } else if let Some(index) = panel {
-            let scale = monitors[index].scale;
-            let place = quick_panel::geometry(quick_panel::parts(&self.shared), &monitors[index], bar_height, bar_top);
+            let Zoomed { monitor, zoom, from_bar } = access::fit(&monitors[index], quick_panel::NEEDS);
+            let scale = monitor.scale;
+            let place = quick_panel::geometry(quick_panel::parts(&self.shared), &monitor, cfg.bar.height * from_bar, bar_top);
             let shared = self.shared.clone();
             let state = self.panel.clone();
             viewports.push(panel_viewport());
             born_at(platform::PANEL_TITLE, place.rect, scale);
+            access::set_zoom(&ctx, panel_viewport(), zoom);
             if index == 0 {
-                beside = Some(place.rect.left());
+                beside = Some((place.rect.left() * scale) as i32);
             }
             ctx.show_viewport_deferred(
                 panel_viewport(),
-                egui::ViewportBuilder::default()
+                put(egui::ViewportBuilder::default(), place.rect, zoom)
                     .with_title(platform::PANEL_TITLE)
                     .with_decorations(false)
                     .with_taskbar(false)
                     .with_resizable(false)
-                    .with_always_on_top()
-                    .with_position(place.rect.min)
-                    .with_inner_size(place.rect.size()),
+                    .with_always_on_top(),
                 move |ui, _class| quick_panel::draw(ui, &shared, &mut state.lock(), &place, scale),
             );
         }
 
         // El menú de clic derecho de la barra. Mientras espera a su lista de salto aún no hay ventana.
-        if let Some((index, rect)) = bar_menu::prepare(&self.shared, &ctx, &monitors, cfg.bar.enabled.then_some((bar_height, bar_top))) {
-            let scale = monitors[index].scale;
+        if let Some((index, rect)) = bar_menu::prepare(&self.shared, &ctx, &monitors, cfg.bar.enabled.then_some((cfg.bar.height, bar_top))) {
+            let Zoomed { monitor, zoom, .. } = access::fit(&monitors[index], POPUP);
+            let scale = monitor.scale;
             let shared = self.shared.clone();
             let state = self.menu.clone();
             viewports.push(menu_viewport());
             born_at(platform::MENU_TITLE, rect, scale);
-            if index == 0 && toasts::under(&monitors[0], rect) {
-                beside = Some(rect.left());
+            access::set_zoom(&ctx, menu_viewport(), zoom);
+            if index == 0 && toasts::under(&monitor, rect) {
+                beside = Some((rect.left() * scale) as i32);
             }
             ctx.show_viewport_deferred(
                 menu_viewport(),
-                egui::ViewportBuilder::default()
+                put(egui::ViewportBuilder::default(), rect, zoom)
                     .with_title(platform::MENU_TITLE)
                     .with_decorations(false)
                     .with_taskbar(false)
                     .with_resizable(false)
-                    .with_always_on_top()
-                    .with_position(rect.min)
-                    .with_inner_size(rect.size()),
+                    .with_always_on_top(),
                 move |ui, _class| bar_menu::draw(ui, &shared, &mut state.lock(), rect, scale),
             );
         }
@@ -437,28 +457,28 @@ impl eframe::App for LightDesktopApp {
         // El historial del portapapeles, junto a lo que se estuviera escribiendo.
         let open = *self.shared.clipboard.open.lock();
         if let Some(open) = open {
-            let monitor = &monitors[open.monitor.min(monitors.len() - 1)];
+            let Zoomed { monitor, zoom, from_bar } = access::fit(&monitors[open.monitor.min(monitors.len() - 1)], POPUP);
             let scale = monitor.scale;
+            let bar_height = cfg.bar.height * from_bar;
             let bar = match (cfg.bar.enabled, bar_top) {
                 (false, _) => [0.0, 0.0],
                 (true, true) => [bar_height, 0.0],
                 (true, false) => [0.0, bar_height],
             };
-            let rect = clipboard::geometry(clipboard::height(&self.shared), open.anchor, monitor, bar);
+            let rect = clipboard::geometry(clipboard::height(&self.shared), open.anchor, &monitor, bar);
             let shared = self.shared.clone();
             let state = self.clipboard.clone();
             viewports.push(clipboard_viewport());
             born_at(platform::CLIPBOARD_TITLE, rect, scale);
+            access::set_zoom(&ctx, clipboard_viewport(), zoom);
             ctx.show_viewport_deferred(
                 clipboard_viewport(),
-                egui::ViewportBuilder::default()
+                put(egui::ViewportBuilder::default(), rect, zoom)
                     .with_title(platform::CLIPBOARD_TITLE)
                     .with_decorations(false)
                     .with_taskbar(false)
                     .with_resizable(false)
-                    .with_always_on_top()
-                    .with_position(rect.min)
-                    .with_inner_size(rect.size()),
+                    .with_always_on_top(),
                 move |ui, _class| clipboard::draw(ui, &shared, &mut state.lock(), rect, scale),
             );
         } else {
@@ -467,16 +487,17 @@ impl eframe::App for LightDesktopApp {
         }
 
         // Los avisos: su ventana solo existe mientras hay alguno que enseñar.
-        if let Some(stack) = toasts::stack(&ctx, &self.shared, &monitors[0], bar_height, cfg.bar.enabled && bar_top, beside) {
+        if let Some(stack) = toasts::stack(&ctx, &self.shared, &monitors[0], bar_height(&monitors[0]), cfg.bar.enabled && bar_top, beside) {
             let shared = self.shared.clone();
             let state = self.toasts.clone();
             if state.lock().is_new(&stack) {
                 ctx.request_repaint_of(toasts_viewport());
             }
             viewports.push(toasts_viewport());
+            access::set_zoom(&ctx, toasts_viewport(), stack.zoom);
             ctx.show_viewport_deferred(
                 toasts_viewport(),
-                egui::ViewportBuilder::default()
+                put(egui::ViewportBuilder::default(), stack.rect, stack.zoom)
                     .with_title(platform::TOASTS_TITLE)
                     .with_decorations(false)
                     .with_taskbar(false)
@@ -484,9 +505,7 @@ impl eframe::App for LightDesktopApp {
                     .with_active(false)
                     // Solo hasta el primer dibujo: lo quita `place_toasts`.
                     .with_mouse_passthrough(cfg!(windows))
-                    .with_always_on_top()
-                    .with_position(stack.rect.min)
-                    .with_inner_size(stack.rect.size()),
+                    .with_always_on_top(),
                 move |ui, _class| toasts::draw(ui, &shared, &mut state.lock(), &stack),
             );
         } else {
@@ -502,6 +521,7 @@ impl eframe::App for LightDesktopApp {
             let shared = self.shared.clone();
             let state = self.launcher.clone();
             viewports.push(launcher_viewport());
+            access::set_zoom(&ctx, launcher_viewport(), access::zoom(&monitors[launcher_monitor], SCREEN));
             born_at(platform::LAUNCHER_TITLE, egui::Rect::from_min_size(pos, size), monitors[launcher_monitor].scale);
             ctx.show_viewport_deferred(
                 launcher_viewport(),

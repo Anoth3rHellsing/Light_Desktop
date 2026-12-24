@@ -171,6 +171,10 @@ pub fn fmt_duration(secs: u64) -> String {
 }
 
 fn read_disks(disks: &Disks) -> Vec<DiskInfo> {
+    #[cfg(not(windows))]
+    if let Some((disks, _)) = crate::platform::demo_pc() {
+        return disks;
+    }
     let mut out: Vec<DiskInfo> = disks
         .iter()
         .filter(|d| d.total_space() > 0)
@@ -231,6 +235,10 @@ pub fn running_programs() -> Vec<ProcInfo> {
 }
 
 fn top_processes(sys: &mut System) -> Vec<ProcInfo> {
+    #[cfg(not(windows))]
+    if let Some((_, programs)) = crate::platform::demo_pc() {
+        return programs;
+    }
     let mut list = grouped_processes(sys);
     list.truncate(8);
     list

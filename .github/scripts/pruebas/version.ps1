@@ -79,7 +79,7 @@ try {
     Check 'como shell también vuelve la anterior' ($last -ne 0 -and (Sha $prog) -eq $oldSha -and $shell -and -not (Get-Process explorer -ErrorAction SilentlyContinue)) "$($seen -join ' -> ') -> $last · es el shell: $shell"
     Shot 'version-shell'
     Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell.log') -ErrorAction SilentlyContinue | Out-Host
-} finally {
+} catch { Broken $_ } finally {
     if ($web) { Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue }
     CloseLightDesktop
     $env:LIGHTDESKTOP_UPDATE_API = $null; $env:LIGHTDESKTOP_GITHUB_TOKEN = $null

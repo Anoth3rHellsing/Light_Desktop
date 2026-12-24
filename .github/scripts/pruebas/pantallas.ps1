@@ -357,8 +357,8 @@ Mark 'quitar y poner'
 CloseLightDesktop; [S]::Hide($false); $form = [System.Windows.Forms.Form]::new(); $form.ShowInTaskbar = $false; $form.Show()
 $claimed = [S]::Claim($form.Handle, $true)
 StartLightDesktop @{ bar = @{ all_monitors = $false } }; $bottom = $false; $all = $false
-$out = 0; $calm = 0; foreach ($i in 1..60) { Look; if ($script:messages) { $out++; $calm = 0 } else { $calm++ }; if ($calm -ge 20) { break }; Start-Sleep -Milliseconds 200 }
-Check 'mensaje-de-explorer' ($claimed -and $calm -ge 20) "barra ajena: $claimed · a la vista en $out miradas de 0,2 s · $($script:messages -join ', ')"
+$shown = 0; $calm = 0; foreach ($i in 1..60) { Look; if ($script:messages) { $shown++; $calm = 0 } else { $calm++ }; if ($calm -ge 20) { break }; Start-Sleep -Milliseconds 200 }
+Check 'mensaje-de-explorer' ($claimed -and $calm -ge 20) "barra ajena: $claimed · a la vista en $shown miradas de 0,2 s · $($script:messages -join ', ')"
 [void][S]::Claim($form.Handle, $false); $form.Close(); $script:seen = $null; [S]::Hide($true)
 CheckPlaces 'solo-principal'; CheckZoomed 'maximizada-solo-principal'; CheckPixels 'solo-principal'; ShotAll 'solo-principal'; $all = $true
 

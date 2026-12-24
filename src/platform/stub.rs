@@ -184,6 +184,14 @@ pub fn eject(_mount: &str) -> Result<(), String> {
 pub fn close_window(hwnd: isize) {
     eprintln!("[vista previa] cerrar la ventana {hwnd}");
 }
+/// LD_PREVIEW_STUCK=1: ninguna se deja cerrar.
+pub fn wont_close(_hwnd: isize) -> bool {
+    std::env::var_os("LD_PREVIEW_STUCK").is_some()
+}
+pub fn end_program(hwnd: isize, exe: &str) -> bool {
+    eprintln!("[vista previa] forzar el cierre de {exe} (ventana {hwnd})");
+    true
+}
 pub fn minimize_window(hwnd: isize) {
     eprintln!("[vista previa] minimizar la ventana {hwnd}");
 }
@@ -257,6 +265,10 @@ pub fn tray_icons() -> Vec<TrayIcon> {
         .enumerate()
         .map(|(i, (tip, _))| TrayIcon { id: i as u64 + 1, tip: tip.to_string(), image: (i + 1 < DEMO_TRAY.len()) as u64 })
         .collect()
+}
+/// LD_PREVIEW_BLUETOOTH_ICON=n: el icono `n` hace de él.
+pub fn tray_is_bluetooth(id: u64) -> bool {
+    std::env::var("LD_PREVIEW_BLUETOOTH_ICON").is_ok_and(|n| n == id.to_string())
 }
 pub fn tray_icon_image(id: u64) -> Option<Arc<IconImage>> {
     let [r, g, b] = DEMO_TRAY.get((id as usize).checked_sub(1)?)?.1;
@@ -673,6 +685,9 @@ pub fn hide_minimized_windows() -> bool {
 pub fn yield_to_game(on: bool) {
     preview_note("preview-actions.log", &format!("yield_to_game {on}"));
 }
+pub fn own_memory() -> (Option<u64>, u64) {
+    (None, 0)
+}
 pub fn animations_enabled() -> bool {
     true
 }
@@ -967,7 +982,7 @@ pub fn claim_shell_window() -> bool {
     true
 }
 pub fn signal_shell_ready() {}
-pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static, _on_quit: impl Fn() + Send + Sync + 'static) {}
+pub fn watch_session_end(_on_end: impl Fn() + Send + Sync + 'static, _on_quit: impl Fn() + Send + Sync + 'static, _on_power: impl Fn(bool) + Send + Sync + 'static) {}
 
 pub fn close_running(_timeout: std::time::Duration) -> bool {
     true
@@ -1069,7 +1084,19 @@ pub fn own_client(_: std::net::SocketAddr, _: std::net::SocketAddr) -> bool {
     true
 }
 
-pub fn restore_after_crash() {}
+pub fn watch_exceptions(_head: &str, _native: &str, _tail: &str, _exit: Option<i32>) {}
+
+pub fn exceptions_note(_option: &str) {}
+
+pub fn end_now(code: i32) -> ! {
+    std::process::exit(code)
+}
+
+pub fn wait_graphics(_limit: std::time::Duration) {}
+
+pub fn remove_graphics(_device: &eframe::wgpu::Device) -> bool {
+    false
+}
 
 pub fn only_system_dlls() {}
 
@@ -1201,6 +1228,15 @@ pub fn link_target(path: &str) -> String {
 pub fn demo_programs() -> Option<Vec<crate::system::ProcInfo>> {
     optimize_demo()?;
     Some([("Discord.exe", 612), ("Spotify.exe", 388), ("LightDesktop.exe", 70)].map(|(name, mb)| crate::system::ProcInfo { name: name.into(), cpu: 0.0, mem: mb << 20 }).to_vec())
+}
+
+/// LD_PREVIEW_PC=1: los discos y los procesos de un equipo con Windows, para las capturas.
+pub fn demo_pc() -> Option<(Vec<crate::system::DiskInfo>, Vec<crate::system::ProcInfo>)> {
+    std::env::var("LD_PREVIEW_PC").ok()?;
+    let disk = |mount: &str, free: u64, total: u64, kind: &str| crate::system::DiskInfo { mount: mount.into(), total: total << 30, free: free << 30, kind: kind.into(), removable: false, file_system: "NTFS".into() };
+    let program = |(name, mb, cpu): (&str, u64, f32)| crate::system::ProcInfo { name: name.into(), cpu, mem: mb << 20 };
+    let programs = [("chrome.exe", 412, 6.1), ("Code.exe", 326, 9.4), ("Discord.exe", 148, 1.2), ("Spotify.exe", 121, 2.0), ("claude.exe", 104, 3.3), ("explorer.exe", 88, 0.4), ("LightDesktop.exe", 70, 1.0), ("OneDrive.exe", 41, 0.1)];
+    Some((vec![disk("C:", 48, 476, "SSD"), disk("D:", 612, 931, "HDD")], programs.map(program).to_vec()))
 }
 
 pub fn keep_input(_options: &mut eframe::NativeOptions) {}

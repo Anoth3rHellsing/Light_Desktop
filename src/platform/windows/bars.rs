@@ -153,8 +153,9 @@ pub(super) unsafe fn set_work_area(monitor: RECT, mut area: RECT) -> bool {
     if current == area {
         return true;
     }
-    // Windows aplica el cambio al monitor que contiene el rectángulo y recoloca las ventanas.
-    SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut area as *mut RECT as *mut c_void), SPIF_SENDCHANGE).is_ok()
+    // Windows aplica el cambio al monitor que contiene el rectángulo. El 1 le pide que recoloque las
+    // ventanas ya maximizadas, que si no se quedan donde estaban.
+    SystemParametersInfoW(SPI_SETWORKAREA, 1, Some(&mut area as *mut RECT as *mut c_void), SPIF_SENDCHANGE).is_ok()
 }
 
 /// Modo shell: el hueco de la barra lo reservaba Explorer (las AppBar son cosa suya). Sin él se
@@ -367,10 +368,16 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             || current.bottom != rect.bottom;
         if moved || bar.topmost != Some(topmost) {
             let after = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
-            put(hwnd, after, [rect.left, rect.top, rect.right, rect.bottom], SWP_NOACTIVATE);
+            // Con el Director abierto (se cambia el alto desde él, o el texto de Windows) la barra cambia de
+            // sitio sin ponérsele delante: se quedaría con los clics de sus pestañas.
+            let behind = topmost && ex_style(hwnd).contains(WS_EX_TOPMOST) && own_window(LAUNCHER_TITLE).is_some_and(|director| IsWindowVisible(director).as_bool());
+            let order = if behind { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) };
+            put(hwnd, after, [rect.left, rect.top, rect.right, rect.bottom], SWP_NOACTIVATE | order);
             if !topmost {
                 // Con un juego a pantalla completa la barra se va al fondo del todo.
                 let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            } else if !ex_style(hwnd).contains(WS_EX_TOPMOST) {
+                raise(hwnd, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
             bar.topmost = Some(topmost);
         } else if bar.insist {
@@ -383,13 +390,22 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
     }
 }
 
+/// Pone la barra «siempre encima». Si se ha pulsado alguna vez, Windows dice que sí pero no la sube
+/// desde el fondo: antes tiene que pasar por la capa normal.
+unsafe fn raise(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) {
+    if !ex_style(hwnd).contains(WS_EX_TOPMOST) {
+        let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+    }
+    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+}
+
 /// Devuelve la barra arriba si perdió el "siempre encima" o si tiene encima una ventana a
 /// pantalla completa. No hace nada (ni molesta al sistema) cuando ya está donde debe.
 unsafe fn raise_if_buried(hwnd: HWND, flags: SET_WINDOW_POS_FLAGS) -> bool {
     if capture::active() || (ex_style(hwnd).contains(WS_EX_TOPMOST) && !fullscreen_window_above(hwnd)) {
         return false;
     }
-    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+    raise(hwnd, flags);
     true
 }
 
@@ -576,7 +592,7 @@ unsafe fn slide_bar(hwnd: HWND, rect: RECT, edge: u32, show: bool) {
     let layer = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     if show {
         uncover(0);
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, layer);
+        raise(hwnd, layer);
         for step in 1..STEPS {
             uncover(height * step / STEPS);
             std::thread::sleep(STEP);

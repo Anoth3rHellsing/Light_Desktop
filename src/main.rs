@@ -11,6 +11,7 @@ mod brakes;
 mod calc;
 mod clipboard;
 mod config;
+mod crash;
 mod drives;
 mod mcp;
 mod news;
@@ -40,7 +41,7 @@ Uso: LightDesktop.exe [opción]
 
   (sin opciones)   Inicia LightDesktop
   --demo           Inicia con datos de ejemplo (agentes y widgets ficticios)
-  --open <pestaña> Abre el Director en director, biblioteca, agentes, dispositivo o ajustes
+  --open <pestaña> Abre el Director en director, biblioteca, agentes, dispositivo, optimizar o ajustes
   --no-shell       No oculta la barra de Windows ni reserva espacio en pantalla
   --shell          Arranca como shell de Windows, en lugar de Explorer (experimental).
                    Solo tiene efecto si Explorer no está en marcha en la sesión
@@ -86,6 +87,7 @@ fn main() {
         }
         // El relevo de Explorer a LightDesktop al probar el modo shell desde Ajustes.
         Some("--shell-try") => std::process::exit(shell::run_try(args.get(1).and_then(|pid| pid.parse().ok()))),
+        Some(crash::AFTER) => std::process::exit(crash::run_after(&args[1..])),
         Some(trial::GUARD) => std::process::exit(trial::run_guard(&args[1..])),
         _ => {}
     }
@@ -187,13 +189,7 @@ fn main() {
         } else if has("--bench") {
             selftest::bench()
         } else if has("--restore") {
-            // Tras una caída: cuando la que se ha caído ya no esté, o la volvería a esconder.
-            if let Some(pid) = after {
-                platform::wait_for_exit(pid, std::time::Duration::from_secs(20));
-            }
-            if after.is_none() || !platform::instance_running() {
-                platform::restore_native_taskbar();
-            }
+            platform::restore_native_taskbar();
             println!("Barra de tareas de Windows restaurada.");
             0
         } else if has("--shell-install") {
@@ -311,30 +307,8 @@ fn main() {
         trial::spawn_guard(&exe, &args);
     }
 
-    // Si algo revienta, la barra de Windows no puede quedarse escondida.
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if touch_shell {
-            // Desde otro hilo y con un límite: este puede tener cogido lo que hace falta para
-            // devolverla, y se quedaría esperándose a sí mismo.
-            let (done, wait) = std::sync::mpsc::channel();
-            for restore in [platform::restore_native_taskbar, platform::release_bar] {
-                let done = done.clone();
-                let _ = std::thread::Builder::new().spawn(move || {
-                    restore();
-                    let _ = done.send(());
-                });
-            }
-            drop(done);
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            while wait.recv_timeout(until.saturating_duration_since(std::time::Instant::now())).is_ok() {}
-        }
-        default_hook(info);
-    }));
-
-    if touch_shell && !shell_mode {
-        platform::restore_after_crash();
-    }
+    // Si algo revienta, que quede escrito, la barra de Windows no se quede escondida y se vuelva a abrir.
+    crash::arm(&exe, &args, shell_mode, trial, touch_shell);
 
     // Un escritorio pasa el día encendido: preferimos la gráfica integrada.
     if std::env::var_os("WGPU_POWER_PREF").is_none() {
@@ -344,7 +318,9 @@ fn main() {
     let cfg = config::Config::load();
     theme::set_low_end(cfg.performance.low_end);
     platform::set_file_manager(&cfg.shell.file_manager);
-    let bar_height = cfg.bar.height;
+    // El tamaño de texto de Windows agranda la barra.
+    ui::access::refresh();
+    let bar_height = cfg.bar.height * platform::monitors().first().map_or(1.0, ui::access::bar_zoom);
     let bar_bottom = cfg.bar.position == config::BarPosition::Bottom;
     let shared = Arc::new(state::Shared::new(cfg, demo));
     if demo {
@@ -354,7 +330,7 @@ fn main() {
     if trial {
         shared.toast("LightDesktop hace ahora de Windows Explorer", "Es solo una prueba. Para volver: Ctrl+Alt+Mayús+E.", widgets::ToastLevel::Info, 20, None);
     }
-    let (ending, ours, leaving) = (shared.clone(), exe.clone(), shared.clone());
+    let (ending, ours, leaving, waking) = (shared.clone(), exe.clone(), shared.clone(), shared.clone());
     platform::watch_session_end(
         move || {
             // Apagar el equipo no es una caída de la versión recién instalada.
@@ -362,6 +338,12 @@ fn main() {
             shell::on_session_end(&ending);
         },
         move || shell::leave(&leaving),
+        move |awake| {
+            shell::log(if awake { "vuelta de la suspensión" } else { "el equipo se suspende" });
+            if awake {
+                waking.woke_up();
+            }
+        },
     );
     if platform::is_installed_copy(&exe) {
         let _ = std::thread::Builder::new().name("ld-listed".into()).stack_size(128 * 1024).spawn(platform::list_as_installed);
@@ -391,15 +373,16 @@ fn main() {
     // aquí todo cabe en unos pocos.
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         let base = setup.device_descriptor.clone();
-        setup.device_descriptor =
-            Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) });
+        setup.device_descriptor = Arc::new(move |adapter| {
+            let mut wanted = eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) };
+            // Con DirectX 12, sitio para un millón de texturas y tablas: 61 MB reservados. Aquí no llegan a mil.
+            wanted.required_limits.max_non_sampler_bindings = 65_536;
+            wanted
+        });
     }
 
-    // Dos imágenes por ventana en vez de tres: a pantalla completa son 8 MB menos por monitor, y en
-    // un equipo sin tarjeta gráfica salen de la memoria normal. La tercera es para juegos.
-    options.wgpu_options.surface = eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY;
-
     let app_shared = shared.clone();
+    let started = std::time::Instant::now();
     let result = eframe::run_native(
         "LightDesktop",
         options,
@@ -414,9 +397,11 @@ fn main() {
     shared.request_quit();
     mcp::close(&shared);
     if let Err(err) = result {
+        // Al volver de la suspensión la gráfica puede tardar en estar lista: se insiste un poco.
+        let again = crash::no_drawing(&err.to_string(), started.elapsed().as_secs() >= 60);
         // En modo shell no se bloquea aquí con un cuadro de diálogo: el guardián ya está relanzando.
         // Tampoco con una versión a prueba: se vuelve a intentar o vuelve la anterior.
-        if !shell_mode && on_trial != trial::Start::Trying {
+        if !again && !shell_mode && on_trial != trial::Start::Trying {
             platform::show_error(&format!("LightDesktop no pudo iniciar la interfaz gráfica:\n{err}"));
         }
         std::process::exit(1);

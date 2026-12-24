@@ -522,7 +522,8 @@ unsafe fn on_icon_message(bytes: &[u8]) -> bool {
     applied.accepted
 }
 
-/// Respuesta a `Shell_NotifyIconGetRect`: una esquina del icono empaquetada en un LPARAM.
+/// Respuesta a `Shell_NotifyIconGetRect`, empaquetada en un LPARAM: primero pregunta la esquina y
+/// después el tamaño, que Windows le suma.
 fn icon_corner(bytes: &[u8]) -> Option<isize> {
     let query = wire::parse_icon_rect_query(bytes)?;
     let host = HOST.lock();
@@ -531,7 +532,7 @@ fn icon_corner(bytes: &[u8]) -> Option<isize> {
     let [left, top, right, bottom] = *host.rects.get(&entry.id)?;
     let (x, y) = match query.corner {
         1 => (left, top),
-        2 => (right, bottom),
+        2 => (right - left, bottom - top),
         _ => return None,
     };
     Some((((y as u16 as u32) << 16) | (x as u16 as u32)) as isize)
@@ -648,6 +649,13 @@ pub fn tray_click(id: u64, button: TrayButton, double: bool) {
         }
         events
     });
+}
+
+/// ¿Es el icono de Bluetooth de Windows? Como shell lo lleva dentro LightDesktop, y su menú abre la
+/// Configuración, que sin Explorer solo da un error («Class not registered»).
+pub fn tray_is_bluetooth(id: u64) -> bool {
+    let window = HOST.lock().as_ref().and_then(|h| h.model.get(id).map(|e| e.hwnd));
+    crate::platform::is_shell() && window.is_some_and(|hwnd| unsafe { class_of(HWND(handle_from_u32(hwnd))) } == "BluetoothNotificationAreaIconWindowClass")
 }
 
 /// Se ha pulsado el globo de aviso de un programa: él sabrá qué abrir.

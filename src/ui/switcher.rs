@@ -3,6 +3,7 @@
 //! Las miniaturas las pone Windows (DWM) encima de esta ventana, en vivo y sin copiar nada:
 //! aquí solo se dibuja el marco y se dice dónde va cada una.
 
+use super::access::{self, Zoomed};
 use super::{components, solid};
 use crate::platform::{self, Monitor, PEEK_TITLE, SWITCHER_TITLE};
 use crate::state::{Shared, WinInfo};
@@ -73,11 +74,30 @@ fn layout(n: usize, space: Vec2) -> (usize, Vec2) {
     }
 }
 
-/// Dónde va la ventana en su monitor, en puntos lógicos.
-pub fn geometry(count: usize, monitor: &Monitor) -> Rect {
+/// Dónde va la ventana, y ampliada cuánto: con el tamaño de texto de Windows crece mientras cada tarjeta
+/// tenga sitio para un título que se entienda.
+pub fn place(count: usize, monitor: &Monitor) -> (Rect, Zoomed) {
+    let zoomed = largest(count, monitor, access::zoom(monitor, access::POPUP));
+    (geometry(count, &zoomed.monitor), zoomed)
+}
+
+fn largest(count: usize, monitor: &Monitor, most: f32) -> Zoomed {
+    let sizes = (0..).map(|i| most - 0.1 * i as f32).take_while(|zoom| *zoom > 1.0);
+    let roomy = sizes.map(|zoom| access::zoomed(monitor, zoom)).find(|z| layout(count, space(&z.monitor)).1.x >= 200.0);
+    roomy.unwrap_or_else(|| access::zoomed(monitor, 1.0))
+}
+
+/// El sitio para las tarjetas.
+fn space(monitor: &Monitor) -> Vec2 {
+    let [w, h] = monitor.logical_size();
+    vec2(w * 0.86, h * 0.80) - Vec2::splat(PAD * 2.0)
+}
+
+/// Dónde va en su monitor, en puntos lógicos.
+fn geometry(count: usize, monitor: &Monitor) -> Rect {
     let [x, y] = monitor.logical_pos();
     let [w, h] = monitor.logical_size();
-    let (cols, card) = layout(count, vec2(w * 0.86, h * 0.80) - Vec2::splat(PAD * 2.0));
+    let (cols, card) = layout(count, space(monitor));
     let rows = count.div_ceil(cols);
     let size = vec2(cols as f32 * (card.x + GAP) - GAP, rows as f32 * (card.y + GAP) - GAP) + Vec2::splat(PAD * 2.0);
     Rect::from_center_size(pos2(x + w / 2.0, y + h / 2.0), size)
@@ -119,8 +139,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut SwitcherUi) {
         // En píxeles de verdad: con pantallas de distinta escala, los puntos lógicos no bastan.
         let monitors = shared.shell.read().monitors.clone();
         let monitor = monitors.get(monitor).or(monitors.first()).cloned().unwrap_or_else(Monitor::fallback);
-        let at = geometry(windows.len(), &monitor);
-        let at = [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * monitor.scale).round() as i32);
+        let (at, zoomed) = place(windows.len(), &monitor);
+        let at = [at.left(), at.top(), at.right(), at.bottom()].map(|v| (v * zoomed.monitor.scale).round() as i32);
         if pinned {
             platform::mouse_pressed(); // solo cuentan los clics de ahora en adelante
         }
@@ -431,6 +451,19 @@ mod tests {
                 // La ventana, con su tamaño, reparte las tarjetas igual que se calculó.
                 let (cols, _) = layout(n, rect.size() - Vec2::splat(PAD * 2.0) + Vec2::splat(0.5));
                 assert!(cols >= 1 && cols <= n);
+            }
+        }
+    }
+
+    #[test]
+    fn larger_text_never_pushes_a_window_out() {
+        for monitor in [Monitor::fallback(), Monitor { width: 1366, height: 768, ..Monitor::fallback() }] {
+            assert!(largest(3, &monitor, 1.6).zoom > 1.2, "con pocas, crece");
+            for n in 1..=60 {
+                assert_eq!(largest(n, &monitor, 1.0).zoom, 1.0);
+                let z = largest(n, &monitor, 1.6);
+                let px = geometry(n, &z.monitor) * z.monitor.scale;
+                assert!(px.width() <= monitor.width as f32 && px.height() <= monitor.height as f32, "{n}: {px:?}");
             }
         }
     }

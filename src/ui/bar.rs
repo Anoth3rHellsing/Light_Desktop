@@ -34,7 +34,7 @@ const PIN: f32 = 38.0;
 const WINDOWS_ROOM: f32 = 48.0;
 
 /// Dibuja la bandeja propia de derecha a izquierda desde `right` y devuelve el nuevo borde.
-fn draw_tray(ui: &mut egui::Ui, state: &mut BarUi, bar: Rect, right: f32, room: f32) -> f32 {
+fn draw_tray(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor: usize, bar: Rect, right: f32, room: f32) -> f32 {
     let icons = platform::tray_icons();
     state.tray_textures.retain(|id, _| icons.iter().any(|i| i.id == *id));
     if icons.is_empty() {
@@ -87,12 +87,20 @@ fn draw_tray(ui: &mut egui::Ui, state: &mut BarUi, bar: Rect, right: f32, room: 
         if resp.hovered() {
             hovered = Some((icon.id, icon.tip.clone()));
         }
-        if resp.double_clicked() {
+        let menu = resp.secondary_clicked();
+        if (resp.clicked() || menu) && platform::tray_is_bluetooth(icon.id) {
+            if shared.just_closed_menu(&Target::Bluetooth) {
+                // El segundo clic solo cierra el menú que abrió el primero.
+            } else if menu {
+                shared.open_menu(monitor, r.center().x, Target::Bluetooth, &Default::default(), "");
+            } else if !resp.double_clicked() {
+                shared.toggle_panel(monitor);
+            }
+        } else if resp.double_clicked() {
             platform::tray_click(icon.id, TrayButton::Left, true);
         } else if resp.clicked() {
             platform::tray_click(icon.id, TrayButton::Left, false);
-        }
-        if resp.secondary_clicked() {
+        } else if menu {
             platform::tray_click(icon.id, TrayButton::Right, false);
         }
         if resp.middle_clicked() {
@@ -183,12 +191,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     let playing = shared.playing();
     let image = if theme::style() == UiStyle::Glass { super::desktop::wallpaper_image(ui.ctx(), shared, &cfg) } else { None };
     components::bar_surface(&painter, rect, top_bar, |clipped| {
-        let screen_h = shared.shell.read().monitors.get(monitor).map_or(rect.height(), |m| m.logical_size()[1]).max(rect.height());
+        let screen_h = shared.shell.read().monitors.get(monitor).map_or(rect.height(), |m| m.logical_size()[1] / super::access::bar_zoom(m)).max(rect.height());
         let top = if top_bar { rect.top() } else { rect.bottom() - screen_h };
         let screen = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), screen_h));
         // El mismo instante que se ve debajo, que también se para mientras se juega.
         let (time, energy) = wallpaper::shown();
-        wallpaper::paint(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
+        wallpaper::paint_unzoomed(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
     });
 
     if ui.input(|i| i.pointer.any_pressed()) {
@@ -388,7 +396,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     }
     if own_tray {
         let room = (right - x - 260.0).max(TRAY_CELL);
-        right = draw_tray(ui, state, rect, right, room);
+        right = draw_tray(ui, shared, state, monitor, rect, right, room);
     }
     right -= 4.0;
     separator(ui, right, rect);

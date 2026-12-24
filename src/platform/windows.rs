@@ -36,6 +36,7 @@ mod bars;
 mod capture;
 mod clipboard;
 mod contextmenu;
+mod crashes;
 mod drag;
 mod drives;
 mod facts;
@@ -66,11 +67,12 @@ pub use apps::*;
 pub use bars::*;
 pub use capture::capture_area;
 pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_watch, paste_into, typing_at};
+pub use crashes::{end_now, exceptions_note, watch_exceptions};
 pub use drag::{drag_over, watch_drags};
 pub use drives::{discs, drive_left, drive_look, eject, open_drive, take_drive_changes};
 pub use facts::*;
 pub use files::{clipboard_has_files, clipboard_mark, clipboard_text, desktop_can_undo, desktop_do, desktop_dropped, desktop_items, desktop_keys, desktop_last, desktop_over, desktop_refresh, desktop_spots, drag_out, pick_image, watch_desktop};
-pub use gpu::GpuProbe;
+pub use gpu::{remove_graphics, wait_graphics, GpuProbe};
 pub use index::{open_with_args, recent_folder, search_index, user_folders};
 pub use install::*;
 pub use jumplist::{jump_list, jump_open};
@@ -88,7 +90,7 @@ pub use session::{close_explorer, close_running, watch_session_end};
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use taskbar::*;
-pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
+pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_is_bluetooth, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
 pub use watch::{notice, notice_counts, notices, take_notices, wait_notice, watch_order, watch_taskbar, watch_windows};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -139,30 +141,6 @@ pub fn show_error(message: &str) {
     unsafe {
         MessageBoxW(None, &HSTRING::from(message), w!("LightDesktop"), MB_OK | MB_ICONERROR);
     }
-}
-
-/// Si se cae por algo que no es nuestro (la gráfica, una extensión del explorador), la barra de
-/// Windows tampoco puede quedarse escondida: otro proceso la devuelve cuando este ha terminado.
-pub fn restore_after_crash() {
-    use windows::Win32::System::Diagnostics::Debug::{SetUnhandledExceptionFilter, EXCEPTION_POINTERS};
-    // La orden se prepara ahora: al caerse, la memoria puede estar ya estropeada.
-    static ORDER: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
-    unsafe extern "system" fn crashed(_: *const EXCEPTION_POINTERS) -> i32 {
-        static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if let Some(order) = ORDER.get().filter(|order| order.len() <= 1024 && !ONCE.swap(true, std::sync::atomic::Ordering::AcqRel)) {
-            let mut line = [0u16; 1024]; // Windows pide poder escribir en ella
-            line[..order.len()].copy_from_slice(order);
-            let info = STARTUPINFOW { cb: std::mem::size_of::<STARTUPINFOW>() as u32, ..Default::default() };
-            let mut process = PROCESS_INFORMATION::default();
-            let _ = CreateProcessW(None, Some(PWSTR(line.as_mut_ptr())), None, None, false, CREATE_NO_WINDOW_FLAG, None, None, &info, &mut process);
-        }
-        0 // que Windows siga como siempre, con su informe del error
-    }
-    const CREATE_NO_WINDOW_FLAG: PROCESS_CREATION_FLAGS = PROCESS_CREATION_FLAGS(CREATE_NO_WINDOW);
-    let Ok(exe) = std::env::current_exe() else { return };
-    let order = format!("\"{}\" --restore {} {}\0", exe.display(), crate::update::AFTER_UPDATE, std::process::id());
-    let _ = ORDER.set(order.encode_utf16().collect());
-    unsafe { SetUnhandledExceptionFilter(Some(crashed)) };
 }
 
 /// Para lo que corre como administrador: las bibliotecas, solo de la carpeta de Windows.
@@ -418,6 +396,22 @@ pub fn yield_to_game(on: bool) {
     set(ProcessPowerThrottling, &PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: speed, StateMask: speed });
 }
 
+/// La memoria de este proceso, en bytes: la que enseña el Administrador de tareas (lo privado que
+/// está en la RAM) y toda la reservada, esté donde esté. La primera falta en Windows antiguos.
+pub fn own_memory() -> (Option<u64>, u64) {
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2};
+    let mut now = PROCESS_MEMORY_COUNTERS_EX2 { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
+    unsafe {
+        let known = K32GetProcessMemoryInfo(GetCurrentProcess(), &mut now as *mut _ as *mut PROCESS_MEMORY_COUNTERS, now.cb).as_bool();
+        if known {
+            return (Some(now.PrivateWorkingSetSize as u64), now.PrivateUsage as u64);
+        }
+        now.cb = std::mem::offset_of!(PROCESS_MEMORY_COUNTERS_EX2, PrivateWorkingSetSize) as u32;
+        let _ = K32GetProcessMemoryInfo(GetCurrentProcess(), &mut now as *mut _ as *mut PROCESS_MEMORY_COUNTERS, now.cb);
+        (None, now.PrivateUsage as u64)
+    }
+}
+
 /// ¿Tiene Windows encendidos los efectos de animación? (Accesibilidad › Efectos visuales).
 pub fn animations_enabled() -> bool {
     let mut on = windows::core::BOOL(1);
@@ -427,9 +421,12 @@ pub fn animations_enabled() -> bool {
     on.as_bool()
 }
 
+/// Donde Windows apunta el tamaño del texto.
+const ACCESSIBILITY: &str = r"Software\Microsoft\Accessibility";
+
 /// Tamaño del texto (Accesibilidad › Tamaño del texto), en tanto por ciento: de 100 a 225.
 pub fn text_scale() -> u32 {
-    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Accessibility");
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(ACCESSIBILITY);
     key.and_then(|key| key.get_value("TextScaleFactor")).unwrap_or(100)
 }
 

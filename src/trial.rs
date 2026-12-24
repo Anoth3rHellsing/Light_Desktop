@@ -70,6 +70,11 @@ pub fn pending(exe: &Path) -> bool {
     file(exe).exists()
 }
 
+/// Está a prueba y este arranque aún no se ha dado por bueno: si se cae, `run_guard` lo relanza.
+pub fn counting(exe: &Path) -> bool {
+    Trial::read(exe).map_or(false, |trial| trial.starts > 0)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
     /// Nada a prueba.
@@ -129,7 +134,7 @@ pub fn closed_well(exe: &Path) {
 /// Lleva un rato en marcha y dibujando: es la buena. Si entre tanto se ha instalado otra, la nota
 /// ya es de esa y no se toca.
 pub fn confirm(exe: &Path) {
-    if Trial::read(exe).map_or(false, |trial| trial.starts > 0) {
+    if counting(exe) {
         let _ = std::fs::remove_file(file(exe));
     }
 }
@@ -163,8 +168,7 @@ pub fn run_guard(args: &[String]) -> i32 {
     let (Some(pid), Some(exe)) = (args.first().and_then(|pid| pid.parse().ok()), crate::update::exe_path()) else { return 2 };
     while pending(&exe) && !platform::wait_for_exit(pid, Duration::from_secs(1)) {}
     // Un cierre a propósito deja la cuenta a cero.
-    let crashed = Trial::read(&exe).map_or(false, |trial| trial.starts > 0);
-    if crashed && !platform::session_ending() && !platform::instance_running() {
+    if counting(&exe) && !platform::session_ending() && !platform::instance_running() {
         let args: Vec<&str> = args[1..].iter().map(String::as_str).collect();
         platform::spawn_detached(&exe, &args);
     }
