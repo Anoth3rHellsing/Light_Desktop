@@ -9,6 +9,12 @@ public static class HC {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public int size; public uint flags; public IntPtr scheme; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SystemParametersInfoW")] static extern bool Spi(uint what, int size, ref Info info, uint how);
     public static uint Get() { var i = new Info(); i.size = Marshal.SizeOf(i); Spi(0x42, i.size, ref i, 0); return i.flags; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint what);
+    [StructLayout(LayoutKind.Sequential)] struct R { public int L, T, Ri, B; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+    public static int Height(IntPtr h) { R r; GetWindowRect(h, out r); return r.B - r.T; }
+    public static IntPtr Under(int x, int y) { return GetAncestor(WindowFromPoint((long)y << 32 | (uint)x), 2); }
     // Sin guardarlo en el perfil: dura lo que la sesión, y aquí se quita antes.
     public static bool Set(uint flags) { var i = new Info(); i.size = Marshal.SizeOf(i); Spi(0x42, i.size, ref i, 0); i.flags = flags; return Spi(0x43, i.size, ref i, 0); }
 }
@@ -194,11 +200,19 @@ Shot 'texto-150'
 $library = HearFor { $_.kind -eq 'TabItem' -and $_.name -eq 'Biblioteca' } 10
 if ($library) { [T]::Click([int]($library.rect.X + $library.rect.Width / 2), [int]($library.rect.Y + $library.rect.Height / 2)) }
 $rail = HearFor { $_.name -like 'Todas, *aplicaci*' } 10
+# Cambia con el Director abierto: la barra crece, pero por detrás. Delante se quedaría con los clics de las pestañas.
+function BarHeight() { [HC]::Height([T]::ByTitle('LightDesktop Bar')) }
+CloseDirector; Set-ItemProperty $key -Name TextScaleFactor -Value 100 -Type DWord; Start-Sleep -Seconds 4
+$low = BarHeight; OpenDirector; Start-Sleep -Seconds 1
+Set-ItemProperty $key -Name TextScaleFactor -Value 150 -Type DWord; $null = WaitFor { $script:high = BarHeight; $high -gt $low } 15; Start-Sleep -Seconds 1
+$front = [T]::ByTitle($title); $over = @(300, 556, 900, 1500 | Where-Object { [HC]::Under($_, 12) -ne $front })
+Shot 'texto-cambia-abierto'
 if ($null -ne $old) { Set-ItemProperty $key -Name TextScaleFactor -Value $old -Type DWord } else { Remove-ItemProperty $key -Name TextScaleFactor -ErrorAction SilentlyContinue }
 if ($made) { Remove-Item $key -Force -ErrorAction SilentlyContinue }
 CloseDirector
 Check 'tamano-del-texto' ($small -gt 0 -and [math]::Abs($big / [math]::Max($small, 1) - 1.5) -lt 0.08) "alto del buscador: $small → $big"
 Check 'tamano-del-texto-el-raton-acierta' ($null -ne $rail) $rail.name
+Check 'la-barra-crece-detras-del-director' ($high -gt $low -and $over.Count -eq 0) "barra: $low → $high · tapado en: $over"
 
 # --- Tema de contraste ---
 $flags = [HC]::Get()

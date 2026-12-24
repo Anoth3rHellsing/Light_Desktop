@@ -368,7 +368,11 @@ pub fn place_bar(index: usize, monitor: &Monitor, position: BarPosition, height_
             || current.bottom != rect.bottom;
         if moved || bar.topmost != Some(topmost) {
             let after = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
-            put(hwnd, after, [rect.left, rect.top, rect.right, rect.bottom], SWP_NOACTIVATE);
+            // Con el Director abierto (se cambia el alto desde él, o el texto de Windows) la barra cambia de
+            // sitio sin ponérsele delante: se quedaría con los clics de sus pestañas.
+            let behind = topmost && ex_style(hwnd).contains(WS_EX_TOPMOST) && own_window(LAUNCHER_TITLE).is_some_and(|director| IsWindowVisible(director).as_bool());
+            let order = if behind { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) };
+            put(hwnd, after, [rect.left, rect.top, rect.right, rect.bottom], SWP_NOACTIVATE | order);
             if !topmost {
                 // Con un juego a pantalla completa la barra se va al fondo del todo.
                 let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
