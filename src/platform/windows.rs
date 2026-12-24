@@ -88,7 +88,7 @@ pub use session::{close_explorer, close_running, watch_session_end};
 pub use shellmode::*;
 pub use taskband::window_badge;
 pub use taskbar::*;
-pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
+pub use tray::{tray_active, tray_balloon_click, tray_click, tray_hover, tray_icon_image, tray_icons, tray_is_bluetooth, tray_prune, tray_set_rects, tray_start, tray_stop, tray_take_balloons};
 pub use watch::{notice, notice_counts, notices, take_notices, wait_notice, watch_order, watch_taskbar, watch_windows};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;

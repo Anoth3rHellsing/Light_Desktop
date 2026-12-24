@@ -181,7 +181,7 @@ Lo que no puede hacer nadie desde fuera: dibujar sobre un juego en **pantalla co
 
 ### Clic derecho en la barra
 
-En una ventana, un grupo o una aplicación fijada salen sus tareas y archivos recientes, y debajo abrir otra ventana, fijarla o quitarla, minimizar y cerrar. En un hueco: mostrar el escritorio, Administrador de tareas, ajustes de la barra y salir de LightDesktop. Se maneja también con flechas, Intro y Escape. Mayús+clic en un botón abre otra ventana de esa aplicación.
+En una ventana, un grupo o una aplicación fijada salen sus tareas y archivos recientes, y debajo abrir otra ventana, fijarla o quitarla, minimizar y cerrar. Si una ventana no responde o no hace caso a «Cerrar», aparece también *Forzar el cierre*, que pierde lo que no hayas guardado. En un hueco: mostrar el escritorio, Administrador de tareas, ajustes de la barra y salir de LightDesktop. Se maneja también con flechas, Intro y Escape. Mayús+clic en un botón abre otra ventana de esa aplicación.
 
 ## Teclado
 
@@ -270,7 +270,7 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 - **Lanza los programas de inicio** (`Run`, `RunOnce` del usuario, directivas y la carpeta Inicio), una sola vez por sesión, poco a poco y respetando lo que esté desactivado en el Administrador de tareas. Deja la misma marca que Explorer, así que si luego vuelves a Explorer en la misma sesión él tampoco los repite. `LightDesktop.exe --startup-list` enseña qué hay apuntado y qué lanzaría, sin lanzar nada. En *Ajustes › Modo shell* está la lista, con lo que se abrió y lo que falló, y se encienden y apagan uno a uno.
 - **El Explorador de archivos sigue disponible** como aplicación: las carpetas se abren en sus ventanas de siempre sin que Explorer vuelva a quedarse con el escritorio. Si prefieres otro gestor de archivos, se elige en *Ajustes › Modo shell*.
 - **Hace sitio a las barras acopladas de otros programas** y les avisa cuando algo se pone a pantalla completa. Si uno se cierra de golpe, recupera su hueco.
-- **La bandeja del sistema es la de LightDesktop**, siempre encendida (sin Explorer no hay otra). Los globos de aviso de los programas salen como avisos de LightDesktop. Arranca también los iconos del propio Windows, como «Quitar hardware con seguridad» (salvo con LowEnd).
+- **La bandeja del sistema es la de LightDesktop**, siempre encendida (sin Explorer no hay otra). Los globos de aviso de los programas salen como avisos de LightDesktop. Arranca también los iconos del propio Windows, como «Quitar hardware con seguridad» (salvo con LowEnd). El de Bluetooth abre el panel de LightDesktop y, con el clic derecho, añade un dispositivo y envía o recibe archivos.
 - **Volumen y red en la barra**, junto al reloj: la rueda sube y baja el volumen, un clic silencia y el botón derecho abre los ajustes de sonido; el icono de red dice si hay internet, solo red local o nada, y abre los ajustes de red.
 - **El reloj abre un panel propio** en la pantalla donde se pulsa: calendario, volumen, brillo, red, Bluetooth y batería. Lo que el equipo no tiene no sale. La salida de sonido se ve, pero se cambia en los ajustes de sonido: Windows no da una forma documentada de hacerlo. Con Explorer debajo, el reloj abre lo de Windows salvo que marques «El reloj abre el panel de LightDesktop» en *Ajustes › Barra*.
 - **Las ventanas que piden atención** (un mensaje nuevo, una descarga terminada) laten en ámbar en la barra hasta que las miras.
@@ -281,7 +281,7 @@ El guardián es este mismo ejecutable con `--shell-guard`: no abre ventanas ni h
 **Límites que no dependen de nosotros,** medidos en la CI:
 
 - **Notificaciones modernas** (correo, Teams, el antivirus): Windows no deja leerlas a un programa sin empaquetar. Los globos clásicos de la bandeja sí salen.
-- **La Configuración moderna no se abre sin Explorer.** LightDesktop abre el panel clásico de cada cosa cuando lo hay; pantalla e impresoras no tienen.
+- **La Configuración moderna no se abre sin Explorer.** LightDesktop abre el panel clásico de cada cosa cuando lo hay; pantalla e impresoras no tienen. Si ya estaba abierta al pasar a modo shell, no hace caso a «Cerrar»: clic derecho en su botón › *Forzar el cierre*.
 - **Panel de emojis** (`Win+.`): es de Explorer y sin él no se abre.
 - **Escritorios virtuales:** los lleva Explorer y no hay una forma documentada de sustituirlo.
 - **Muchas aplicaciones de la Microsoft Store no se ven sin Explorer,** porque es él quien dibuja su ventana. La Biblioteca las marca y, si abres una y no aparece, explica por qué. Otras, como Terminal, funcionan. Game Bar y las de Xbox están sin probar.
