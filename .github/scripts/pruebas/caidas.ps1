@@ -82,7 +82,9 @@ try {
     $null = WaitFor { (Shell) -eq 'LightDesktop' } 45; Start-Sleep -Seconds 3
     $clock = [Diagnostics.Stopwatch]::StartNew(); Set-Content $order 'siempre gpu'
     $null = WaitFor { (Shell) -eq 'explorer' } 60; Remove-Item $order
-    Check 'sin gráfica que valga: vuelve Explorer' ((Shell) -eq 'explorer') ("{0} en {1:n1} s, {2} caídas" -f (Shell), $clock.Elapsed.TotalSeconds, @(Get-Content $log).Count)
+    $lines = @(Get-Content $log)
+    Check 'sin gráfica que valga: vuelve Explorer' ((Shell) -eq 'explorer') ("{0} en {1:n1} s" -f (Shell), $clock.Elapsed.TotalSeconds)
+    Check 'tras cuatro intentos, y todos se entienden como la gráfica' ($lines.Count -eq 4 -and @($lines -match '\| gráfica \|').Count -eq 4) ($lines -join ' · ')
     Dato 'shell.log' (ShellLog)
     Start-Sleep -Seconds 6; Shot '4-final'
 } catch { Broken $_ }

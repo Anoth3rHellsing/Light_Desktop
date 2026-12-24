@@ -13,7 +13,7 @@ use crate::platform;
 use crate::state::Shared;
 use chrono::{DateTime, FixedOffset, Local};
 use eframe::egui_wgpu::RenderState;
-use eframe::wgpu::{DeviceLostReason, DeviceType};
+use eframe::wgpu::{AdapterInfo, DeviceLostReason, DeviceType};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -46,6 +46,8 @@ struct Life {
 }
 
 static LIFE: OnceLock<Life> = OnceLock::new();
+/// Con qué se dibuja, y lo que hay que guardar si se pierde.
+static DRAWING: OnceLock<(AdapterInfo, Arc<Shared>)> = OnceLock::new();
 /// Ya hay una caída en marcha. Perder la gráfica suele traer detrás un error al ir a dibujar.
 static DYING: AtomicBool = AtomicBool::new(false);
 
@@ -202,9 +204,15 @@ pub fn arm(exe: &Path, args: &[String], shell: bool, trial: bool, touch_shell: b
             std::thread::sleep(Duration::from_secs(30));
             return;
         }
-        let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned());
-        note_own(PANIC, &what.unwrap_or_default(), &info.location().map_or(String::new(), |at| short_place(at.file(), at.line())));
+        let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
+        let place = info.location().map_or(String::new(), |at| short_place(at.file(), at.line()));
         default_hook(info);
+        // Si lo primero que se le pide a la gráfica perdida es otra superficie (al volver con otra
+        // resolución, por ejemplo), wgpu no dice que se ha perdido: dice que la superficie no vale.
+        if info.location().is_some_and(|at| at.file().contains("wgpu")) {
+            graphics_lost(&what, &place);
+        }
+        note_own(PANIC, &what, &place);
         leave(life);
         // Sin esperar al informe de Windows. Y nunca con otro código (ver `shell::EXIT_CODE`).
         platform::end_now(crate::shell::EXIT_CODE);
@@ -226,25 +234,26 @@ fn again(args: &[String]) -> Vec<String> {
 
 /// Avisa en cuanto se pierda la gráfica, sin esperar a que algo falle al dibujar.
 pub fn watch_graphics(render: &RenderState, shared: Arc<Shared>) {
-    let info = render.adapter.get_info();
+    let (_, shared) = DRAWING.get_or_init(|| (render.adapter.get_info(), shared));
     render.device.set_device_lost_callback(move |reason, message| {
         if reason != DeviceLostReason::Unknown || shared.quitting() || DYING.swap(true, Ordering::AcqRel) {
             return;
         }
         // En otro hilo: este tiene cogido medio dispositivo.
-        let (info, shared) = (info.clone(), shared.clone());
-        let lost = move || graphics_lost(&info, &message, &shared);
-        if std::thread::Builder::new().name("ld-crash".into()).spawn(lost).is_err() {
+        if std::thread::Builder::new().name("ld-crash".into()).spawn(move || graphics_lost(&message, "")).is_err() {
             DYING.store(false, Ordering::Release);
         }
     });
 }
 
-fn graphics_lost(info: &eframe::wgpu::AdapterInfo, message: &str, shared: &Shared) {
-    note_own(GRAPHICS, &format!("{message} · {} ({:?})", info.name, info.backend), "");
-    shared.save_now();
-    if info.device_type != DeviceType::Cpu {
-        platform::wait_graphics(GRAPHICS_BACK);
+fn graphics_lost(message: &str, place: &str) -> ! {
+    let drawing = DRAWING.get();
+    note_own(GRAPHICS, &drawing.map_or(message.to_string(), |(info, _)| format!("{} ({:?}): {message}", info.name, info.backend)), place);
+    if let Some((info, shared)) = drawing {
+        shared.save_now();
+        if info.device_type != DeviceType::Cpu {
+            platform::wait_graphics(GRAPHICS_BACK);
+        }
     }
     let Some(life) = LIFE.get() else { std::process::exit(1) };
     if recent() <= MAX {
@@ -386,7 +395,7 @@ mod tests {
 
     #[test]
     fn a_line_survives_the_trip() {
-        let line = "2026-12-24T03:04:05+01:00 | 0.2.9 | 77 | shell | main | gráfica | Device is lost · Tarjeta (Vulkan) | ";
+        let line = "2026-12-24T03:04:05+01:00 | 0.2.9 | 77 | shell | main | gráfica | Tarjeta (Vulkan): Device is lost | ";
         let crash = Crash::parse(line).unwrap();
         assert_eq!((crash.pid, crash.cause.as_str(), crash.place.as_str()), (77, GRAPHICS, ""));
         assert!(crash.summary().starts_with("Se cerró solo el 24/12 a las 03:04: Windows reinició la gráfica."));
