@@ -430,7 +430,7 @@ fn one_backend_each(options: &egui_wgpu::WgpuConfiguration) -> Vec<egui_wgpu::Wg
         };
         adapters
             .iter()
-            .filter(|adapter| std::env::var_os("LD_SOFT").is_some() || adapter.get_info().device_type != wgpu::DeviceType::Cpu)
+            .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)
             .filter(|adapter| surface.is_none_or(|surface| adapter.is_surface_supported(surface)))
             .min_by_key(rank)
             .cloned()

@@ -241,7 +241,7 @@ impl eframe::App for LightDesktopApp {
         beat.minimized.store(ctx.input(|i| i.viewport().minimized) == Some(true), std::sync::atomic::Ordering::Relaxed);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.shared.ui_beat.frames.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.shared.ui_beat.bar_wanted.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -258,6 +258,8 @@ impl eframe::App for LightDesktopApp {
         if self.styled != Some(look) {
             theme::install_style(&ctx, theme::accent(look.0));
             self.styled = Some(look);
+            // Sin nada que se mueva basta una imagen en cola: una pantalla menos de memoria por ventana.
+            frame.set_wgpu_surface_config(if look.2 { eframe::SurfaceConfig::LOW_LATENCY } else { eframe::WgpuConfiguration::default().surface });
             self.shared.repaint_all();
         }
         let monitors = self.monitors();

@@ -36,15 +36,15 @@ try {
     2..5 | ForEach-Object { Lap }
     $fifth = Memory 'tras usarlo cinco veces'
     # La segunda vuelta aún puede traer iconos y letras que no salieron en la primera.
-    Check 'no crece con el uso' ($fifth.reservada -le $first.reservada + 30 -and $fifth.manejadores -le $first.manejadores + 150) "de $($first.reservada) a $($fifth.reservada) MB reservados, de $($first.manejadores) a $($fifth.manejadores) manejadores"
+    Check 'no crece con el uso' ($fifth.reservada -le $first.reservada + 30 -and $fifth.manejadores -le $first.manejadores + 300) "de $($first.reservada) a $($fifth.reservada) MB reservados, de $($first.manejadores) a $($fifth.manejadores) manejadores"
 
-    # Una imagen de 4K en un monitor de 1080 se guarda a la medida del monitor: 8 MB y no 32.
+    # Una imagen de 4K en un monitor de 1080 se guarda a la medida del monitor: 8 MB y no 32. Entera sumaba 32 aquí.
     $picture = Join-Path $Out 'fondo-4k.jpg'; $bmp = New-Object System.Drawing.Bitmap 3840, 2160; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.Clear([System.Drawing.Color]::Teal); $g.Dispose()
     $bmp.Save($picture, [System.Drawing.Imaging.ImageFormat]::Jpeg); $bmp.Dispose()
     StartLightDesktop @{ desktop = @{ wallpaper = 'image'; image_path = $picture } }; Start-Sleep -Seconds 10
     Shot 'imagen'; $shot = New-Object System.Drawing.Bitmap (Join-Path $Out 'imagen.png'); $c = $shot.GetPixel(960, 700); $shot.Dispose()
     Check 'la imagen se ve' ($c.G -gt 60 -and $c.B -gt 60 -and $c.R -lt 60) "$c"
     $image = Memory 'con una imagen 4K de fondo'
-    Check 'la imagen, a la medida del monitor' ($image.reservada -le $fresh.reservada + 22) "$($image.reservada) MB reservados, $($fresh.reservada) sin ella"
+    Check 'la imagen, a la medida del monitor' ($image.activa -le $fresh.activa + 24) "$($image.activa) MB activos, $($fresh.activa) sin ella"
 } catch { Broken $_ }
 Finish

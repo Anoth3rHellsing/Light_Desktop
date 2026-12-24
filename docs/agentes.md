@@ -81,7 +81,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:47821/api/widget -ContentTy
 | `POST /api/open` | Abre el Director; opcional `{"tab": "library"}`, o `"windows"` para el selector de ventanas |
 | `POST /api/close` | Cierra el Director |
 | `POST /api/update` | Actualizaciones: `{"action": "check"}`, `"install"` o `"restart"` (reinicia para usar la versión ya instalada) |
-| `GET /api/state` | Widgets, sesiones, estado del sistema, actualizaciones e iconos de la bandeja propia en JSON |
+| `GET /api/state` | Widgets, sesiones, estado del sistema, actualizaciones, iconos de la bandeja propia y la memoria que ocupa LightDesktop (`own_memory`) en JSON |
 | `POST /mcp` | MCP por HTTP (JSON-RPC) |
 
 Seguridad: el servidor no acepta conexiones de fuera del equipo ni de otras cuentas de Windows abiertas en él, solo atiende a quien lo llama `127.0.0.1`, `localhost` o `[::1]` (cabecera `Host`), rechaza las peticiones que lleguen desde una página web de fuera (cabecera `Origin`), limita el tamaño y la duración de cada petición, y admite un token opcional (Ajustes › Agentes y MCP) que entonces hay que enviar como `Authorization: Bearer …`.
