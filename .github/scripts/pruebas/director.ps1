@@ -192,8 +192,16 @@ $null = WaitFor { $script:big = SearchHeight; if (@($heights)[-1].alto -ne $big)
 Dato 'tamano-del-texto-alturas' $heights
 Shot 'texto-150'
 $library = HearFor { $_.kind -eq 'TabItem' -and $_.name -eq 'Biblioteca' } 10
+$pre = (State).ui | ConvertTo-Json -Compress; $pidPre = (Get-Process LightDesktop | ForEach-Object Id) -join ','
 if ($library) { [T]::Click([int]($library.rect.X + $library.rect.Width / 2), [int]($library.rect.Y + $library.rect.Height / 2)) }
 $rail = HearFor { $_.name -like 'Todas, *aplicaci*' } 10
+Shot 'tras-el-clic'
+Dato 'clic-antes' "$pre · procesos $pidPre · pestaña $($library.rect)"
+Dato 'clic-despues' "$((State).ui | ConvertTo-Json -Compress) · procesos $((Get-Process LightDesktop | ForEach-Object Id) -join ',')"
+Dato 'clic-oye' ((Heard | Select-Object -First 60 | ForEach-Object { "$($_.kind) «$($_.name)» $($_.rect)" }) -join ' · ')
+Dato 'clic-avisos' ((State).toasts | ConvertTo-Json -Compress -Depth 4)
+Dato 'clic-caidas' (Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'caidas.log') -Raw -ErrorAction SilentlyContinue)
+$all = [System.Drawing.Image]::FromFile((Join-Path $Out 'tras-el-clic.png')); $cut = New-Object System.Drawing.Bitmap $all, 1152, 648; $m = New-Object IO.MemoryStream; $cut.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg); $all.Dispose(); $x = [Convert]::ToBase64String($m.ToArray()); for ($i = 0; $i -lt $x.Length; $i += 4000) { Write-Host "[IMAGEN clic] $($x.Substring($i, [Math]::Min(4000, $x.Length - $i)))" }
 if ($null -ne $old) { Set-ItemProperty $key -Name TextScaleFactor -Value $old -Type DWord } else { Remove-ItemProperty $key -Name TextScaleFactor -ErrorAction SilentlyContinue }
 if ($made) { Remove-Item $key -Force -ErrorAction SilentlyContinue }
 CloseDirector
