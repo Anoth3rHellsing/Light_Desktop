@@ -34,7 +34,7 @@ const PIN: f32 = 38.0;
 const WINDOWS_ROOM: f32 = 48.0;
 
 /// Dibuja la bandeja propia de derecha a izquierda desde `right` y devuelve el nuevo borde.
-fn draw_tray(ui: &mut egui::Ui, state: &mut BarUi, bar: Rect, right: f32, room: f32) -> f32 {
+fn draw_tray(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor: usize, bar: Rect, right: f32, room: f32) -> f32 {
     let icons = platform::tray_icons();
     state.tray_textures.retain(|id, _| icons.iter().any(|i| i.id == *id));
     if icons.is_empty() {
@@ -87,12 +87,20 @@ fn draw_tray(ui: &mut egui::Ui, state: &mut BarUi, bar: Rect, right: f32, room: 
         if resp.hovered() {
             hovered = Some((icon.id, icon.tip.clone()));
         }
-        if resp.double_clicked() {
+        let menu = resp.secondary_clicked();
+        if (resp.clicked() || menu) && platform::tray_is_bluetooth(icon.id) {
+            if shared.just_closed_menu(&Target::Bluetooth) {
+                // El segundo clic solo cierra el menú que abrió el primero.
+            } else if menu {
+                shared.open_menu(monitor, r.center().x, Target::Bluetooth, &Default::default(), "");
+            } else if !resp.double_clicked() {
+                shared.toggle_panel(monitor);
+            }
+        } else if resp.double_clicked() {
             platform::tray_click(icon.id, TrayButton::Left, true);
         } else if resp.clicked() {
             platform::tray_click(icon.id, TrayButton::Left, false);
-        }
-        if resp.secondary_clicked() {
+        } else if menu {
             platform::tray_click(icon.id, TrayButton::Right, false);
         }
         if resp.middle_clicked() {
@@ -388,7 +396,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     }
     if own_tray {
         let room = (right - x - 260.0).max(TRAY_CELL);
-        right = draw_tray(ui, state, rect, right, room);
+        right = draw_tray(ui, shared, state, monitor, rect, right, room);
     }
     right -= 4.0;
     separator(ui, right, rect);

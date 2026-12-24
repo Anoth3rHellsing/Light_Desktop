@@ -184,6 +184,14 @@ pub fn eject(_mount: &str) -> Result<(), String> {
 pub fn close_window(hwnd: isize) {
     eprintln!("[vista previa] cerrar la ventana {hwnd}");
 }
+/// LD_PREVIEW_STUCK=1: ninguna se deja cerrar.
+pub fn wont_close(_hwnd: isize) -> bool {
+    std::env::var_os("LD_PREVIEW_STUCK").is_some()
+}
+pub fn end_program(hwnd: isize, exe: &str) -> bool {
+    eprintln!("[vista previa] forzar el cierre de {exe} (ventana {hwnd})");
+    true
+}
 pub fn minimize_window(hwnd: isize) {
     eprintln!("[vista previa] minimizar la ventana {hwnd}");
 }
@@ -257,6 +265,10 @@ pub fn tray_icons() -> Vec<TrayIcon> {
         .enumerate()
         .map(|(i, (tip, _))| TrayIcon { id: i as u64 + 1, tip: tip.to_string(), image: (i + 1 < DEMO_TRAY.len()) as u64 })
         .collect()
+}
+/// LD_PREVIEW_BLUETOOTH_ICON=n: el icono `n` hace de él.
+pub fn tray_is_bluetooth(id: u64) -> bool {
+    std::env::var("LD_PREVIEW_BLUETOOTH_ICON").is_ok_and(|n| n == id.to_string())
 }
 pub fn tray_icon_image(id: u64) -> Option<Arc<IconImage>> {
     let [r, g, b] = DEMO_TRAY.get((id as usize).checked_sub(1)?)?.1;

@@ -651,6 +651,13 @@ pub fn tray_click(id: u64, button: TrayButton, double: bool) {
     });
 }
 
+/// ¿Es el icono de Bluetooth de Windows? Como shell lo lleva dentro LightDesktop, y su menú abre la
+/// Configuración, que sin Explorer solo da un error («Class not registered»).
+pub fn tray_is_bluetooth(id: u64) -> bool {
+    let window = HOST.lock().as_ref().and_then(|h| h.model.get(id).map(|e| e.hwnd));
+    crate::platform::is_shell() && window.is_some_and(|hwnd| unsafe { class_of(HWND(handle_from_u32(hwnd))) } == "BluetoothNotificationAreaIconWindowClass")
+}
+
 /// Se ha pulsado el globo de aviso de un programa: él sabrá qué abrir.
 pub fn tray_balloon_click(id: u64) {
     send_events(id, |_| vec![wire::NIN_BALLOONUSERCLICK]);

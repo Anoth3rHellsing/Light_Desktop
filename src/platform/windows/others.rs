@@ -2,6 +2,7 @@
 //! minimizarlas o cerrarlas.
 
 use super::*;
+use windows::Win32::System::ProcessStatus::EnumProcesses;
 
 unsafe extern "system" fn collect_visible(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let list = &mut *(lparam.0 as *mut Vec<HWND>);
@@ -34,15 +35,18 @@ pub(super) unsafe fn exe_of(pid: u32) -> String {
     }
     let mut path = String::new();
     if let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        if QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok() {
-            path = String::from_utf16_lossy(&buf[..len as usize]);
-        }
+        path = image_of(process);
         let _ = CloseHandle(process);
     }
     EXE_CACHE.lock().get_or_insert_with(HashMap::new).insert(pid, path.clone());
     path
+}
+
+unsafe fn image_of(process: HANDLE) -> String {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    let known = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+    if known { String::from_utf16_lossy(&buf[..len as usize]) } else { String::new() }
 }
 
 pub(super) unsafe fn is_cloaked(hwnd: HWND) -> bool {
@@ -226,8 +230,73 @@ pub fn window_alive(hwnd: isize) -> bool {
     unsafe { IsWindow(Some(hwnd_of(hwnd))).as_bool() }
 }
 
+/// A cuáles se les ha pedido que se cierren, y cuándo.
+static ASKED: Mutex<Vec<(isize, Instant)>> = Mutex::new(Vec::new());
+
 pub fn close_window(hwnd: isize) {
+    {
+        let mut asked = ASKED.lock();
+        asked.retain(|(other, _)| *other != hwnd && window_alive(*other));
+        asked.push((hwnd, Instant::now()));
+    }
     unsafe {
         let _ = PostMessageW(Some(hwnd_of(hwnd)), WM_CLOSE, WPARAM(0), LPARAM(0));
     }
+}
+
+/// ¿No responde, o ya se le ha pedido que se cierre y ahí sigue?
+pub fn wont_close(hwnd: isize) -> bool {
+    const PATIENCE: Duration = Duration::from_secs(2);
+    let asked = ASKED.lock().iter().any(|(other, when)| *other == hwnd && when.elapsed() > PATIENCE);
+    asked || unsafe { IsHungAppWindow(hwnd_of(hwnd)).as_bool() }
+}
+
+/// Cierra sin preguntar el programa de una ventana, y puede tardar un momento. `exe` es el suyo: en
+/// las de la Tienda la ventana es de un proceso de Windows que comparten todas. `false` si no se puede.
+pub fn end_program(hwnd: isize, exe: &str) -> bool {
+    let is_host = crate::apps::identity::is_host;
+    if exe.is_empty() || is_host(exe) {
+        return false;
+    }
+    unsafe {
+        let window = hwnd_of(hwnd);
+        let owner = pid_of(window);
+        if owner == 0 {
+            return true;
+        }
+        let host = exe_of(owner);
+        if !is_host(&host) {
+            return end_process(owner, exe).unwrap_or(false);
+        }
+        let mut pids = [0u32; 4096];
+        let mut bytes = 0;
+        if EnumProcesses(pids.as_mut_ptr(), std::mem::size_of_val(&pids) as u32, &mut bytes).is_err() {
+            return false;
+        }
+        let results: Vec<bool> = pids[..bytes as usize / 4].iter().filter_map(|pid| end_process(*pid, exe)).collect();
+        if results.contains(&false) {
+            return false;
+        }
+        // Sin Explorer nadie retira el marco, que se queda vacío en pantalla. Si es el único, su proceso
+        // sobra (Windows lo arranca cuando hace falta); si no, basta con esconderlo.
+        std::thread::sleep(Duration::from_millis(700));
+        if IsWindowVisible(window).as_bool() {
+            let alone = !visible_zorder().into_iter().any(|other| other != window && pid_of(other) == owner);
+            if !(alone && end_process(owner, &host) == Some(true)) {
+                let _ = ShowWindowAsync(window, SW_HIDE);
+            }
+        }
+        true
+    }
+}
+
+/// Termina un proceso si es de ese programa (si no, `None`). Se mira al ir a hacerlo, no lo que se
+/// supiera de antes: los números de proceso se reutilizan.
+unsafe fn end_process(pid: u32, exe: &str) -> Option<bool> {
+    let Ok(process) = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+        return exe_of(pid).eq_ignore_ascii_case(exe).then_some(false);
+    };
+    let ended = image_of(process).eq_ignore_ascii_case(exe).then(|| TerminateProcess(process, 1).is_ok());
+    let _ = CloseHandle(process);
+    ended
 }

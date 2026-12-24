@@ -12,7 +12,7 @@ use crate::apps::Launch;
 use crate::config::Config;
 use crate::platform::jump_files::{JumpItem, JumpList, JumpOpen};
 use crate::platform::{self, Monitor};
-use crate::state::{menu_viewport, Shared, Tab};
+use crate::state::{menu_viewport, Shared, Tab, WinInfo};
 use crate::theme;
 use crate::widgets::ToastLevel;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FocusDirection, Id, Key, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
@@ -35,6 +35,8 @@ pub enum Target {
     Windows(Vec<isize>),
     /// Una aplicación fijada, por su id del catálogo.
     Pinned(String),
+    /// El icono de Bluetooth de la bandeja, como shell.
+    Bluetooth,
     Gap,
 }
 
@@ -64,10 +66,14 @@ enum Action {
     Minimize,
     Restore,
     Close,
+    Force,
     Desktop,
     Tasks,
     Settings,
     Quit,
+    /// Una herramienta de Windows, con lo que hay que ejecutar.
+    Tool(&'static str),
+    Panel,
 }
 
 #[derive(Clone)]
@@ -98,10 +104,13 @@ impl Row {
                 Action::Minimize => "minimize",
                 Action::Restore => "restore",
                 Action::Close => "close",
+                Action::Force => "force",
                 Action::Desktop => "desktop",
                 Action::Tasks => "tasks",
                 Action::Settings => "settings",
                 Action::Quit => "quit",
+                Action::Tool(_) => "tool",
+                Action::Panel => "panel",
             },
         }
     }
@@ -122,6 +131,8 @@ struct Facts {
     in_bar: Option<bool>,
     windows: usize,
     minimized: usize,
+    /// Alguna no se deja cerrar.
+    stuck: bool,
 }
 
 fn rows_of(facts: &Facts, list: Option<&JumpList>) -> Vec<Row> {
@@ -167,8 +178,20 @@ fn rows_of(facts: &Facts, list: Option<&JumpList>) -> Vec<Row> {
             rows.push(item(Action::Restore, if many { "Restaurar todas" } else { "Restaurar" }));
         }
         rows.push(item(Action::Close, &if many { format!("Cerrar las {} ventanas", facts.windows) } else { "Cerrar ventana".to_string() }));
+        if facts.stuck {
+            rows.push(item(Action::Force, "Forzar el cierre"));
+        }
     }
     rows
+}
+
+/// Cuándo ofrecer cerrarlo a la fuerza, que pierde lo que no se haya guardado: cuando por las buenas
+/// no se puede. Con el Explorador, nunca: se llevaría todas sus carpetas (y la barra de Windows).
+fn forceable(window: &WinInfo) -> bool {
+    // Como shell, a las de la Tienda no hay quien les pase el recado: las cierra Explorer.
+    let orphan = platform::is_shell() && window.who.hosted;
+    let explorer = super::bar::exe_label(&window.exe).eq_ignore_ascii_case("explorer");
+    !explorer && (orphan || platform::wont_close(window.hwnd))
 }
 
 fn gap_rows() -> Vec<Row> {
@@ -178,6 +201,17 @@ fn gap_rows() -> Vec<Row> {
         Row::Line,
         Row::Item(Action::Settings, "Ajustes de la barra".into()),
         Row::Item(Action::Quit, "Salir de LightDesktop…".into()),
+    ]
+}
+
+/// Lo mismo que el de Windows, menos lo que lleva a la Configuración.
+fn bluetooth_rows() -> Vec<Row> {
+    vec![
+        Row::Item(Action::Panel, "Encender, apagar y ver qué hay".into()),
+        Row::Line,
+        Row::Item(Action::Tool("DevicePairingWizard.exe"), "Añadir un dispositivo".into()),
+        Row::Item(Action::Tool("fsquirt.exe -send"), "Enviar un archivo".into()),
+        Row::Item(Action::Tool("fsquirt.exe -receive"), "Recibir un archivo".into()),
     ]
 }
 
@@ -285,7 +319,7 @@ impl Shared {
         let id = match target {
             Target::Windows(_) => app.id.clone(),
             Target::Pinned(id) => Some(id.clone()),
-            Target::Gap => None,
+            Target::Gap | Target::Bluetooth => None,
         };
         match id {
             Some(id) => {
@@ -381,6 +415,21 @@ impl Shared {
                     }
                 }
             }
+            Action::Force => {
+                self.end_menu(CHOSEN, menu.before);
+                let shell = self.shell.read();
+                let stuck: Vec<(isize, String, String)> =
+                    shell.windows.iter().filter(|w| windows.contains(&w.hwnd) && forceable(w)).map(|w| (w.hwnd, w.exe.clone(), w.title.clone())).collect();
+                drop(shell);
+                let shared = self.clone();
+                let _ = std::thread::Builder::new().name("ld-force".into()).spawn(move || {
+                    for (hwnd, exe, title) in stuck {
+                        if !platform::end_program(hwnd, &exe) {
+                            shared.toast("Windows no deja cerrarlo", &title, ToastLevel::Error, 6, None);
+                        }
+                    }
+                });
+            }
             Action::Jump(item) => {
                 self.end_menu(CHOSEN, 0);
                 if let (Some(id), Some(list)) = (&menu.jump, menu.list) {
@@ -398,6 +447,14 @@ impl Shared {
             Action::Tasks => {
                 self.end_menu(CHOSEN, 0);
                 open_program(self, Opening::App(Launch::Path("taskmgr.exe".into())), "Administrador de tareas".into());
+            }
+            Action::Tool(command) => {
+                self.end_menu(CHOSEN, 0);
+                open_program(self, Opening::Command(command.into()), "La herramienta de Bluetooth de Windows".into());
+            }
+            Action::Panel => {
+                self.end_menu(CHOSEN, menu.before);
+                self.toggle_panel(menu.monitor);
             }
             Action::Settings => {
                 self.end_menu(CHOSEN, 0);
@@ -442,6 +499,7 @@ pub fn prepare(shared: &Shared, ctx: &egui::Context, monitors: &[Monitor], bar: 
     if first || (!top && menu.list.is_none() && list.as_ref().is_some_and(|list| list.count() > 0)) {
         let mut rows = match &menu.target {
             Target::Gap => gap_rows(),
+            Target::Bluetooth => bluetooth_rows(),
             target => {
                 let config = shared.config.read();
                 let windows: Vec<_> = if let Target::Windows(windows) = target { windows.iter().filter_map(open).collect() } else { Vec::new() };
@@ -453,6 +511,7 @@ pub fn prepare(shared: &Shared, ctx: &egui::Context, monitors: &[Monitor], bar: 
                         in_bar: menu.app.id.as_ref().map(|id| config.apps.pinned.contains(id)),
                         windows: windows.len(),
                         minimized: windows.iter().filter(|w| w.minimized).count(),
+                        stuck: windows.iter().any(|w| forceable(w)),
                     },
                     list.as_deref(),
                 )
@@ -543,8 +602,9 @@ pub fn draw(ui: &mut Ui, shared: &Arc<Shared>, state: &mut MenuUi, at: Rect, sca
             }
             Row::Item(action, label) => {
                 // Por lo que es y no por su sitio: si llega la lista tarde, la marca no salta a otra.
-                jumps += matches!(action, Action::Jump(_)) as usize;
-                let id = ui.scope_id().with(("fila", opened, row.kind(), if matches!(action, Action::Jump(_)) { jumps } else { 0 }));
+                let many = matches!(action, Action::Jump(_) | Action::Tool(_));
+                jumps += many as usize;
+                let id = ui.scope_id().with(("fila", opened, row.kind(), if many { jumps } else { 0 }));
                 let resp = ui.interact(rect, id, Sense::click());
                 resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
                 // Intro se atiende abajo, en su turno: la biblioteca lo da por hecho antes que las flechas.
@@ -645,6 +705,8 @@ mod tests {
         // Sin aplicación conocida ni programa que abrir solo queda la ventana.
         assert_eq!(kinds(&rows_of(&Facts { windows: 1, minimized: 1, ..Default::default() }, None)), ["restore", "close"]);
         assert_eq!(kinds(&rows_of(&Facts { can_open: true, windows: 1, ..Default::default() }, Some(&JumpList::default()))), ["open", "line", "minimize", "close"]);
+        // Forzar el cierre pierde lo que no se haya guardado: solo si por las buenas no se puede.
+        assert_eq!(kinds(&rows_of(&Facts { windows: 1, stuck: true, ..Default::default() }, None)), ["minimize", "close", "force"]);
         let pinned = rows_of(&Facts { pinned_name: Some("Word".into()), can_open: true, in_bar: Some(true), ..Default::default() }, None);
         assert_eq!(labels(&pinned), ["Abrir Word", "Quitar de la barra"]);
     }
