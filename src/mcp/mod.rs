@@ -574,6 +574,11 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
             {
                 use std::sync::atomic::Ordering::Relaxed;
                 let beat = &shared.ui_beat;
+                state["own_memory"] = {
+                    let (active, reserved) = crate::platform::own_memory();
+                    let mb = |bytes: u64| (bytes as f64 / 104_857.6).round() / 10.0;
+                    json!({ "active_mb": active.map(mb), "reserved_mb": mb(reserved), "drawn_with": shared.drawn_with.get() })
+                };
                 state["ui"] = json!({
                     "frames": beat.frames.load(Relaxed),
                     "logic": beat.logic.load(Relaxed),

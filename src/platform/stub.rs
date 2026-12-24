@@ -685,6 +685,9 @@ pub fn hide_minimized_windows() -> bool {
 pub fn yield_to_game(on: bool) {
     preview_note("preview-actions.log", &format!("yield_to_game {on}"));
 }
+pub fn own_memory() -> (Option<u64>, u64) {
+    (None, 0)
+}
 pub fn animations_enabled() -> bool {
     true
 }

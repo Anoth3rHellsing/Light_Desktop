@@ -396,6 +396,22 @@ pub fn yield_to_game(on: bool) {
     set(ProcessPowerThrottling, &PROCESS_POWER_THROTTLING_STATE { Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION, ControlMask: speed, StateMask: speed });
 }
 
+/// La memoria de este proceso, en bytes: la que enseña el Administrador de tareas (lo privado que
+/// está en la RAM) y toda la reservada, esté donde esté. La primera falta en Windows antiguos.
+pub fn own_memory() -> (Option<u64>, u64) {
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2};
+    let mut now = PROCESS_MEMORY_COUNTERS_EX2 { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
+    unsafe {
+        let known = K32GetProcessMemoryInfo(GetCurrentProcess(), &mut now as *mut _ as *mut PROCESS_MEMORY_COUNTERS, now.cb).as_bool();
+        if known {
+            return (Some(now.PrivateWorkingSetSize as u64), now.PrivateUsage as u64);
+        }
+        now.cb = std::mem::offset_of!(PROCESS_MEMORY_COUNTERS_EX2, PrivateWorkingSetSize) as u32;
+        let _ = K32GetProcessMemoryInfo(GetCurrentProcess(), &mut now as *mut _ as *mut PROCESS_MEMORY_COUNTERS, now.cb);
+        (None, now.PrivateUsage as u64)
+    }
+}
+
 /// ¿Tiene Windows encendidos los efectos de animación? (Accesibilidad › Efectos visuales).
 pub fn animations_enabled() -> bool {
     let mut on = windows::core::BOOL(1);

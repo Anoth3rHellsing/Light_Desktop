@@ -58,6 +58,9 @@ impl LightDesktopApp {
         if let Some(monitor) = shared.shell.read().monitors.first() {
             access::set_zoom(&cc.egui_ctx, bar_viewport(0), access::bar_zoom(monitor));
         }
+        if let Some(card) = cc.wgpu_render_state.as_ref().map(|render| render.adapter.get_info()) {
+            let _ = shared.drawn_with.set(format!("{:?} · {}", card.backend, card.name));
+        }
         shared.announce_news();
         Self {
             shared,

@@ -373,13 +373,13 @@ fn main() {
     // aquí todo cabe en unos pocos.
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         let base = setup.device_descriptor.clone();
-        setup.device_descriptor =
-            Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) });
+        setup.device_descriptor = Arc::new(move |adapter| {
+            let mut wanted = eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) };
+            // Con DirectX 12, sitio para un millón de texturas y tablas: 61 MB reservados. Aquí no llegan a mil.
+            wanted.required_limits.max_non_sampler_bindings = 65_536;
+            wanted
+        });
     }
-
-    // Dos imágenes por ventana en vez de tres: a pantalla completa son 8 MB menos por monitor, y en
-    // un equipo sin tarjeta gráfica salen de la memoria normal. La tercera es para juegos.
-    options.wgpu_options.surface = eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY;
 
     let app_shared = shared.clone();
     let started = std::time::Instant::now();

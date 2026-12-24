@@ -375,6 +375,8 @@ pub struct Shared {
     pub search: Mutex<crate::search::View>,
     /// Latido de la interfaz: vueltas con dibujo, vueltas sin él y cuándo fue la última con dibujo.
     pub ui_beat: UiBeat,
+    /// Con qué biblioteca gráfica y qué tarjeta se dibuja (diagnóstico).
+    pub drawn_with: OnceLock<String>,
     /// Cómo va la actualización automática.
     pub update: RwLock<crate::update::Status>,
     update_tx: Mutex<Option<std::sync::mpsc::Sender<crate::update::Command>>>,
@@ -542,6 +544,7 @@ impl Shared {
             media: Default::default(),
             search: Mutex::new(crate::search::View::default()),
             ui_beat: UiBeat::default(),
+            drawn_with: OnceLock::new(),
             update: RwLock::new(crate::update::Status::default()),
             update_tx: Mutex::new(None),
             config_rev: AtomicU64::new(0),
