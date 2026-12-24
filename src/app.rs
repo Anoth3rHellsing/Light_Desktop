@@ -259,7 +259,7 @@ impl eframe::App for LightDesktopApp {
             theme::install_style(&ctx, theme::accent(look.0));
             self.styled = Some(look);
             // Sin nada que se mueva basta una imagen en cola: una pantalla menos de memoria por ventana.
-            frame.set_wgpu_surface_config(if look.2 { eframe::SurfaceConfig::LOW_LATENCY } else { eframe::WgpuConfiguration::default().surface });
+            frame.set_wgpu_surface_config(if look.2 || std::env::var("LD_SURF").is_ok() { eframe::SurfaceConfig::LOW_LATENCY } else { eframe::WgpuConfiguration::default().surface });
             self.shared.repaint_all();
         }
         let monitors = self.monitors();

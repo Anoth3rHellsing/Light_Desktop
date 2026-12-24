@@ -403,6 +403,9 @@ fn main() {
                 if let Some(n) = std::env::var("LD_BIND").ok().and_then(|v| v.parse().ok()) {
                     wanted.required_limits.max_non_sampler_bindings = n;
                 }
+                if let Some(mb) = std::env::var("LD_BLOCK").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    wanted.memory_hints = eframe::wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 4 << 20..mb << 20 };
+                }
                 wanted
             });
     }
