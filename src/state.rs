@@ -270,6 +270,14 @@ impl IconCache {
         matches!(self.map.lock().get(key), Some(IconState::Ready(_)))
     }
 
+    pub fn count(&self) -> usize {
+        self.map.lock().values().filter(|s| matches!(s, IconState::Ready(_))).count()
+    }
+
+    pub fn forget_all(&self) {
+        self.map.lock().clear();
+    }
+
     /// Suelta los iconos de ventanas que ya no están.
     pub fn forget_windows(&self, windows: &[WinInfo]) {
         self.map.lock().retain(|key, _| !key.starts_with(WINDOW_ICON) || windows.iter().any(|w| w.app.icon == *key));

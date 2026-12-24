@@ -36,8 +36,11 @@ function Row([string]$case, [string]$when, [switch]$Map) {
     $p = Mine; if (-not $p) { Dato "$case · $when" 'no está'; return }
     $raw = Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter "IDProcess=$($p.Id)" -Property WorkingSetPrivate, PrivateBytes
     $s = State; $own = $s.own_memory
-    Dato "$case · $when" ("activa {0:n1} · reservada {1:n1} · en uso {2:n1} · manejadores {3} · hilos {4} · cpu {5:n1} · pide {6:n1} · {7}" -f ($raw.WorkingSetPrivate / 1MB), ($raw.PrivateBytes / 1MB), ($p.WorkingSet64 / 1MB), $p.HandleCount, $p.Threads.Count, $p.TotalProcessorTime.TotalSeconds, $own.heap.live_mb, $own.drawn_with)
+    Dato "$case · $when" ("activa {0:n1} · reservada {1:n1} · en uso {2:n1} · manejadores {3} · hilos {4} · cpu {5:n1} · pide {6:n1} · {7} · iconos {8} · montones {9} · {10}" -f ($raw.WorkingSetPrivate / 1MB), ($raw.PrivateBytes / 1MB), ($p.WorkingSet64 / 1MB), $p.HandleCount, $p.Threads.Count, $p.TotalProcessorTime.TotalSeconds, $own.heap.live_mb, $own.drawn_with, $own.icons, ($own.heap.heaps -join " "), $own.heap.gpu)
     if ($Map) { if ($own) { Write-Host "    heap: $($own.heap.classes -join ' · ')" }; [Mem]::Map($p.Id, 30) | ForEach-Object { Write-Host "    [MAPA] $_" } }
 }
 function Swap([string]$path) { CloseLightDesktop; Start-Sleep -Seconds 1; $script:Exe = $path }
 function Old() { $dir = Join-Path $Out 'v470'; New-Item -ItemType Directory -Force $dir | Out-Null; $old = Join-Path $dir 'LightDesktop.exe'; Invoke-WebRequest 'https://github.com/Anoth3rHellsing/Light_Desktop/releases/download/v0.2.470/LightDesktop.exe' -OutFile $old; $old }
+
+Add-Type 'using System; using System.Runtime.InteropServices; public static class W { [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, int d, UIntPtr e); public static void Down() { mouse_event(0x800, 0, 0, -480, UIntPtr.Zero); } }'
+function Walk-Library() { Post '/api/open' @{ tab = 'library' } | Out-Null; Start-Sleep -Seconds 3; [T]::Move(960, 700); 1..14 | ForEach-Object { [W]::Down(); Start-Sleep -Milliseconds 300 }; Start-Sleep -Seconds 2 }

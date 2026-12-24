@@ -53,6 +53,7 @@ impl LightDesktopApp {
         if let Some(render) = &cc.wgpu_render_state {
             let card = render.adapter.get_info();
             theme::set_software_drawing(card.device_type == eframe::wgpu::DeviceType::Cpu);
+            let _ = crate::heap::DEVICE.set(render.device.clone());
             let _ = shared.drawn_with.set(format!("{:?} · {}", card.backend, card.name));
         }
         if let Some(monitor) = shared.shell.read().monitors.first() {

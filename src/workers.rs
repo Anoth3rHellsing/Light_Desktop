@@ -335,7 +335,9 @@ fn health_prober(shared: Arc<Shared>) {
 fn icon_loader(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<String>) {
     while let Ok(key) = rx.recv() {
         let Some(ctx) = shared.ctx().cloned() else { continue };
-        let state = match crate::platform::extract_icon(&key, 64) {
+        let test = std::env::var("LD_ICON").unwrap_or_default();
+        let found = if test == "fake" { Some(crate::platform::IconImage { width: 64, height: 64, rgba: vec![90; 64 * 64 * 4] }) } else { crate::platform::extract_icon(&key, 64) };
+        let state = match found.filter(|_| test != "none") {
             Some(icon) if icon.rgba.len() == (icon.width * icon.height * 4) as usize => {
                 let image = egui::ColorImage::from_rgba_premultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
                 IconState::Ready(ctx.load_texture(format!("icon:{key}"), image, egui::TextureOptions::LINEAR))
