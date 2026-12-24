@@ -534,15 +534,6 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
             }
             Reply::empty(204)
         }
-        ("POST", "/api/mem") => {
-            if body.contains("olvidar") {
-                shared.icons.forget_all();
-                shared.repaint_all();
-            } else {
-                crate::heap::compact();
-            }
-            Reply::empty(204)
-        }
         ("POST", "/api/close") => {
             shared.close_launcher();
             Reply::empty(204)
@@ -586,7 +577,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                 state["own_memory"] = {
                     let (active, reserved) = crate::platform::own_memory();
                     let mb = |bytes: u64| (bytes as f64 / 104_857.6).round() / 10.0;
-                    json!({ "active_mb": active.map(mb), "reserved_mb": mb(reserved), "drawn_with": shared.drawn_with.get(), "icons": shared.icons.count(), "heap": crate::heap::report() })
+                    json!({ "active_mb": active.map(mb), "reserved_mb": mb(reserved), "drawn_with": shared.drawn_with.get() })
                 };
                 state["ui"] = json!({
                     "frames": beat.frames.load(Relaxed),

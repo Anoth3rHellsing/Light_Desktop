@@ -418,7 +418,7 @@ fn one_backend_each(options: &egui_wgpu::WgpuConfiguration) -> Vec<egui_wgpu::Wg
         return Vec::new();
     };
     // Con `WGPU_BACKEND` ya la ha elegido alguien.
-    if !cfg!(windows) || std::env::var_os("WGPU_BACKEND").is_some() || std::env::var_os("LD_TURNS").is_some() {
+    if !cfg!(windows) || std::env::var_os("WGPU_BACKEND").is_some() {
         return Vec::new();
     }
     let saving = setup.power_preference == wgpu::PowerPreference::LowPower;
@@ -430,7 +430,7 @@ fn one_backend_each(options: &egui_wgpu::WgpuConfiguration) -> Vec<egui_wgpu::Wg
         };
         adapters
             .iter()
-            .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)
+            .filter(|adapter| std::env::var_os("LD_SOFT").is_some() || adapter.get_info().device_type != wgpu::DeviceType::Cpu)
             .filter(|adapter| surface.is_none_or(|surface| adapter.is_surface_supported(surface)))
             .min_by_key(rank)
             .cloned()

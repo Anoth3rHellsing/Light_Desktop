@@ -14,12 +14,13 @@ Get-ChildItem $x64 -Filter *.dll | Where-Object Name -ne 'opengl32.dll' | Copy-I
 $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers\MSOGL'; New-Item $key -Force | Out-Null
 New-ItemProperty $key -Name DLL -Value 'mesadrv.dll' -PropertyType String -Force | Out-Null; foreach ($n in @(@('DriverVersion', 1), @('Flags', 1), @('Version', 2))) { New-ItemProperty $key -Name $n[0] -Value $n[1] -PropertyType DWord -Force | Out-Null }
 $new = $Exe; $old = Old; $env:GALLIUM_DRIVER = 'llvmpipe'
-$cases = @(@('v470', $old, @{}), @('nueva', $new, @{}), @('nueva, bloques 4-8 y dos imágenes', $new, @{ LD_BLOCK = '8'; LD_SURF = '1' }))
-foreach ($v in $cases + $cases) {
+# LD_SOFT deja que la elección una a una acepte el Vulkan por software, como si fuera una tarjeta.
+$cases = @(@('v470', $old, @{}), @('nueva, una a una', $new, @{ LD_SOFT = '1' }))
+foreach ($v in $cases + $cases + $cases) {
     Swap $v[1]; foreach ($k in $v[2].Keys) { Set-Item "env:$k" $v[2][$k] }
     StartLightDesktop @{}; Start-Sleep -Seconds 10
     foreach ($k in $v[2].Keys) { Remove-Item "env:$k" }
-    Row $v[0] 'quieto'; Walk-Library; Row $v[0] 'biblioteca recorrida'; Post '/api/close' @{} | Out-Null; Start-Sleep -Seconds 6; Row $v[0] 'cerrado' -Map
-    if ($v[1] -eq $new) { Post '/api/mem' @{ op = 'olvidar' } | Out-Null; Start-Sleep -Seconds 4; Row $v[0] 'iconos soltados' }
+    Row $v[0] 'quieto'; Walk-Library; Row $v[0] 'biblioteca recorrida'; Post '/api/close' @{} | Out-Null; Start-Sleep -Seconds 6; Row $v[0] 'cerrado'
+    Write-Host "    módulos: $((Mine).Modules | Where-Object { $_.ModuleName -match 'vulkan|d3d|gallium|opengl|dxgi|warp|lvp|mesa' } | ForEach-Object ModuleName)"
 }
 Finish

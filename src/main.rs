@@ -12,7 +12,6 @@ mod calc;
 mod clipboard;
 mod config;
 mod drives;
-mod heap;
 mod mcp;
 mod news;
 mod optimize;
@@ -33,9 +32,6 @@ mod workers;
 
 use eframe::egui;
 use std::sync::Arc;
-
-#[global_allocator]
-static HEAP: heap::Counting = heap::Counting;
 
 const HELP: &str = "\
 LightDesktop — barra, fondo dinámico, lanzador y widgets MCP para Windows
@@ -397,17 +393,12 @@ fn main() {
     // aquí todo cabe en unos pocos.
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
         let base = setup.device_descriptor.clone();
-        setup.device_descriptor =
-            Arc::new(move |adapter| {
-                let mut wanted = eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) };
-                if let Some(n) = std::env::var("LD_BIND").ok().and_then(|v| v.parse().ok()) {
-                    wanted.required_limits.max_non_sampler_bindings = n;
-                }
-                if let Some(mb) = std::env::var("LD_BLOCK").ok().and_then(|v| v.parse::<u64>().ok()) {
-                    wanted.memory_hints = eframe::wgpu::MemoryHints::Manual { suballocated_device_memory_block_size: 4 << 20..mb << 20 };
-                }
-                wanted
-            });
+        setup.device_descriptor = Arc::new(move |adapter| {
+            let mut wanted = eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) };
+            // Con DirectX 12, sitio para un millón de texturas y tablas: 61 MB reservados. Aquí no llegan a mil.
+            wanted.required_limits.max_non_sampler_bindings = 65_536;
+            wanted
+        });
     }
 
     // Dos imágenes por ventana en vez de tres: a pantalla completa son 8 MB menos por monitor, y en
