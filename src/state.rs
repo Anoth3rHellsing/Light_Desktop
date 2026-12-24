@@ -691,6 +691,7 @@ impl Shared {
 
     pub fn request_quit(&self) {
         self.quit.store(true, Ordering::SeqCst);
+        crate::crash::closing();
         self.wake_workers();
         self.repaint_bar();
     }
@@ -806,6 +807,27 @@ impl Shared {
         let _turn = TURN.lock();
         let snapshot = self.config.read().clone();
         snapshot.save();
+    }
+
+    /// Guarda lo que solo está en memoria, sin esperar por nadie: el proceso está a punto de morir y
+    /// la interfaz podría tener cogido un candado y no soltarlo.
+    pub fn save_now(&self) {
+        if let Some(mut usage) = self.usage.try_lock_for(Duration::from_millis(500)) {
+            usage.save_if_dirty();
+        }
+        if let Some(cfg) = self.config.try_read_for(Duration::from_millis(500)) {
+            cfg.save();
+        }
+    }
+
+    /// El equipo vuelve de la suspensión: todo se mira ya, sin esperar a que le toque a cada cosa. Y se
+    /// dibuja, que es como se sabe si la gráfica sigue ahí.
+    pub fn woke_up(&self) {
+        use crate::platform::notice;
+        crate::platform::notice(notice::WINDOWS | notice::ORDER | notice::SOUND | notice::NETWORK | notice::TEXT);
+        self.layout_rev.fetch_add(1, Ordering::Relaxed);
+        self.bells.metrics.ring();
+        self.repaint_all();
     }
 
     /// Modifica la configuración, la guarda y repinta todo.

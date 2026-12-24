@@ -41,6 +41,19 @@ pub(super) fn only_software() -> bool {
     !list.is_empty() && list.iter().all(|a| a.software || a.name.starts_with("Microsoft Basic"))
 }
 
+/// Espera a que Windows vuelva a tener una tarjeta de verdad. En otro hilo: a un controlador a medio
+/// arrancar se le puede preguntar y no contestar nunca.
+pub fn wait_graphics(limit: Duration) {
+    let (done, wait) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().spawn(move || {
+        while !adapters().iter().any(|a| !a.software) {
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let _ = done.send(());
+    });
+    let _ = wait.recv_timeout(limit);
+}
+
 pub struct GpuProbe {
     query: PDH_HQUERY,
     engines: PDH_HCOUNTER,
@@ -187,4 +200,15 @@ fn main_adapter() -> (String, u64) {
         }
     }
     best
+}
+
+/// Solo para pruebas (ver `crash::rehearse`): Windows da la gráfica por perdida para este proceso,
+/// como al reiniciarse el controlador.
+pub fn remove_graphics(device: &eframe::wgpu::Device) -> bool {
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Direct3D12::ID3D12Device5;
+    unsafe {
+        let device = device.as_hal::<eframe::wgpu::hal::api::Dx12>().and_then(|device| device.raw_device().cast::<ID3D12Device5>().ok());
+        device.map(|device| device.RemoveDevice()).is_some()
+    }
 }

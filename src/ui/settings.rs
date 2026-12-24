@@ -146,6 +146,9 @@ fn update_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut Launcher
         _ => theme::text_faint(),
     };
     ui.label(egui::RichText::new(format!("Versión {} · {}", env!("CARGO_PKG_VERSION"), status.summary())).font(theme::body(12.5)).color(color));
+    if let Some(crash) = crate::crash::last().filter(|crash| crash.is_fresh()) {
+        note(ui, &crash.summary());
+    }
     if status.needs_token {
         ui.horizontal(|ui| {
             let saved = ui.button("Guardar").clicked();

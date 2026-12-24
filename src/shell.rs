@@ -4,7 +4,7 @@
 //! que la sesión nunca se quede sin nada en pantalla:
 //!
 //! - salida voluntaria («volver a Explorer») → arranca Explorer;
-//! - caída → LightDesktop vuelve a arrancar;
+//! - caída → LightDesktop vuelve a arrancar (probándolo desde Ajustes, solo si ya llevaba un minuto);
 //! - dos arranques seguidos que no aguantan un minuto → deja de ser el shell del usuario y
 //!   arranca Explorer.
 //!
@@ -27,7 +27,8 @@ pub const EXIT_CODE: i32 = 1;
 const EARLY: Duration = Duration::from_secs(60);
 /// Arranques fallidos seguidos que se toleran antes de devolver el mando a Explorer.
 const MAX_EARLY: u32 = 2;
-/// Lo que espera el guardián tras una caída para ver si Windows ya ha relanzado el shell.
+/// Lo que espera el guardián tras una caída para ver si Windows ya ha relanzado el shell. Si el propio
+/// programa dejó escrito por qué se cerraba, salió con `EXIT_CODE` y no hay a quién esperar.
 const SETTLE: Duration = Duration::from_secs(3);
 /// Una cuenta más vieja que esto es de otra ocasión (otro inicio de sesión) y no se suma.
 const STALE: Duration = Duration::from_secs(600);
@@ -99,6 +100,12 @@ pub fn decide(intent: Option<&str>, shell_present: bool, early: u32) -> GuardAct
     } else {
         GuardAction::Relaunch
     }
+}
+
+/// Una caída a mitad de la prueba: ¿se sigue probando, o vuelve Explorer? Sigue si ya llevaba más del
+/// primer minuto, no se está cayendo una y otra vez y Windows no ha puesto ya a Explorer.
+pub fn trial_goes_on(early: u32, shell_present: bool, recent: usize) -> bool {
+    early == 0 && !shell_present && recent <= crate::crash::MAX
 }
 
 /// Estado para Ajustes, `--selftest` y `/api/state`.
@@ -261,6 +268,11 @@ pub fn before_restart() {
     log("reinicio para usar la versión recién instalada");
 }
 
+/// Se ha perdido la gráfica: no es un arranque fallido, por pronto que sea.
+pub fn forgive() {
+    write_early(0);
+}
+
 /// La versión que no arrancaba se ha quitado: los intentos fallidos eran suyos.
 pub fn undone() {
     write_early(0);
@@ -278,13 +290,7 @@ pub fn on_exit() {
 /// solo está en memoria y deja dicho que no ha sido una caída.
 pub fn on_session_end(shared: &crate::state::Shared) {
     let started = std::time::Instant::now();
-    // La interfaz podría tener cogido el candado y no soltarlo: apagar no espera por eso.
-    if let Some(mut usage) = shared.usage.try_lock_for(Duration::from_millis(500)) {
-        usage.save_if_dirty();
-    }
-    if let Some(cfg) = shared.config.try_read_for(Duration::from_millis(500)) {
-        cfg.save();
-    }
+    shared.save_now();
     if platform::is_shell() {
         write_early(0);
         log(&format!("fin de la sesión: todo guardado en {} ms", started.elapsed().as_millis()));
@@ -368,7 +374,9 @@ pub fn run_guard(pid: u32, trial: bool) -> i32 {
     let mut intent = read_intent();
     if intent.as_deref() != Some(INTENT_EXPLORER) {
         // Una caída: Windows suele relanzar el shell por su cuenta. Se le deja un momento.
-        std::thread::sleep(SETTLE);
+        if !crate::crash::explained(pid) {
+            std::thread::sleep(SETTLE);
+        }
         if platform::session_ending() {
             write_early(0);
             return 0;
@@ -382,11 +390,16 @@ pub fn run_guard(pid: u32, trial: bool) -> i32 {
     let early = if on_trial { read_early().min(MAX_EARLY - 1) } else { read_early() };
     let action = decide(intent, shell_present, early);
     if trial && action != GuardAction::StartExplorer && !platform::instance_running() {
-        // Una caída durante la prueba la termina: el registro sigue diciendo Explorer, así que
-        // Windows lo suele levantar él mismo. Se le espera, y si no viene se arranca.
+        if trial_goes_on(early, shell_present, crate::crash::recent()) && spawn_self(&["--shell", TRIAL]) {
+            log("guardián: caída durante la prueba, que ya funcionaba; relanzado");
+            return 0;
+        }
+        // Si no, la prueba se acaba: el registro sigue diciendo Explorer, así que Windows lo suele
+        // levantar él mismo. Se le espera, y si no viene se arranca. Si el programa llegó a despedirse,
+        // no va a venir: con `EXIT_CODE`, para él no ha habido caída.
         write_early(0);
         let _ = std::fs::remove_file(intent_path());
-        let came = wait_for_shell(Duration::from_secs(10));
+        let came = wait_for_shell(if crate::crash::explained(pid) { Duration::ZERO } else { Duration::from_secs(10) });
         log(&format!("guardián: caída durante la prueba; Explorer de vuelta por Windows: {came}"));
         if !came {
             platform::start_explorer();
@@ -449,6 +462,15 @@ mod tests {
         // Con dos fallidos detrás no se intenta una tercera vez, lo vea quien lo vea.
         assert_eq!(on_start(2), (Start::FallBack, 0));
         assert_eq!(decide(None, false, 2), GuardAction::FallBack);
+    }
+
+    #[test]
+    fn a_trial_survives_a_crash_once_it_has_settled() {
+        assert!(trial_goes_on(0, false, 1));
+        // En el primer minuto, con Explorer ya de vuelta o una y otra vez: se acabó.
+        assert!(!trial_goes_on(1, false, 1));
+        assert!(!trial_goes_on(0, true, 1));
+        assert!(!trial_goes_on(0, false, crate::crash::MAX + 1));
     }
 
     #[test]

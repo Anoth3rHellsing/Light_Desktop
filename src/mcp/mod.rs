@@ -641,6 +641,7 @@ fn serve(shared: &Arc<Shared>, request: &Request) -> Reply {
                 });
             }
             state["shell"]["watch"] = json!({ "passes": shared.passes.load(Ordering::Relaxed), "notices": crate::platform::notice_counts(), "quick": crate::platform::quick_hears() });
+            state["crashes"] = crate::crash::to_json();
             state["update"] = shared.update.read().to_json();
             state["tray"] = json!({
                 "active": crate::platform::tray_active(),
