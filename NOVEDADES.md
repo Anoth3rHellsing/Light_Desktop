@@ -2,6 +2,10 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## Con la gráfica de tu pantalla · diciembre de 2026
+
+- **Mucha menos memoria con tarjeta gráfica.** LightDesktop dibuja ahora con la que lleva tu pantalla, y con DirectX 12 antes que con Vulkan. En un PC con dos monitores, una NVIDIA y una AMD integrada, la memoria del equipo que usaba la gráfica integrada pasa de casi 1 GB a unos 40 MB.
+
 ## Todo más grande, si lo necesitas · diciembre de 2026
 
 - **El tamaño de texto de Windows** (Configuración › Accesibilidad) agranda ya todo LightDesktop, no solo el Director: la barra, los iconos y widgets del escritorio, el panel del reloj, los avisos, los menús, el portapapeles y el selector de ventanas. Se nota al momento, sin reiniciar.

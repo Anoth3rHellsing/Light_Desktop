@@ -10,6 +10,6 @@ El tercero es de winit: si el ratón sale de una ventana y vuelve por el mismo p
 
 El cuarto también: una ventana nueva se enseña antes de recibir su tamaño y su sitio, y esos los calcula con la escala del monitor en que ha nacido. Con varios monitores de distinta escala salía un momento donde no era, hasta su primer dibujo. Las que apuntan su sitio en `BORN_AT` nacen ocultas y se enseñan ya colocadas.
 
-El quinto es de memoria: wgpu prepara a la vez Vulkan, DirectX 12 y OpenGL, dibuja con uno y los otros se quedan cargados, cada uno con su controlador. Aquí se prueban de uno en uno, en el mismo orden, y solo con una tarjeta de verdad; si ninguno sirve, todos a la vez, como antes. Con `WGPU_BACKEND` manda lo que diga la variable.
+El quinto es de memoria: wgpu prepara a la vez Vulkan, DirectX 12 y OpenGL, dibuja con uno y los otros se quedan cargados, cada uno con su controlador. Aquí se prueban de uno en uno, primero DirectX 12, que en Windows gasta menos, y solo con una tarjeta de verdad (la de `DRAW_WITH`, de `src/lib.rs`, si está: la que lleva la pantalla); si ninguno sirve, todos a la vez, como antes. Con `WGPU_BACKEND` manda lo que diga la variable.
 
 Los dos ficheros de la rama principal de egui siguen igual a 23 de diciembre de 2026. Cuando lo arreglen, se borra esta carpeta y el `[patch.crates-io]` de `Cargo.toml`.

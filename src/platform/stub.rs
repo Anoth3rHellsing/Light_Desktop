@@ -1092,6 +1092,10 @@ pub fn end_now(code: i32) -> ! {
     std::process::exit(code)
 }
 
+pub fn screen_card() -> Option<(u32, u32)> {
+    None
+}
+
 pub fn wait_graphics(_limit: std::time::Duration) {}
 
 pub fn remove_graphics(_device: &eframe::wgpu::Device) -> bool {

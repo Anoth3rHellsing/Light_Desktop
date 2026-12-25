@@ -310,8 +310,12 @@ fn main() {
     // Si algo revienta, que quede escrito, la barra de Windows no se quede escondida y se vuelva a abrir.
     crash::arm(&exe, &args, shell_mode, trial, touch_shell);
 
-    // Un escritorio pasa el día encendido: preferimos la gráfica integrada.
+    // Un escritorio pasa el día encendido: la gráfica que lleva la pantalla, que ya está despierta, y si
+    // no se sabe cuál es, la que menos gaste. Con otra, cada dibujo se copia de una a otra por la memoria.
     if std::env::var_os("WGPU_POWER_PREF").is_none() {
+        if let Some(card) = platform::screen_card() {
+            let _ = eframe::DRAW_WITH.set(card);
+        }
         std::env::set_var("WGPU_POWER_PREF", "low");
     }
 

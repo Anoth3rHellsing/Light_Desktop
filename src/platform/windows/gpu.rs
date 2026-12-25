@@ -35,6 +35,30 @@ fn adapters() -> Vec<Adapter> {
     out
 }
 
+/// La tarjeta a la que está conectado el monitor principal: fabricante y modelo.
+pub fn screen_card() -> Option<(u32, u32)> {
+    let mut any = None;
+    unsafe {
+        let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
+        for adapter in (0..16).map_while(|index| factory.EnumAdapters1(index).ok()) {
+            let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            for output in (0..16).map_while(|index| adapter.EnumOutputs(index).ok()) {
+                let Ok(screen) = output.GetDesc() else { continue };
+                let at = screen.DesktopCoordinates;
+                // El principal es el que tiene el origen del escritorio.
+                if screen.AttachedToDesktop.as_bool() && (at.left, at.top) == (0, 0) {
+                    return Some((desc.VendorId, desc.DeviceId));
+                }
+                any = any.or(Some((desc.VendorId, desc.DeviceId)));
+            }
+        }
+    }
+    any
+}
+
 /// No hay más «tarjeta» que la que dibuja con el procesador. Sin ninguna, no se sabe.
 pub(super) fn only_software() -> bool {
     let list = adapters();
