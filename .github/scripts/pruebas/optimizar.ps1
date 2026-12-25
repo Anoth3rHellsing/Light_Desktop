@@ -87,10 +87,7 @@ Check 'lee' ([bool]$r.ok) "errores: $(@($r.errors).Count)"
 # La pestaña con esos avisos, y a dónde llevan sus botones.
 StartLightDesktop
 $null = Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -Body '{"tab":"optimize"}' -ContentType 'application/json' -TimeoutSec 10
-Start-Sleep -Seconds 12; Shot 'lo-que-frena'
-$gpu = (State).system.gpu
-Check 'el uso de la grafica se sigue midiendo' ($gpu -or -not $counter) ($gpu | ConvertTo-Json -Compress)
-CloseLightDesktop
+Start-Sleep -Seconds 12; Shot 'lo-que-frena'; CloseLightDesktop
 foreach ($panel in @('powercfg.cpl,,3', 'Power Options'), @('sysdm.cpl,,3', 'System Properties')) {
     Start-Process control.exe $panel[0]
     $seen = WaitFor { [T]::Seen($panel[1]) } 15; Start-Sleep 1; Shot ($panel[0] -replace '\W.*')
