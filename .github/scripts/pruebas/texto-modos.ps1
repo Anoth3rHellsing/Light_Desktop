@@ -76,6 +76,7 @@ function TextTo([int]$percent, [int]$tall) { SetText $percent; Check "al-$percen
 # --- En reposo ---
 # Lo que se dibuja en unos segundos sin cambio de minuto. Algo de Windows puede despertarla una vez: una
 # racha no se repite, y un gasto nuestro sale siempre. Con -Than, basta una vez en que no gaste más que eso.
+# La barra se dibuja una vez cada tantos segundos: en 12 suele caer una, y a veces ninguna. Una no es de más.
 function Rest([string]$name, $than) {
     $best = $null
     foreach ($try in 1..$(if ($than) { 3 } else { 2 })) {
@@ -83,7 +84,7 @@ function Rest([string]$name, $than) {
         $a = (State).ui; Start-Sleep -Seconds 12; $b = (State).ui
         $now = [pscustomobject]@{ barra = $b.frames - $a.frames; escritorio = $b.desktop_frames - $a.desktop_frames; director = $b.director_frames - $a.director_frames }
         Dato "$name, intento $try" $now
-        if ($than -and $now.barra -le $than.barra -and $now.escritorio -le $than.escritorio -and $now.director -le $than.director) { return $now }
+        if ($than -and $now.barra -le [math]::Max($than.barra, 1) -and $now.escritorio -le $than.escritorio -and $now.director -le $than.director) { return $now }
         if (-not $best -or $now.barra + $now.escritorio + $now.director -lt $best.barra + $best.escritorio + $best.director) { $best = $now }
         if ($best.barra + $best.escritorio + $best.director -eq 0) { break }
     }
@@ -191,7 +192,7 @@ try {
     $plain = Rest 'reposo al 100'; $plainOpen = RestOpen 'director al 100'
     TextTo 225 66
     $large = Rest 'reposo al 225' $plain; $largeOpen = RestOpen 'director al 225' $plainOpen
-    Check 'reposo' ($large.barra -le $plain.barra -and $large.escritorio -le $plain.escritorio) "dibujos en 12 s: al 100, $($plain.barra) de la barra y $($plain.escritorio) del escritorio; al 225, $($large.barra) y $($large.escritorio)"
+    Check 'reposo' ($large.barra -le [math]::Max($plain.barra, 1) -and $large.escritorio -le $plain.escritorio) "dibujos en 12 s: al 100, $($plain.barra) de la barra y $($plain.escritorio) del escritorio; al 225, $($large.barra) y $($large.escritorio)"
     Check 'reposo-director' ($largeOpen.director -le $plainOpen.director) "al 100, $($plainOpen.director) dibujos en 12 s; al 225, $($largeOpen.director)"
     Mark 'reposo'
     # Con LowEnd la barra se aparta del todo a pantalla completa: lo demás se mira sin él.
