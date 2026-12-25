@@ -61,6 +61,35 @@ pub fn usage_by_adapter<'a>(engines: impl IntoIterator<Item = (&'a str, f64)>) -
     per_adapter
 }
 
+/// RAM que gastan los procesos a través de cada gráfica (la «memoria de GPU compartida» de Windows).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GpuUse {
+    /// Proceso, gráfica y bytes.
+    pub by_process: Vec<(u32, String, u64)>,
+    pub by_card: HashMap<String, u64>,
+}
+
+/// Lee las instancias de "GPU Process Memory" ("pid_1234_luid_…_phys_0") y de "GPU Adapter Memory".
+pub fn shared_use<'a>(processes: impl IntoIterator<Item = (&'a str, u64)>, cards: impl IntoIterator<Item = (&'a str, u64)>) -> GpuUse {
+    let by_process = processes.into_iter().filter(|(_, bytes)| *bytes > 0);
+    GpuUse {
+        by_process: by_process.filter_map(|(name, bytes)| Some((field(name, "pid_", &["_luid_"])?.parse().ok()?, adapter_of(name)?.to_string(), bytes))).collect(),
+        by_card: cards.into_iter().filter_map(|(name, bytes)| Some((adapter_of(name)?.to_string(), bytes))).collect(),
+    }
+}
+
+/// Una tarjeta gráfica del equipo.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Card {
+    /// Como la nombran los contadores, sin el "_phys_N" del final.
+    pub key: String,
+    pub name: String,
+    /// Memoria suya. Las integradas tienen poca o ninguna: usan la del equipo.
+    pub own_memory: u64,
+    /// Lleva la pantalla principal.
+    pub main_screen: bool,
+}
+
 /// Clave con la que los contadores nombran a un adaptador, a partir de su identificador (LUID).
 pub fn luid_key(high: u32, low: u32) -> String {
     format!("luid_0x{high:08x}_0x{low:08x}")
@@ -137,6 +166,14 @@ mod tests {
         // Un motor saturado por varios procesos no pasa de 100.
         let usage = usage_by_adapter([("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 80.0), ("pid_2_luid_0x0_0x1_phys_0_eng_0_engtype_3D", 70.0)]);
         assert_eq!(usage["luid_0x0_0x1_phys_0"], 100.0);
+    }
+
+    #[test]
+    fn shared_memory_is_told_by_process_and_card() {
+        let (first, second) = (format!("pid_1234_{IGPU}"), format!("pid_8_{DGPU}"));
+        let read = shared_use([(first.as_str(), 900), (second.as_str(), 0), ("pid_x_luid_0x0_0x1_phys_0", 5), ("_Total", 7)], [(IGPU, 1000), ("raro", 1)]);
+        assert_eq!(read.by_process, [(1234, IGPU.to_string(), 900)]);
+        assert_eq!(read.by_card, HashMap::from([(IGPU.to_string(), 1000)]));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 pub mod gpu;
 pub mod health;
+pub mod memory;
 pub mod usage;
 
 use crate::state::Shared;
@@ -81,6 +82,7 @@ pub struct Battery {
 pub struct ProcInfo {
     pub name: String,
     pub cpu: f32,
+    /// Lo que ocupa en la RAM, contando lo que comparte con otros. Para repartir culpas, `memory`.
     pub mem: u64,
 }
 
@@ -216,7 +218,6 @@ pub fn modest(physical_cores: usize, mem_total: u64, software_drawing: bool) -> 
     (!why.is_empty()).then(|| why.join(", "))
 }
 
-/// Top de procesos por memoria, agrupados por nombre (los navegadores lanzan decenas).
 /// Memoria en uso y cuántos procesos hay, una vez.
 pub fn footprint() -> Option<(u64, u32)> {
     let mut sys = System::new().ok()?;
@@ -225,15 +226,13 @@ pub fn footprint() -> Option<(u64, u32)> {
     Some((sys.used_memory(), sys.processes().len() as u32))
 }
 
-/// Todos los programas en marcha con la memoria que usan, de más a menos.
-pub fn running_programs() -> Vec<ProcInfo> {
-    #[cfg(not(windows))]
-    if let Some(demo) = crate::platform::demo_programs() {
-        return demo;
-    }
-    System::new().map(|mut sys| grouped_processes(&mut sys)).unwrap_or_default()
+/// Todos los programas en marcha con la memoria que usan, de más a menos. Es una lectura suelta, para
+/// quien la pide: no se hace de fondo.
+pub fn running_programs() -> Vec<memory::Program> {
+    memory::by_program(crate::platform::processes(), &crate::platform::gpu_use())
 }
 
+/// Top de procesos por memoria, agrupados por nombre (los navegadores lanzan decenas).
 fn top_processes(sys: &mut System) -> Vec<ProcInfo> {
     #[cfg(not(windows))]
     if let Some((_, programs)) = crate::platform::demo_pc() {

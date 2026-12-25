@@ -407,7 +407,20 @@ fn brakes_page(ui: &mut egui::Ui, shared: &Arc<Shared>, view: &View, state: &mut
 }
 
 fn brake_card(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, brake: &Brake, accent: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width() - 12.0, 80.0), Sense::hover());
+    let action = match brake.fix {
+        Fix::Page(_, label) | Fix::Panel(_, label) => Some(label),
+        Fix::Section(Section::Clean) => Some("Ver limpieza"),
+        Fix::Section(_) => Some("Ver arranque"),
+        Fix::LowEnd if theme::low_end() => None,
+        Fix::LowEnd => Some("Encender LowEnd"),
+        Fix::ByHand => None,
+    };
+    let width = ui.available_width() - 12.0;
+    let text_w = width - 28.0 - if action.is_some() { 200.0 } else { 14.0 };
+    // Dos líneas caben siempre; si la explicación es más larga, la tarjeta crece.
+    let detail = ui.painter().layout(brake.detail.clone(), theme::body(13.0), theme::text_dim(), text_w);
+    let height = (36.0 + detail.size().y + 14.0).max(80.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let p = ui.painter().clone();
     let (color, tag) = match brake.weight {
         Weight::High => (theme::BAD, "Se nota mucho"),
@@ -418,14 +431,6 @@ fn brake_card(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, b
     components::gloss(&p, rect, 10.0, 0.5);
     p.rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 14.0), vec2(3.0, rect.height() - 28.0)), 1.5, color);
 
-    let action = match brake.fix {
-        Fix::Page(_, label) => Some(label),
-        Fix::Section(Section::Clean) => Some("Ver limpieza"),
-        Fix::Section(_) => Some("Ver arranque"),
-        Fix::LowEnd if theme::low_end() => None,
-        Fix::LowEnd => Some("Encender LowEnd"),
-        Fix::ByHand => None,
-    };
     let mut right = rect.right() - 14.0;
     if let Some(label) = action {
         let at = Rect::from_min_size(pos2(rect.right() - 184.0, rect.center().y - 17.0), vec2(170.0, 34.0));
@@ -434,6 +439,11 @@ fn brake_card(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, b
                 Fix::Page(uri, _) => {
                     if !crate::platform::open_with_args(uri, "") {
                         shared.widgets.write().toast("No se ha podido abrir", "Esa página de Configuración no se abre sin el Explorador de Windows.", crate::widgets::ToastLevel::Warning, 8);
+                    }
+                }
+                Fix::Panel(page, _) => {
+                    if !crate::platform::open_with_args("control.exe", page) {
+                        shared.widgets.write().toast("No se ha podido abrir", "El Panel de control no responde.", crate::widgets::ToastLevel::Warning, 8);
                     }
                 }
                 Fix::Section(section) => state.page = Page::List(section),
@@ -446,7 +456,7 @@ fn brake_card(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut OptimizeUi, b
     let x = rect.left() + 28.0;
     let tag = p.text(pos2(right, rect.top() + 21.0), Align2::RIGHT_CENTER, tag, theme::body(12.5), color);
     components::text_fit(&p, pos2(x, rect.top() + 21.0), Align2::LEFT_CENTER, tag.left() - x - 12.0, &brake.title, theme::bold(15.0), theme::text());
-    components::text_block(&p, pos2(x, rect.top() + 36.0), right - x, 2, &brake.detail, theme::body(13.0), theme::text_dim(), Align::Min);
+    p.galley(pos2(x, rect.top() + 36.0), detail, theme::text_dim());
 }
 
 /// Arranques de antes y de después de aplicar cambios. Si no ha servido, también se dice.
