@@ -312,11 +312,14 @@ fn main() {
 
     // Un escritorio pasa el día encendido: la gráfica que lleva la pantalla, que ya está despierta, y si
     // no se sabe cuál es, la que menos gaste. Con otra, cada dibujo se copia de una a otra por la memoria.
-    if std::env::var_os("WGPU_POWER_PREF").is_none() {
+    // Hasta la 0.2.548 se apuntaba «low» en el entorno: lo heredaba la versión nueva al reiniciarse, que
+    // ya no miraba la pantalla, y todo programa abierto desde aquí.
+    let own_card = graphics_are_ours(std::env::var("WGPU_POWER_PREF").ok().as_deref());
+    if own_card {
+        std::env::remove_var("WGPU_POWER_PREF");
         if let Some(card) = platform::screen_card() {
             let _ = eframe::DRAW_WITH.set(card);
         }
-        std::env::set_var("WGPU_POWER_PREF", "low");
     }
 
     let cfg = config::Config::load();
@@ -376,6 +379,9 @@ fn main() {
     // La biblioteca gráfica reserva de entrada bloques de cientos de megas, pensados para juegos:
     // aquí todo cabe en unos pocos.
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        if own_card {
+            setup.power_preference = eframe::wgpu::PowerPreference::LowPower;
+        }
         let base = setup.device_descriptor.clone();
         setup.device_descriptor = Arc::new(move |adapter| {
             let mut wanted = eframe::wgpu::DeviceDescriptor { memory_hints: eframe::wgpu::MemoryHints::MemoryUsage, ..base(adapter) };
@@ -418,6 +424,12 @@ fn main() {
     }
 }
 
+/// ¿Elige LightDesktop la gráfica? «low» es lo que dejaban apuntado sus versiones anteriores; con
+/// cualquier otra cosa, manda quien la haya puesto.
+fn graphics_are_ours(asked: Option<&str>) -> bool {
+    asked.is_none_or(|asked| asked.eq_ignore_ascii_case("low"))
+}
+
 /// `--update-check`, `--update-install` y `--update-token`: lo mismo que hace el hilo de
 /// actualizaciones, pero a mano y contando el resultado por la salida.
 fn update_command(save_token: bool, install: bool) -> i32 {
@@ -444,4 +456,15 @@ fn update_command(save_token: bool, install: bool) -> i32 {
     let status = update::run(&source, &update::Version::current(), install, &exe, &|url, headers, max| platform::http_get(url, headers, max), &|_| {});
     println!("{}", serde_json::to_string_pretty(&status.to_json()).unwrap_or_default());
     i32::from(status.phase == update::Phase::Failed)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_choice_of_an_older_version_is_not_kept() {
+        assert!(super::graphics_are_ours(None));
+        assert!(super::graphics_are_ours(Some("low")));
+        assert!(!super::graphics_are_ours(Some("high")));
+        assert!(!super::graphics_are_ours(Some("none")));
+    }
 }

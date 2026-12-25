@@ -5,6 +5,7 @@ Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como
 ## Con la gráfica de tu pantalla · diciembre de 2026
 
 - **Mucha menos memoria con tarjeta gráfica.** LightDesktop dibuja ahora con la que lleva tu pantalla, y con DirectX 12 antes que con Vulkan. En un PC con dos monitores, una NVIDIA y una AMD integrada, la memoria del equipo que usaba la gráfica integrada pasa de casi 1 GB a unos 40 MB.
+- **También tras actualizarse.** Con «Reiniciar para usarla», la versión nueva seguía con la gráfica que usaba la anterior. Además, esa elección pasaba a los programas abiertos desde LightDesktop, y algunos podían acabar en la gráfica lenta.
 
 ## Todo más grande, si lo necesitas · diciembre de 2026
 
