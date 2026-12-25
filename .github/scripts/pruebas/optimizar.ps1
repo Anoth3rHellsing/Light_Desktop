@@ -87,7 +87,10 @@ Check 'lee' ([bool]$r.ok) "errores: $(@($r.errors).Count)"
 # La pestaña con esos avisos, y a dónde llevan sus botones.
 StartLightDesktop
 $null = Invoke-RestMethod "http://127.0.0.1:$(Port)/api/open" -Method Post -Body '{"tab":"optimize"}' -ContentType 'application/json' -TimeoutSec 10
-Start-Sleep -Seconds 12; Shot 'lo-que-frena'; CloseLightDesktop
+Start-Sleep -Seconds 12; Shot 'lo-que-frena'
+$gpu = (State).system.gpu
+Check 'el uso de la grafica se sigue midiendo' ($gpu -or -not $counter) ($gpu | ConvertTo-Json -Compress)
+CloseLightDesktop
 foreach ($panel in @('powercfg.cpl,,3', 'Power Options'), @('sysdm.cpl,,3', 'System Properties')) {
     Start-Process control.exe $panel[0]
     $seen = WaitFor { [T]::Seen($panel[1]) } 15; Start-Sleep 1; Shot ($panel[0] -replace '\W.*')
@@ -104,7 +107,7 @@ using System; using System.IO; using System.Runtime.InteropServices; using Syste
 static class P { static unsafe void Main(string[] a) {
     long left = long.Parse(a[0]); ulong x = 88172645463325252UL + (ulong)Environment.TickCount * (ulong)(a[1].Length + a[1][a[1].Length - 1]);
     while (left > 0) { ulong* p = (ulong*)Marshal.AllocHGlobal(64 << 20); for (int i = 0; i < 8 << 20; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; p[i] = x; } left -= 64 << 20; }
-    File.WriteAllText(a[1], ""); Thread.Sleep(120000);
+    File.WriteAllText(a[1], ""); Thread.Sleep(300000);
 } }
 '@ @('/unsafe', '/platform:x64', '/optimize')
 try {
