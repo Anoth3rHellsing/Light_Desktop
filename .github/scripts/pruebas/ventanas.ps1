@@ -237,7 +237,9 @@ function Attack([string]$name, [scriptblock]$prepare, [scriptblock]$attack) {
         $times += [math]::Round([V]::Back($bar, $win, 4000, [Action]$attack)); [V]::Close($win); Start-Sleep -Milliseconds (500 + 31 * $i)
     }
     Dato "barra tapada: $name" (Figures $times)
-    Check "la barra vuelve: $name" (@($times | Where-Object { $_ -lt 0 -or $_ -gt 400 }).Count -eq 0) (Figures $times)
+    # Subirla espera a que acabe el dibujo en curso, y uno del fondo con el procesador cuesta unos 400 ms
+    # en las máquinas lentas. Sin el aviso de Windows volvería con el repaso, que es cada 4 segundos.
+    Check "la barra vuelve: $name" (@($times | Where-Object { $_ -lt 0 -or $_ -gt 800 }).Count -eq 0) (Figures $times)
 }
 $TOP = 0x8
 Attack 'una nueva, con el foco' { [V]::Open('Tapadera', $TOP, 0, 0, $sw, $sh, 0) } { [V]::Show($win, 1) }

@@ -76,6 +76,7 @@ function TextTo([int]$percent, [int]$tall) { SetText $percent; Check "al-$percen
 # --- En reposo ---
 # Lo que se dibuja en unos segundos sin cambio de minuto. Algo de Windows puede despertarla una vez: una
 # racha no se repite, y un gasto nuestro sale siempre. Con -Than, basta una vez en que no gaste más que eso.
+# La barra se dibuja una vez cada tantos segundos: en 12 suele caer una, y a veces ninguna. Una no es de más.
 function Rest([string]$name, $than) {
     $best = $null
     foreach ($try in 1..$(if ($than) { 3 } else { 2 })) {
@@ -83,7 +84,7 @@ function Rest([string]$name, $than) {
         $a = (State).ui; Start-Sleep -Seconds 12; $b = (State).ui
         $now = [pscustomobject]@{ barra = $b.frames - $a.frames; escritorio = $b.desktop_frames - $a.desktop_frames; director = $b.director_frames - $a.director_frames }
         Dato "$name, intento $try" $now
-        if ($than -and $now.barra -le $than.barra -and $now.escritorio -le $than.escritorio -and $now.director -le $than.director) { return $now }
+        if ($than -and $now.barra -le [math]::Max($than.barra, 1) -and $now.escritorio -le $than.escritorio -and $now.director -le $than.director) { return $now }
         if (-not $best -or $now.barra + $now.escritorio + $now.director -lt $best.barra + $best.escritorio + $best.director) { $best = $now }
         if ($best.barra + $best.escritorio + $best.director -eq 0) { break }
     }
@@ -150,12 +151,20 @@ function CheckReveal([string]$name, [int]$tall) {
     # Donde empieza a contar el ratón, y dentro de lo que ha crecido la barra.
     $edge = if ($bottom) { 1079 } else { 0 }; $deep = if ($bottom) { 1080 - $tall + 3 } else { $tall - 4 }
     [Z]::Push(960, 540); $hidden = WaitFor { -not [Z]::Above($bar, $over) } 10
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     [Z]::Push(960, $edge); $shown = WaitFor { [Z]::Above($bar, $over) } 10; $mouse = [Z]::Mouse()
-    [Z]::Push(960, $deep); Start-Sleep -Milliseconds 1500; $stays = [Z]::Above($bar, $over)
+    [Z]::Push(960, $deep); $arrived = $clock.ElapsedMilliseconds
     $where = (BarNow) -join ','; $right = $where -eq $(if ($bottom) { "0,$(1080 - $tall),1920,1080" } else { "0,0,1920,$tall" })
     # El juego es negro: lo que no lo sea en esa franja es la barra.
-    $bmp = [System.Drawing.Bitmap]::new(1, $tall); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(700, $(if ($bottom) { 1080 - $tall } else { 0 }), 0, 0, $bmp.Size)
-    $lit = @(0..($tall - 1) | Where-Object { $c = $bmp.GetPixel(0, $_); $c.R + $c.G + $c.B -gt 12 }).Count; $g.Dispose(); $bmp.Dispose()
+    $bmp = [System.Drawing.Bitmap]::new(1, $tall); $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $whole = WaitFor {
+        $g.CopyFromScreen(700, $(if ($bottom) { 1080 - $tall } else { 0 }), 0, 0, $bmp.Size)
+        $script:lit = @(0..($tall - 1) | Where-Object { $c = $bmp.GetPixel(0, $_); $c.R + $c.G + $c.B -gt 12 }).Count
+        $script:lit -ge $tall - 2
+    } 2
+    $took = $clock.ElapsedMilliseconds; $lit = $script:lit; $g.Dispose(); $bmp.Dispose()
+    Dato "completa-${name}: entera en ms desde que el ratón toca el borde" $(if ($whole) { $took } else { "no en $took" })
+    Start-Sleep -Milliseconds ([math]::Max(1, 1500 - ($clock.ElapsedMilliseconds - $arrived))); $stays = [Z]::Above($bar, $over)
     Shot "completa-$name"
     # El reloj, pulsado también ahí.
     [T]::Click(1850, $deep); $panel = WaitFor { [T]::Seen('LightDesktop Panel') } 8; Start-Sleep -Milliseconds 400; Shot "completa-$name-panel"; [T]::Tap(0x1B); [void](WaitFor { -not [T]::Seen('LightDesktop Panel') } 8)
@@ -185,7 +194,7 @@ try {
     $plain = Rest 'reposo al 100'; $plainOpen = RestOpen 'director al 100'
     TextTo 225 66
     $large = Rest 'reposo al 225' $plain; $largeOpen = RestOpen 'director al 225' $plainOpen
-    Check 'reposo' ($large.barra -le $plain.barra -and $large.escritorio -le $plain.escritorio) "dibujos en 12 s: al 100, $($plain.barra) de la barra y $($plain.escritorio) del escritorio; al 225, $($large.barra) y $($large.escritorio)"
+    Check 'reposo' ($large.barra -le [math]::Max($plain.barra, 1) -and $large.escritorio -le $plain.escritorio) "dibujos en 12 s: al 100, $($plain.barra) de la barra y $($plain.escritorio) del escritorio; al 225, $($large.barra) y $($large.escritorio)"
     Check 'reposo-director' ($largeOpen.director -le $plainOpen.director) "al 100, $($plainOpen.director) dibujos en 12 s; al 225, $($largeOpen.director)"
     Mark 'reposo'
     # Con LowEnd la barra se aparta del todo a pantalla completa: lo demás se mira sin él.
