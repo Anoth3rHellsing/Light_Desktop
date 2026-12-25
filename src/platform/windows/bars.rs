@@ -575,10 +575,14 @@ pub fn reveal_tick(delay: Duration) -> bool {
     }
 }
 
-/// Saca la barra por su borde (o la recoge hacia él) en unas décimas de segundo. La ventana no se
+/// Saca la barra por su borde (o la recoge hacia él) en una décima de segundo. La ventana no se
 /// mueve: se va destapando por franjas, así nunca asoma en el monitor de al lado.
+///
+/// Cada franja espera a que la barra se dibuje entera. Por eso manda el reloj y no el número de pasos
+/// (si va lenta da menos), y sin gráfica sale de golpe: deslizarse llegaba a costar casi dos segundos,
+/// con la barra a medias y los clics cayendo en el juego.
 unsafe fn slide_bar(hwnd: HWND, rect: RECT, edge: u32, show: bool) {
-    const STEPS: i32 = 7;
+    const TIME: f32 = 0.11;
     const STEP: Duration = Duration::from_millis(16);
     if !IsWindow(Some(hwnd)).as_bool() {
         return;
@@ -589,24 +593,38 @@ unsafe fn slide_bar(hwnd: HWND, rect: RECT, edge: u32, show: bool) {
         // A partir de aquí la región es del sistema: no hay que liberarla.
         SetWindowRgn(hwnd, Some(region), true);
     };
+    let slides = crate::theme::motion() && !crate::theme::still() && crate::platform::animations_enabled();
+    let slide = || {
+        let start = Instant::now();
+        loop {
+            std::thread::sleep(STEP);
+            let done = start.elapsed().as_secs_f32() / TIME;
+            if done >= 1.0 {
+                break;
+            }
+            uncover((height as f32 * if show { done } else { 1.0 - done }) as i32);
+        }
+    };
     let layer = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     if show {
-        uncover(0);
+        if slides {
+            uncover(0);
+        }
         raise(hwnd, layer);
-        for step in 1..STEPS {
-            uncover(height * step / STEPS);
-            std::thread::sleep(STEP);
+        if slides {
+            slide();
         }
     } else {
-        for step in (1..STEPS).rev() {
-            uncover(height * step / STEPS);
-            std::thread::sleep(STEP);
+        if slides {
+            slide();
+            uncover(0);
         }
-        uncover(0);
         // Al fondo: detrás de la aplicación a pantalla completa, y deja de ser "siempre encima".
         let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), 0, 0, 0, 0, layer);
     }
-    SetWindowRgn(hwnd, None, true);
+    if slides {
+        SetWindowRgn(hwnd, None, true);
+    }
 }
 
 fn overlap(a: &RECT, b: &RECT) -> bool {

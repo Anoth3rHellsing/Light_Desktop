@@ -67,7 +67,8 @@ Check 'sin-avisos-no-hay-ventana' ((Toasts) -eq [IntPtr]::Zero)
 # --- Encima, sin el foco y del tamaño justo ---
 Notify @{ title = 'El disco D: está casi lleno'; message = $long; level = 'warning'; seconds = 40 }
 # El canto izquierdo del aviso es de su color: lo que se ve ahí dice si la ventana parpadea en blanco o en negro antes de dibujarse.
-$alphas = @(); $edge = @(); for ($i = 0; $i -lt 60; $i++) { $h = Toasts; if ($h -ne [IntPtr]::Zero) { $a = [A]::Alpha($h); if ($alphas[-1] -ne $a) { $alphas += $a }; $c = Pixel 1529 100; if ($edge[-1] -ne $c) { $edge += $c } }; Start-Sleep -Milliseconds 10 }
+# Solo cuenta desde que la ventana es visible: antes todavía no tiene opacidad.
+$alphas = @(); $edge = @(); for ($i = 0; $i -lt 60; $i++) { $h = Toasts; if ([T]::Seen($title)) { $a = [A]::Alpha($h); if ($alphas[-1] -ne $a) { $alphas += $a }; $c = Pixel 1529 100; if ($edge[-1] -ne $c) { $edge += $c } }; Start-Sleep -Milliseconds 10 }
 Dato 'canto del aviso al entrar (la de detrás: SteelBlue, 4682B4)' $edge
 Dato 'opacidades al entrar' $alphas
 Check 'aviso-visible' (Shown)

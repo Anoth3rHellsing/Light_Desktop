@@ -151,18 +151,20 @@ function CheckReveal([string]$name, [int]$tall) {
     # Donde empieza a contar el ratón, y dentro de lo que ha crecido la barra.
     $edge = if ($bottom) { 1079 } else { 0 }; $deep = if ($bottom) { 1080 - $tall + 3 } else { $tall - 4 }
     [Z]::Push(960, 540); $hidden = WaitFor { -not [Z]::Above($bar, $over) } 10
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     [Z]::Push(960, $edge); $shown = WaitFor { [Z]::Above($bar, $over) } 10; $mouse = [Z]::Mouse()
-    [Z]::Push(960, $deep); Start-Sleep -Milliseconds 1500; $stays = [Z]::Above($bar, $over)
+    [Z]::Push(960, $deep); $arrived = $clock.ElapsedMilliseconds
     $where = (BarNow) -join ','; $right = $where -eq $(if ($bottom) { "0,$(1080 - $tall),1920,1080" } else { "0,0,1920,$tall" })
     # El juego es negro: lo que no lo sea en esa franja es la barra.
-    # Entra deslizándose, y dibujando con el procesador puede tardar: se espera a que acabe.
     $bmp = [System.Drawing.Bitmap]::new(1, $tall); $g = [System.Drawing.Graphics]::FromImage($bmp)
-    [void](WaitFor {
+    $whole = WaitFor {
         $g.CopyFromScreen(700, $(if ($bottom) { 1080 - $tall } else { 0 }), 0, 0, $bmp.Size)
         $script:lit = @(0..($tall - 1) | Where-Object { $c = $bmp.GetPixel(0, $_); $c.R + $c.G + $c.B -gt 12 }).Count
         $script:lit -ge $tall - 2
-    } 5)
-    $lit = $script:lit; $g.Dispose(); $bmp.Dispose()
+    } 2
+    $took = $clock.ElapsedMilliseconds; $lit = $script:lit; $g.Dispose(); $bmp.Dispose()
+    Dato "completa-${name}: entera en ms desde que el ratón toca el borde" $(if ($whole) { $took } else { "no en $took" })
+    Start-Sleep -Milliseconds ([math]::Max(1, 1500 - ($clock.ElapsedMilliseconds - $arrived))); $stays = [Z]::Above($bar, $over)
     Shot "completa-$name"
     # El reloj, pulsado también ahí.
     [T]::Click(1850, $deep); $panel = WaitFor { [T]::Seen('LightDesktop Panel') } 8; Start-Sleep -Milliseconds 400; Shot "completa-$name-panel"; [T]::Tap(0x1B); [void](WaitFor { -not [T]::Seen('LightDesktop Panel') } 8)
