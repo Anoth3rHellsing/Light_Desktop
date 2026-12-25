@@ -13,7 +13,7 @@
 use crate::boots::{Boots, Effect};
 use crate::brakes::{self, Brake};
 use crate::state::Shared;
-use crate::system::ProcInfo;
+use crate::system::memory::Program;
 use crate::{platform, toolkit};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -395,7 +395,7 @@ impl View {
     }
 
     /// Cuánta memoria usa ahora lo que arranca solo; lo que más gasta, primero.
-    fn weigh_startup(&mut self, running: &[ProcInfo]) {
+    fn weigh_startup(&mut self, running: &[Program]) {
         let list = &mut self.items[Section::Startup as usize];
         for item in list.iter_mut().filter(|i| i.state != ItemState::Done) {
             let command = if item.info.to_lowercase().ends_with(".lnk") { platform::link_target(&item.info) } else { item.info.clone() };
@@ -529,11 +529,11 @@ pub fn read(shared: &Arc<Shared>) {
     std::thread::spawn(move || {
         // Primero lo que se sabe en un momento: el resto tarda.
         let facts = platform::pc_facts();
-        let running = crate::system::running_programs();
+        let (running, load) = (crate::system::running_programs(), platform::memory_load());
         let moment = |startup| {
             let reboot = shared.probe.read().pending_reboot;
             let mut now = brakes::Moment::from_metrics(&shared.metrics.read(), reboot, &platform::system_drive());
-            now.heaviest = running.iter().take(3).cloned().collect();
+            (now.programs, now.load) = (running.clone(), load);
             now.startup = startup;
             now.modest = if shared.low_end() { None } else { shared.modest() };
             now
@@ -610,8 +610,12 @@ pub fn report() -> serde_json::Value {
         view.event(event);
     });
     view.after_reading();
-    view.weigh_startup(&crate::system::running_programs());
-    let now = brakes::Moment { startup: view.startup_cost(), ..Default::default() };
+    let asked = Instant::now();
+    let (running, load) = (crate::system::running_programs(), platform::memory_load());
+    let programs_ms = asked.elapsed().as_millis() as u64;
+    view.weigh_startup(&running);
+    let mem_fraction = if load.total > 0 { 1.0 - load.free as f32 / load.total as f32 } else { 0.0 };
+    let now = brakes::Moment { mem_total: load.total, mem_fraction, load, programs: running.clone(), startup: view.startup_cost(), ..Default::default() };
     let sections: serde_json::Map<String, serde_json::Value> = Section::ALL
         .into_iter()
         .map(|s| {
@@ -630,9 +634,12 @@ pub fn report() -> serde_json::Value {
         "steps": steps,
         "facts": format!("{facts:?}"),
         "facts_ms": facts_ms,
+        "memory": { "total": load.total, "free": load.free, "committed": load.committed, "paging_file": load.paging_file, "paged": load.paged },
+        "programs": running.iter().map(|p| serde_json::json!({ "name": p.name, "count": p.count, "private": p.private, "asked": p.asked, "graphics": p.graphics.iter().map(|(card, bytes)| serde_json::json!({ "card": card, "bytes": bytes })).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+        "programs_ms": programs_ms,
         "logon": platform::logon_time(),
         "footprint": crate::system::footprint(),
-        "brakes": brakes::find(&facts, &now).iter().map(|b| serde_json::json!({ "id": b.id, "title": b.title, "weight": format!("{:?}", b.weight) })).collect::<Vec<_>>(),
+        "brakes": brakes::find(&facts, &now).iter().map(|b| serde_json::json!({ "id": b.id, "title": b.title, "detail": b.detail, "weight": format!("{:?}", b.weight) })).collect::<Vec<_>>(),
         "score": view.score(),
         "junk": view.junk(),
         "errors": view.errors.iter().map(|(s, t)| format!("{}: {t}", s.label())).collect::<Vec<_>>(),
@@ -1007,7 +1014,7 @@ mod tests {
     #[test]
     fn startup_is_ordered_by_what_it_costs_now() {
         let mut view = sample();
-        let running = [ProcInfo { name: "a.exe".into(), cpu: 0.0, mem: 700 }];
+        let running = [Program { name: "a.exe".into(), private: 700, ..Default::default() }];
         view.weigh_startup(&running);
         assert_eq!(view.section(Section::Startup)[0].memory, 700);
         assert_eq!(view.startup_cost(), (1, 700));

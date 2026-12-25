@@ -1209,6 +1209,7 @@ pub fn system_drive() -> String {
 /// Un equipo de ejemplo con varias cosas que mejorar.
 pub fn pc_facts() -> crate::brakes::Facts {
     use crate::brakes::{Facts, Memory, Screen, Stick};
+    use crate::system::gpu::Card;
     if optimize_demo().is_none() {
         return Facts::default();
     }
@@ -1216,6 +1217,11 @@ pub fn pc_facts() -> crate::brakes::Facts {
         screens: vec![Screen { width: 2560, height: 1440, hz: 60, best_hz: 144 }],
         memory: Memory { slots: 4, sticks: vec![Stick { bytes: 8 << 30, rated: 3200, running: 2133, slotted: true }; 2] },
         hard_disk: Some(false),
+        cpu_limit: Some(100),
+        cards: vec![
+            Card { key: "luid_0x00000000_0x0000d3b1".into(), name: "Tarjeta dedicada".into(), own_memory: 8 << 30, main_screen: true },
+            Card { key: "luid_0x00000000_0x0000a001".into(), name: "Gráfica integrada".into(), own_memory: 512 << 20, main_screen: false },
+        ],
         ..Default::default()
     }
 }
@@ -1228,10 +1234,26 @@ pub fn link_target(path: &str) -> String {
     path.to_string()
 }
 
-/// Los programas de la lectura de ejemplo, en marcha.
-pub fn demo_programs() -> Option<Vec<crate::system::ProcInfo>> {
-    optimize_demo()?;
-    Some([("Discord.exe", 612), ("Spotify.exe", 388), ("LightDesktop.exe", 70)].map(|(name, mb)| crate::system::ProcInfo { name: name.into(), cpu: 0.0, mem: mb << 20 }).to_vec())
+/// Los programas de la lectura de ejemplo, en marcha: un proceso de cada tantos MB en la RAM y pedidos.
+pub fn processes() -> Vec<crate::system::memory::Process> {
+    if optimize_demo().is_none() {
+        return Vec::new();
+    }
+    let demo = [("Discord.exe", 6, 102, 160), ("Spotify.exe", 4, 97, 130), ("Navegador.exe", 15, 410, 545), ("Editor de fotos.exe", 1, 52, 70), ("LightDesktop.exe", 1, 70, 90)];
+    let one_by_one = demo.iter().enumerate().flat_map(|(i, &(name, count, private, asked))| (0..count).map(move |n| (i as u32 * 100 + n + 1, name, private, asked)));
+    one_by_one.map(|(pid, name, private, asked)| crate::system::memory::Process { pid, name: name.into(), private: private << 20, asked: asked << 20 }).collect()
+}
+
+/// El editor de la lectura de ejemplo dibuja con la gráfica que no es la de la pantalla.
+pub fn gpu_use() -> crate::system::gpu::GpuUse {
+    crate::system::gpu::shared_use([("pid_301_luid_0x00000000_0x0000A001_phys_0", 850 << 20)], [])
+}
+
+pub fn memory_load() -> crate::system::memory::Load {
+    if optimize_demo().is_none() {
+        return Default::default();
+    }
+    crate::system::memory::Load { total: 16 << 30, free: 3 << 30, committed: 23 << 30, paging_file: Some(9 << 30), paged: 2560 << 20 }
 }
 
 /// LD_PREVIEW_PC=1: los discos y los procesos de un equipo con Windows, para las capturas.

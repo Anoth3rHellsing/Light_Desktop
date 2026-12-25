@@ -2,9 +2,15 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## Quién se lleva la memoria · diciembre de 2026
+
+- **Optimizar dice mejor qué programa se lleva la memoria:** cuántos procesos tiene, lo que es solo suyo y lo que gasta a través de la gráfica. Avisa además cuando se ha pedido más memoria de la que hay y Windows ya tira del disco, aunque no parezca llena.
+- **Programas en la otra gráfica:** si uno usa mucha memoria por una que no es la de tu pantalla, lo dice y abre la página de Windows donde se elige. La cifra es la que da Windows, y es aproximada.
+- **Tres avisos más** en «Lo que frena»: el procesador limitado por el plan de energía, el equipo sin archivo de paginación y el SSD sin TRIM.
+
 ## Con la gráfica de tu pantalla · diciembre de 2026
 
-- **Mucha menos memoria con tarjeta gráfica.** LightDesktop dibuja ahora con la que lleva tu pantalla, y con DirectX 12 antes que con Vulkan. En un PC con dos monitores, una NVIDIA y una AMD integrada, la memoria del equipo que usaba la gráfica integrada pasa de casi 1 GB a unos 40 MB.
+- **Mucha menos memoria con tarjeta gráfica.** LightDesktop dibuja ahora con la que lleva tu pantalla, y con DirectX 12 antes que con Vulkan. En las pruebas en un PC con una NVIDIA y una AMD integrada, Windows le contaba casi 1 GB de memoria del equipo a través de la gráfica, y así unos 40 MB. Es una cifra aproximada.
 - **También tras actualizarse.** Con «Reiniciar para usarla», la versión nueva seguía con la gráfica que usaba la anterior. Además, esa elección pasaba a los programas abiertos desde LightDesktop, y algunos podían acabar en la gráfica lenta.
 
 ## Todo más grande, si lo necesitas · diciembre de 2026

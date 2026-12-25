@@ -3,7 +3,7 @@
 //! controladores WDDM 2.x; si faltan, simplemente no hay métrica de GPU.
 
 use super::*;
-use crate::system::gpu::{adapter_of, busiest, luid_key, same_adapter, usage_by_adapter, GpuSample};
+use crate::system::gpu::{adapter_of, busiest, luid_key, same_adapter, shared_use, usage_by_adapter, Card, GpuSample, GpuUse};
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::Performance::*;
 
@@ -14,6 +14,13 @@ struct Adapter {
     dedicated: u64,
     /// Adaptador de software (el "Basic Render Driver" de Windows): no es una tarjeta.
     software: bool,
+}
+
+impl Adapter {
+    /// No hay tarjeta detrás: dibuja el procesador. A veces Windows no lo marca.
+    fn unreal(&self) -> bool {
+        self.software || self.name.starts_with("Microsoft Basic")
+    }
 }
 
 fn adapters() -> Vec<Adapter> {
@@ -35,8 +42,8 @@ fn adapters() -> Vec<Adapter> {
     out
 }
 
-/// La tarjeta a la que está conectado el monitor principal: fabricante y modelo.
-pub fn screen_card() -> Option<(u32, u32)> {
+/// La tarjeta a la que está conectado el monitor principal.
+fn screen_adapter() -> Option<DXGI_ADAPTER_DESC1> {
     let mut any = None;
     unsafe {
         let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
@@ -50,19 +57,31 @@ pub fn screen_card() -> Option<(u32, u32)> {
                 let at = screen.DesktopCoordinates;
                 // El principal es el que tiene el origen del escritorio.
                 if screen.AttachedToDesktop.as_bool() && (at.left, at.top) == (0, 0) {
-                    return Some((desc.VendorId, desc.DeviceId));
+                    return Some(desc);
                 }
-                any = any.or(Some((desc.VendorId, desc.DeviceId)));
+                any = any.or(Some(desc));
             }
         }
     }
     any
 }
 
+/// Fabricante y modelo de la tarjeta que lleva la pantalla principal.
+pub fn screen_card() -> Option<(u32, u32)> {
+    screen_adapter().map(|desc| (desc.VendorId, desc.DeviceId))
+}
+
+/// Las tarjetas de verdad del equipo.
+pub(super) fn cards() -> Vec<Card> {
+    let main = screen_adapter().map(|desc| luid_key(desc.AdapterLuid.HighPart as u32, desc.AdapterLuid.LowPart));
+    let real = adapters().into_iter().filter(|a| !a.unreal());
+    real.map(|a| Card { main_screen: main.as_ref() == Some(&a.key), key: a.key, name: a.name, own_memory: a.dedicated }).collect()
+}
+
 /// No hay más «tarjeta» que la que dibuja con el procesador. Sin ninguna, no se sabe.
 pub(super) fn only_software() -> bool {
     let list = adapters();
-    !list.is_empty() && list.iter().all(|a| a.software || a.name.starts_with("Microsoft Basic"))
+    !list.is_empty() && list.iter().all(Adapter::unreal)
 }
 
 /// Espera a que Windows vuelva a tener una tarjeta de verdad. En otro hilo: a un controlador a medio
@@ -78,11 +97,88 @@ pub fn wait_graphics(limit: Duration) {
     let _ = wait.recv_timeout(limit);
 }
 
+/// Una consulta de contadores, que se cierra al soltarla.
+struct Query(PDH_HQUERY);
+
+impl Query {
+    fn open() -> Option<Self> {
+        let mut query = PDH_HQUERY::default();
+        (unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut query) } == 0).then_some(Self(query))
+    }
+
+    fn add(&self, path: PCWSTR) -> Option<PDH_HCOUNTER> {
+        let mut counter = PDH_HCOUNTER::default();
+        (unsafe { PdhAddEnglishCounterW(self.0, path, 0, &mut counter) } == 0).then_some(counter)
+    }
+
+    fn collect(&self) -> bool {
+        unsafe { PdhCollectQueryData(self.0) == 0 }
+    }
+}
+
+impl Drop for Query {
+    fn drop(&mut self) {
+        unsafe {
+            PdhCloseQuery(self.0);
+        }
+    }
+}
+
+/// Valores con formato de todas las instancias de un contador comodín. En `buffer`, PDH deja
+/// estructuras con punteros a su interior.
+unsafe fn read(buffer: &mut Vec<u64>, counter: PDH_HCOUNTER, format: PDH_FMT) -> Vec<(String, PDH_FMT_COUNTERVALUE)> {
+    let mut bytes = 0u32;
+    let mut count = 0u32;
+    let status = PdhGetFormattedCounterArrayW(counter, format, &mut bytes, &mut count, None);
+    if status != PDH_MORE_DATA || bytes == 0 {
+        return Vec::new();
+    }
+    // Algo de holgura: entre las dos llamadas pueden aparecer procesos nuevos.
+    bytes += 4096;
+    buffer.resize((bytes as usize).div_ceil(8), 0);
+    let items = buffer.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
+    if PdhGetFormattedCounterArrayW(counter, format, &mut bytes, &mut count, Some(items)) != 0 {
+        return Vec::new();
+    }
+    (0..count as usize)
+        .filter_map(|i| {
+            let item = &*items.add(i);
+            let valid = item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || item.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA;
+            if !valid || item.szName.is_null() {
+                return None;
+            }
+            Some((item.szName.to_string().ok()?, item.FmtValue))
+        })
+        .collect()
+}
+
+/// Lo mismo, para cantidades en bytes.
+fn read_bytes(buffer: &mut Vec<u64>, counter: PDH_HCOUNTER) -> Vec<(String, u64)> {
+    unsafe { read(buffer, counter, PDH_FMT_LARGE).into_iter().map(|(name, value)| (name, value.Anonymous.largeValue.max(0) as u64)).collect() }
+}
+
+/// La RAM que gasta cada proceso a través de cada gráfica, leída una vez. Vacío si Windows no lo cuenta.
+pub fn gpu_use() -> GpuUse {
+    let read = || {
+        let query = Query::open()?;
+        let processes = query.add(w!("\\GPU Process Memory(*)\\Shared Usage"))?;
+        let cards = query.add(w!("\\GPU Adapter Memory(*)\\Shared Usage"));
+        if !query.collect() {
+            return None;
+        }
+        let mut buffer = Vec::new();
+        let processes = read_bytes(&mut buffer, processes);
+        let cards = cards.map(|counter| read_bytes(&mut buffer, counter)).unwrap_or_default();
+        Some(shared_use(processes.iter().map(|(name, bytes)| (name.as_str(), *bytes)), cards.iter().map(|(name, bytes)| (name.as_str(), *bytes))))
+    };
+    read().unwrap_or_default()
+}
+
 pub struct GpuProbe {
-    query: PDH_HQUERY,
+    query: Query,
     engines: PDH_HCOUNTER,
     memory: Option<PDH_HCOUNTER>,
-    /// Buffer reutilizado entre lecturas (PDH devuelve estructuras con punteros a su interior).
+    /// Reutilizado entre lecturas.
     buffer: Vec<u64>,
     adapters: Vec<Adapter>,
     adapters_read: std::time::Instant,
@@ -97,107 +193,43 @@ unsafe impl Send for GpuProbe {}
 
 impl GpuProbe {
     pub fn new() -> Option<Self> {
-        unsafe {
-            let mut query = PDH_HQUERY::default();
-            if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
-                return None;
-            }
-            let mut engines = PDH_HCOUNTER::default();
-            if PdhAddEnglishCounterW(query, w!("\\GPU Engine(*)\\Utilization Percentage"), 0, &mut engines) != 0 {
-                PdhCloseQuery(query);
-                return None;
-            }
-            let mut memory = PDH_HCOUNTER::default();
-            let memory = (PdhAddEnglishCounterW(query, w!("\\GPU Adapter Memory(*)\\Dedicated Usage"), 0, &mut memory) == 0).then_some(memory);
-            let (name, mem_total) = main_adapter();
-            let mut probe = Self {
-                query,
-                engines,
-                memory,
-                buffer: Vec::new(),
-                adapters: adapters(),
-                adapters_read: std::time::Instant::now(),
-                name,
-                mem_total,
-                primed: false,
-            };
-            // Los porcentajes salen de comparar dos lecturas: la primera solo prepara.
-            probe.primed = PdhCollectQueryData(query) == 0;
-            Some(probe)
-        }
-    }
-
-    /// Valores con formato de todas las instancias de un contador comodín.
-    unsafe fn read(&mut self, counter: PDH_HCOUNTER, format: PDH_FMT) -> Vec<(String, PDH_FMT_COUNTERVALUE)> {
-        let mut bytes = 0u32;
-        let mut count = 0u32;
-        let status = PdhGetFormattedCounterArrayW(counter, format, &mut bytes, &mut count, None);
-        if status != PDH_MORE_DATA || bytes == 0 {
-            return Vec::new();
-        }
-        // Algo de holgura: entre las dos llamadas pueden aparecer procesos nuevos.
-        bytes += 4096;
-        self.buffer.resize((bytes as usize).div_ceil(8), 0);
-        let items = self.buffer.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-        if PdhGetFormattedCounterArrayW(counter, format, &mut bytes, &mut count, Some(items)) != 0 {
-            return Vec::new();
-        }
-        (0..count as usize)
-            .filter_map(|i| {
-                let item = &*items.add(i);
-                let valid = item.FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || item.FmtValue.CStatus == PDH_CSTATUS_NEW_DATA;
-                if !valid || item.szName.is_null() {
-                    return None;
-                }
-                Some((item.szName.to_string().ok()?, item.FmtValue))
-            })
-            .collect()
+        let query = Query::open()?;
+        let engines = query.add(w!("\\GPU Engine(*)\\Utilization Percentage"))?;
+        let memory = query.add(w!("\\GPU Adapter Memory(*)\\Dedicated Usage"));
+        let (name, mem_total) = main_adapter();
+        // Los porcentajes salen de comparar dos lecturas: la primera solo prepara.
+        let primed = query.collect();
+        Some(Self { query, engines, memory, buffer: Vec::new(), adapters: adapters(), adapters_read: std::time::Instant::now(), name, mem_total, primed })
     }
 
     pub fn sample(&mut self) -> Option<GpuSample> {
-        unsafe {
-            if PdhCollectQueryData(self.query) != 0 {
-                return None;
-            }
-            if !self.primed {
-                self.primed = true;
-                return None;
-            }
-            let engines = self.read(self.engines, PDH_FMT_DOUBLE);
-            let usage = usage_by_adapter(engines.iter().map(|(name, value)| (name.as_str(), value.Anonymous.doubleValue)));
-            let memory: HashMap<String, u64> = match self.memory {
-                Some(counter) => self
-                    .read(counter, PDH_FMT_LARGE)
-                    .iter()
-                    .filter_map(|(name, value)| Some((adapter_of(name)?.to_string(), value.Anonymous.largeValue.max(0) as u64)))
-                    .collect(),
-                None => HashMap::new(),
-            };
-            // Con una tarjeta de verdad presente, los adaptadores de software no cuentan.
-            let hardware = self.adapters.iter().any(|a| !a.software);
-            let skip = |adapter: &str| hardware && self.adapters.iter().any(|a| a.software && same_adapter(adapter, &a.key));
-            let (adapter, value) = busiest(&usage, &memory, skip)?;
-            let mut known = self.adapters.iter().find(|a| same_adapter(&adapter, &a.key));
-            // Tarjeta que no estaba al empezar (externa, cambio de controlador): se vuelve a mirar.
-            if known.is_none() && self.adapters_read.elapsed() > std::time::Duration::from_secs(30) {
-                self.adapters = adapters();
-                self.adapters_read = std::time::Instant::now();
-                known = self.adapters.iter().find(|a| same_adapter(&adapter, &a.key));
-            }
-            let (name, mem_total) = match known {
-                Some(a) => (a.name.clone(), a.dedicated),
-                None => (self.name.clone(), self.mem_total),
-            };
-            Some(GpuSample { usage: value, mem_used: memory.get(&adapter).copied().unwrap_or(0), mem_total, name })
+        if !self.query.collect() {
+            return None;
         }
-    }
-}
-
-impl Drop for GpuProbe {
-    fn drop(&mut self) {
-        unsafe {
-            PdhCloseQuery(self.query);
+        if !self.primed {
+            self.primed = true;
+            return None;
         }
+        let engines: Vec<(String, f64)> = unsafe { read(&mut self.buffer, self.engines, PDH_FMT_DOUBLE).into_iter().map(|(name, value)| (name, value.Anonymous.doubleValue)).collect() };
+        let usage = usage_by_adapter(engines.iter().map(|(name, value)| (name.as_str(), *value)));
+        let memory = self.memory.map(|counter| read_bytes(&mut self.buffer, counter)).unwrap_or_default();
+        let memory: HashMap<String, u64> = memory.iter().filter_map(|(name, bytes)| Some((adapter_of(name)?.to_string(), *bytes))).collect();
+        // Con una tarjeta de verdad presente, los adaptadores de software no cuentan.
+        let hardware = self.adapters.iter().any(|a| !a.software);
+        let skip = |adapter: &str| hardware && self.adapters.iter().any(|a| a.software && same_adapter(adapter, &a.key));
+        let (adapter, value) = busiest(&usage, &memory, skip)?;
+        let mut known = self.adapters.iter().find(|a| same_adapter(&adapter, &a.key));
+        // Tarjeta que no estaba al empezar (externa, cambio de controlador): se vuelve a mirar.
+        if known.is_none() && self.adapters_read.elapsed() > std::time::Duration::from_secs(30) {
+            self.adapters = adapters();
+            self.adapters_read = std::time::Instant::now();
+            known = self.adapters.iter().find(|a| same_adapter(&adapter, &a.key));
+        }
+        let (name, mem_total) = match known {
+            Some(a) => (a.name.clone(), a.dedicated),
+            None => (self.name.clone(), self.mem_total),
+        };
+        Some(GpuSample { usage: value, mem_used: memory.get(&adapter).copied().unwrap_or(0), mem_total, name })
     }
 }
 
