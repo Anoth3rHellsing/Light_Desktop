@@ -1,0 +1,40 @@
+& {
+$ErrorActionPreference = 'SilentlyContinue'
+function Leer($key, $name) { (Get-ItemProperty $key).$name }
+function Si($value, $yes, $no, $none) { if ($null -eq $value) { $none } elseif ($value) { $yes } else { $no } }
+$cards = @{}
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\DirectX' | ForEach-Object { $c = Get-ItemProperty $_.PSPath; if ($c.AdapterLuid -and $c.Description) { $cards["$($c.AdapterLuid)"] = $c.Description } }
+$gpu = @{}
+foreach ($g in Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory) {
+    if ($g.Name -notmatch '^pid_(\d+)_luid_0x([0-9A-Fa-f]+)_0x([0-9A-Fa-f]+)') { continue }
+    $id = [int]$Matches[1]; $luid = [Convert]::ToInt64($Matches[2] + $Matches[3].PadLeft(8, '0'), 16)
+    if (-not $gpu[$id]) { $gpu[$id] = @{ Ram = 0; Con = @() } }
+    $gpu[$id].Ram += $g.SharedUsage
+    if ($g.SharedUsage + $g.DedicatedUsage -gt 20MB) { $gpu[$id].Con += if ($cards["$luid"]) { $cards["$luid"] -replace 'NVIDIA GeForce |AMD | Graphics|\(TM\)|\(R\)' } else { 'otra' } }
+}
+$apps = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.IDProcess -and $_.Name -ne '_Total' } | Group-Object { $_.Name -replace '#\d+$' } | ForEach-Object {
+    $ids = @($_.Group | ForEach-Object { [int]$_.IDProcess })
+    [pscustomobject]@{ Programa = $_.Name; Procesos = $_.Count
+        'RAM' = [int](($_.Group | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB)
+        'RAM por la grafica' = [int](($ids | ForEach-Object { $gpu[$_].Ram } | Measure-Object -Sum).Sum / 1MB)
+        'Dibuja con' = (($ids | ForEach-Object { $gpu[$_].Con } | Where-Object { $_ } | Sort-Object -Unique) -join ' + ') }
+}
+$os = Get-CimInstance Win32_OperatingSystem; $w = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$cpu = @(powercfg /qh SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX | Select-String '0x([0-9a-fA-F]{8})\s*$' | ForEach-Object { [Convert]::ToInt32($_.Matches[0].Groups[1].Value, 16) })
+$dg = Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard Win32_DeviceGuard
+$hvci = if ($dg) { $dg.SecurityServicesRunning -contains 2 } else { Leer 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' 'Enabled' }
+$trim = Leer 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 'DisableDeleteNotification'
+$page = @(Get-CimInstance Win32_PageFileUsage)
+$ventana = (Leer 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences' 'DirectXUserGlobalSettings')
+$text = @(
+    "Windows: $($w.DisplayVersion) ($($w.CurrentBuild).$($w.UBR))"
+    "RAM: $([math]::Round(($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) / 1MB, 1)) de $([math]::Round($os.TotalVisibleMemorySize / 1MB, 1)) GB, comprometida $([math]::Round(($os.TotalVirtualMemorySize - $os.FreeVirtualMemory) / 1MB, 1)) GB, $(@(Get-Process).Count) procesos"
+    "Procesador: maximo $(if ($cpu.Count -ge 2) { "$($cpu[-2]) % enchufado, $($cpu[-1]) % en bateria" } else { 'no se sabe' })"
+    "Integridad de memoria: $(Si $hvci 'encendida' 'apagada' 'no se sabe')"
+    "TRIM del SSD: $(if ($trim -eq 1) { 'APAGADO' } else { 'encendido' })"
+    "Archivo de paginacion: $(if ($page) { ($page | ForEach-Object { "$($_.AllocatedBaseSize) MB, en uso $($_.CurrentUsage)" }) -join ' / ' } else { 'NO HAY' })"
+    "Juegos en ventana: $(if ($ventana) { $ventana } else { 'de fabrica' })"
+    ($apps | Sort-Object { $_.RAM + $_.'RAM por la grafica' } -Descending | Select-Object -First 15 | Format-Table -AutoSize | Out-String -Width 160).TrimEnd()
+) -join "`r`n"
+$text; Set-Clipboard $text; ''; 'Copiado: pegalo en el chat.'
+}
