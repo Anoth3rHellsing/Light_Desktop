@@ -119,12 +119,16 @@ impl Moment {
 
 const GB: u64 = 1 << 30;
 
+/// A partir de aquí, la memoria está llena.
+const FULL: f32 = 0.85;
+
 /// ¿Se ha pedido más memoria de la que hay, y se nota? Algo de paginación es normal, y pedir de más sin
-/// usarlo, también. Por eso hacen falta las tres cosas: más pedido que memoria física, 1 GB ya en el
-/// disco (en equipos pequeños, la décima parte de su memoria) y la memoria al 70 % o más: por debajo,
-/// lo del disco es de un apuro que ya pasó.
+/// usarlo, también. Por eso hacen falta las tres cosas: más pedido que memoria física; 1 GB ya en el
+/// disco (en equipos pequeños, la décima parte de su memoria), y que con eso de vuelta en la RAM
+/// estuviera llena. No basta con mirar la RAM: Windows la vacía a costa del disco y parece que sobra.
 fn spilling(now: &Moment) -> bool {
-    now.load.committed > now.mem_total && now.load.paged >= GB.min(now.mem_total / 10) && now.mem_fraction >= 0.70
+    let whole = now.mem_total as f32;
+    now.load.committed > now.mem_total && now.load.paged >= GB.min(now.mem_total / 10) && now.mem_fraction * whole + now.load.paged as f32 > FULL * whole
 }
 
 /// Por debajo de esto, lo que gasta la gráfica no merece una línea.
@@ -195,7 +199,7 @@ pub fn find(facts: &Facts, now: &Moment) -> Vec<Brake> {
         );
     }
 
-    let (full, spilling) = (now.mem_fraction > 0.85, spilling(now));
+    let (full, spilling) = (now.mem_fraction > FULL, spilling(now));
     if now.mem_total > 0 && (full || spilling) {
         let title = if full { format!("La memoria está al {:.0} %", now.mem_fraction * 100.0) } else { format!("Los programas piden {} de memoria y hay {}", fmt_bytes(now.load.committed), fmt_bytes(now.mem_total)) };
         // Con parte en el disco, lo que se ve en la RAM engaña: el más glotón puede ser el que ya no está.
@@ -478,9 +482,11 @@ mod tests {
     #[test]
     fn a_little_paging_is_normal() {
         let with = |total: u64, fraction: f32, committed: u64, paged: u64| spilling(&Moment { mem_total: total, mem_fraction: fraction, load: Load { committed, paged, ..Default::default() }, ..Default::default() });
-        assert!(with(16 * GB, 0.70, 17 * GB, GB));
+        assert!(with(16 * GB, 0.80, 17 * GB, GB));
+        assert!(with(16 * GB, 0.15, 18 * GB, 15 * GB), "la RAM parece libre porque está todo en el disco");
         assert!(!with(16 * GB, 0.82, 23 * GB, 600 * MB), "poco en el disco");
-        assert!(!with(16 * GB, 0.50, 23 * GB, 3 * GB), "el apuro ya pasó");
+        assert!(!with(16 * GB, 0.82, 15 * GB, 3 * GB), "lo pedido cabe");
+        assert!(!with(16 * GB, 0.50, 23 * GB, 3 * GB), "cabría de sobra");
         // En un equipo pequeño se nota con menos.
         assert!(with(4 * GB, 0.80, 5 * GB, 500 * MB));
         assert!(!with(0, 0.0, 0, 0));
