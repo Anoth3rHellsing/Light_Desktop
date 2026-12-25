@@ -1,0 +1,17 @@
+alta 1 bits 64
+pregunta 0,44,1920,74
+sitio 0,44,1920,74
+aviso 1 0
+pregunta 0,44,1920,74
+sitio 0,44,1920,74
+aviso 2 1
+aviso 2 0
+aviso 1 0
+pregunta 0,44,1600,74
+sitio 0,44,1600,74
+aviso 1 0
+pregunta 0,44,1600,74
+sitio 0,44,1600,74
+aviso 1 0
+pregunta 0,44,1920,74
+sitio 0,44,1920,74

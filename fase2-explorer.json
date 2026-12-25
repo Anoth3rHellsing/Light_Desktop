@@ -1,0 +1,130 @@
+{
+  "etiqueta": "explorer",
+  "procesos": {
+    "explorer": 1,
+    "sihost": 1,
+    "ShellExperienceHost": 0,
+    "StartMenuExperienceHost": 1,
+    "SearchHost": 1,
+    "ShellHost": 1,
+    "ApplicationFrameHost": 0,
+    "RuntimeBroker": 1,
+    "TextInputHost": 0,
+    "svchost": 76,
+    "ctfmon": 1
+  },
+  "windows": "Microsoft Windows Server 2025 Datacenter 10.0.26100.0",
+  "servicios": "cbdhsvc_d57ed=Running/Automatic ShellHWDetection=Running/Automatic WpnService=Running/Automatic WpnUserService_d57ed=Running/Automatic WSearch=Stopped/Disabled",
+  "ajustes-enlace": {
+    "resultado": "enviado",
+    "ventanas": [
+      "ApplicationFrameHost | ApplicationFrameWindow | Settings | 40,32,1256,973"
+    ]
+  },
+  "ajustes-activador": {
+    "resultado": "0x00000000 pid 3340",
+    "ventanas": [
+      "ApplicationFrameHost | ApplicationFrameWindow | Settings | 80,64,1296,1005"
+    ]
+  },
+  "apps-empaquetadas": [
+    "Feedback Hub = Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe!App",
+    "Get Started = MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WebExperienceHost",
+    "Settings = windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+    "Terminal = Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+    "Windows Backup = MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WindowsBackup",
+    "Windows Security = Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI"
+  ],
+  "app-appsfolder": {
+    "resultado": "enviado",
+    "ventanas": [
+      "WindowsTerminal | CASCADIA_HOSTING_WINDOW_CLASS | Administrator: PowerShell | 122,130,1251,765"
+    ]
+  },
+  "app-activador": {
+    "resultado": "0x00000000 pid 5104",
+    "ventanas": [
+      "WindowsTerminal | CASCADIA_HOSTING_WINDOW_CLASS | Administrator: PowerShell | 174,182,1303,817"
+    ]
+  },
+  "app-corriente": "Character Map = {1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\charmap.exe",
+  "app-corriente-directo": {
+    "resultado": "enviado",
+    "ventanas": [
+      "charmap | #32770 | Character Map | 15,65,506,502"
+    ]
+  },
+  "app-corriente-explorer": {
+    "resultado": "enviado",
+    "ventanas": [
+      "charmap | #32770 | Character Map | 15,65,506,502"
+    ]
+  },
+  "paneles-clasicos": {
+    "desk.cpl": [
+      "ApplicationFrameHost | ApplicationFrameWindow | Settings | 120,0,1336,941"
+    ],
+    "mmsys.cpl": [
+      "rundll32 | #32770 | Sound | 104,104,518,566"
+    ],
+    "ncpa.cpl": [
+      "explorer | CabinetWClass | Network Connections | 400,205,1539,846"
+    ],
+    "powercfg.cpl": [
+      "explorer | CabinetWClass | Power Options | 400,205,1539,846"
+    ],
+    "main.cpl": [
+      "rundll32 | #32770 | Mouse Properties | 234,234,648,696"
+    ],
+    "appwiz.cpl": [
+      "explorer | CabinetWClass | Programs and Features | 400,205,1539,846"
+    ],
+    "timedate.cpl": [
+      "rundll32 | #32770 | Date and Time | 104,104,567,587"
+    ],
+    "intl.cpl": [
+      "rundll32 | #32770 | Region | 156,156,654,707"
+    ],
+    "sysdm.cpl": [
+      "SystemPropertiesComputerName | #32770 | System Properties | 234,234,654,709"
+    ],
+    "inetcpl.cpl": [
+      "rundll32 | #32770 | Internet Properties | 52,52,475,594"
+    ],
+    "printers": [
+      "ApplicationFrameHost | ApplicationFrameWindow | Settings | 160,32,1376,973"
+    ],
+    "userpasswords2": [
+      "Netplwiz | #32770 | User Accounts | 156,156,633,673"
+    ]
+  },
+  "aviso-en-pantalla": {
+    "resultado": "permiso del emisor:",
+    "ventanas": []
+  },
+  "aviso-lectura": [
+    "guardados en el historial: 1",
+    "acceso de escucha: Denied",
+    "al pedirlo: Denied",
+    "escucha: Access is denied. (Exception from HRESULT: 0x80070005 (E_ACCESSDENIED))"
+  ],
+  "alt-tab": {
+    "delante_antes": "A",
+    "delante_despues": "B",
+    "selector": [
+      "explorer | XamlExplorerHostIslandWindow | Task Switching | 0,0,1920,1032"
+    ]
+  },
+  "win-flechas": {
+    "izquierda": "-7,0,967,1039",
+    "derecha": "953,0,1927,1039",
+    "arriba": "-8,-8,1928,1040",
+    "abajo": "300,200,1000,620"
+  },
+  "arrastrar-al-borde": "-7,0,967,1039",
+  "win-tab": {
+    "resultado": "",
+    "ventanas": []
+  },
+  "zona-de-trabajo": "{X=0,Y=0,Width=1920,Height=1032}"
+}

@@ -1,0 +1,14 @@
+{
+  "hits": [
+    {
+      "detail": "C:\\Users\\runneradmin\\Documents",
+      "kind": "Archivo",
+      "target": "C:\\Users\\runneradmin\\Documents\\Contrato indexado CI.txt",
+      "title": "Contrato indexado CI.txt"
+    }
+  ],
+  "index": true,
+  "index_error": null,
+  "ms": 50,
+  "query": "contrato index"
+}

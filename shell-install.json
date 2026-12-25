@@ -1,0 +1,4 @@
+LightDesktop será el shell de este usuario desde el próximo inicio de sesión.
+Orden apuntada: "C:\Users\runneradmin\AppData\Local\Programs\LightDesktop\LightDesktop.exe" --shell
+Para deshacerlo: LightDesktop.exe --shell-uninstall
+Si algo va mal dentro de la sesión: Ctrl+Alt+Mayús+E, o Ctrl+Mayús+Esc > Ejecutar nueva tarea > explorer.exe

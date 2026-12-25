@@ -1,0 +1,21 @@
+{
+  "active": true,
+  "icons": [
+    {
+      "has_image": true,
+      "tip": "Service Fabric Local Cluster Manager"
+    },
+    {
+      "has_image": true,
+      "tip": "Safely Remove Hardware and Eject Media"
+    },
+    {
+      "has_image": true,
+      "tip": "No Audio Output Device is installed."
+    },
+    {
+      "has_image": true,
+      "tip": "Icono de prueba cambiado"
+    }
+  ]
+}

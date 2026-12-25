@@ -1,0 +1,122 @@
+{
+  "etiqueta": "lightdesktop",
+  "procesos": {
+    "explorer": 2,
+    "sihost": 1,
+    "ShellExperienceHost": 0,
+    "StartMenuExperienceHost": 0,
+    "SearchHost": 1,
+    "ShellHost": 1,
+    "ApplicationFrameHost": 1,
+    "RuntimeBroker": 1,
+    "TextInputHost": 0,
+    "svchost": 85,
+    "ctfmon": 1
+  },
+  "windows": "Microsoft Windows Server 2025 Datacenter 10.0.26100.0",
+  "servicios": "cbdhsvc_d57ed=Running/Automatic ShellHWDetection=Running/Automatic WpnService=Running/Automatic WpnUserService_d57ed=Running/Automatic WSearch=Stopped/Disabled",
+  "ajustes-enlace": {
+    "resultado": "enviado",
+    "ventanas": []
+  },
+  "ajustes-activador": {
+    "resultado": "0x00000000 pid 5840",
+    "ventanas": []
+  },
+  "apps-empaquetadas": [
+    "Feedback Hub = Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe!App",
+    "Get Started = MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WebExperienceHost",
+    "Settings = windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+    "Terminal = Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+    "Windows Backup = MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WindowsBackup",
+    "Windows Security = Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI"
+  ],
+  "app-appsfolder": {
+    "resultado": "SIN RESPUESTA en 20 s. ",
+    "ventanas": []
+  },
+  "app-activador": {
+    "resultado": "0x00000000 pid 504",
+    "ventanas": [
+      "WindowsTerminal | CASCADIA_HOSTING_WINDOW_CLASS | Administrator: PowerShell | 174,226,1303,861"
+    ]
+  },
+  "app-corriente": "Character Map = {1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\charmap.exe",
+  "app-corriente-directo": {
+    "resultado": "enviado",
+    "ventanas": [
+      "charmap | #32770 | Character Map | 15,65,506,502"
+    ]
+  },
+  "app-corriente-explorer": {
+    "resultado": "enviado",
+    "ventanas": [
+      "charmap | #32770 | Character Map | 15,65,506,502"
+    ]
+  },
+  "paneles-clasicos": {
+    "desk.cpl": [],
+    "mmsys.cpl": [
+      "rundll32 | #32770 | Sound | 104,148,518,610"
+    ],
+    "ncpa.cpl": [
+      "explorer | CabinetWClass | Network Connections | 400,207,1539,848"
+    ],
+    "powercfg.cpl": [
+      "explorer | CabinetWClass | Power Options | 400,207,1539,848"
+    ],
+    "main.cpl": [
+      "rundll32 | #32770 | Mouse Properties | 234,278,648,740"
+    ],
+    "appwiz.cpl": [
+      "explorer | CabinetWClass | Programs and Features | 400,207,1539,848"
+    ],
+    "timedate.cpl": [
+      "rundll32 | #32770 | Date and Time | 104,148,567,631"
+    ],
+    "intl.cpl": [
+      "rundll32 | #32770 | Region | 156,200,654,751"
+    ],
+    "sysdm.cpl": [
+      "SystemPropertiesComputerName | #32770 | System Properties | 234,278,654,753"
+    ],
+    "inetcpl.cpl": [
+      "rundll32 | #32770 | Internet Properties | 52,96,475,638"
+    ],
+    "printers": [],
+    "userpasswords2": [
+      "Netplwiz | #32770 | User Accounts | 156,200,633,717"
+    ]
+  },
+  "aviso-en-pantalla": {
+    "resultado": "permiso del emisor: Enabled",
+    "ventanas": []
+  },
+  "aviso-lectura": [
+    "guardados en el historial: 2",
+    "acceso de escucha: Denied",
+    "al pedirlo: Denied",
+    "escucha: Access is denied. (Exception from HRESULT: 0x80070005 (E_ACCESSDENIED))"
+  ],
+  "alt-tab": {
+    "delante_antes": "A",
+    "delante_despues": "B",
+    "selector": [
+      "LightDesktop | Window Class | LightDesktop Ventanas | 470,293,1450,787"
+    ]
+  },
+  "win-flechas": {
+    "izquierda": "-7,44,967,1087",
+    "derecha": "953,44,1927,1087",
+    "arriba": "-8,36,1928,1088",
+    "abajo": "300,156,1000,576"
+  },
+  "arrastrar-al-borde": "-7,44,967,1087",
+  "win-tab": {
+    "resultado": "",
+    "ventanas": [
+      "LightDesktop | Window Class | LightDesktop Ventanas | 156,407,1764,673"
+    ]
+  },
+  "zona-de-trabajo": "{X=0,Y=44,Width=1920,Height=1036}"
+}

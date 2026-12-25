@@ -1,0 +1,1997 @@
+{
+  "apps": [
+    {
+      "category": "productivity",
+      "hidden": false,
+      "id": "app:7-zip-file-manager",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\7-Zip\\7zFM.exe"
+      },
+      "name": "7-Zip File Manager",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\7-Zip\\7zFM.exe"
+    },
+    {
+      "category": "productivity",
+      "hidden": true,
+      "id": "app:7-zip-help",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\7-Zip\\7-zip.chm"
+      },
+      "name": "7-Zip Help",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\7-Zip\\7-zip.chm"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:administrative-tools",
+      "launch": {
+        "path": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Administrative Tools.lnk"
+      },
+      "name": "Administrative Tools",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\control.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:anaconda-powershell-prompt",
+      "launch": {
+        "apps_folder": "anaconda.PowerShell.Miniconda.base"
+      },
+      "name": "Anaconda PowerShell Prompt",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:anaconda-prompt",
+      "launch": {
+        "apps_folder": "anaconda.CmdExe.Miniconda.base"
+      },
+      "name": "Anaconda Prompt",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:application-stack-builder",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\PostgreSQL\\17\\bin\\stackbuilder.exe"
+      },
+      "name": "Application Stack Builder",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\PostgreSQL\\17\\bin\\stackbuilder.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:application-verifier-wow",
+      "launch": {
+        "apps_folder": "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}\\appverif.exe"
+      },
+      "name": "Application Verifier (WOW)",
+      "source": "start_menu",
+      "target": "C:\\Windows\\SysWOW64\\appverif.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:application-verifier-x64",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\appverif.exe"
+      },
+      "name": "Application Verifier (X64)",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\appverif.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:azure-arc-setup",
+      "launch": {
+        "apps_folder": "{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\AzureArcSetup\\ArcSetup\\AzureArcSetup.exe"
+      },
+      "name": "Azure Arc Setup",
+      "source": "start_menu",
+      "target": "C:\\Windows\\AzureArcSetup\\ArcSetup\\AzureArcSetup.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:azure-cosmos-db-emulator",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\Azure Cosmos DB Emulator\\Microsoft.Azure.Cosmos.Emulator.exe"
+      },
+      "name": "Azure Cosmos DB Emulator",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Azure Cosmos DB Emulator\\Microsoft.Azure.Cosmos.Emulator.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:blend-for-visual-studio",
+      "launch": {
+        "apps_folder": "Blend.5a125ac1"
+      },
+      "name": "Blend for Visual Studio",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\Common7\\IDE\\blend.exe"
+    },
+    {
+      "category": "productivity",
+      "hidden": false,
+      "id": "app:calculator",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\win32calc.exe"
+      },
+      "name": "Calculator",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\win32calc.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:character-map",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\charmap.exe"
+      },
+      "name": "Character Map",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\charmap.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:cmake-cmake-gui",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\CMake\\bin\\cmake-gui.exe"
+      },
+      "name": "CMake (cmake-gui)",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\CMake\\bin\\cmake-gui.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:cmake-documentation",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\CMake\\doc\\cmake\\html\\index.html"
+      },
+      "name": "CMake Documentation",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\CMake\\doc\\cmake\\html\\index.html"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:command-prompt",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\cmd.exe"
+      },
+      "name": "Command Prompt",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\cmd.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:component-services",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\comexp.msc"
+      },
+      "name": "Component Services",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\comexp.msc"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:computer-management",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{8ABD94FB-E7D6-84A6-A997-C918EDDE0AE5}"
+      },
+      "name": "Computer Management",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\compmgmt.msc"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:control-panel",
+      "launch": {
+        "apps_folder": "Microsoft.Windows.ControlPanel"
+      },
+      "name": "Control Panel",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:cpan-client",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\perl\\bin\\cpan.bat"
+      },
+      "name": "CPAN Client",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\perl\\bin\\cpan.bat"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:cpan-module-search",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\win32\\CPAN Module Search.url"
+      },
+      "name": "CPAN Module Search",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\win32\\CPAN Module Search.url"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:create-local-library-areas",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\perl\\bin\\llw32helper.bat"
+      },
+      "name": "Create local library areas",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\perl\\bin\\llw32helper.bat"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:debuggable-package-manager",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{96690F80-0B7F-841E-E0DB-CC38AC5C839F}"
+      },
+      "name": "Debuggable Package Manager",
+      "source": "start_menu",
+      "target": "C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "category": "system",
+      "hidden": true,
+      "id": "app:debugging-help",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Debuggers\\arm64\\debugger.chm"
+      },
+      "name": "Debugging Help",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\arm64\\debugger.chm"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:defragment-and-optimize-drives",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\dfrgui.exe"
+      },
+      "name": "Defragment and Optimize Drives",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:developer-command-prompt-for-vs",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{D0C2A2E5-9BC0-0E1A-5229-7C183E76F4D1}"
+      },
+      "name": "Developer Command Prompt for VS",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:developer-powershell-for-vs",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{F98EE775-8CE5-BEF1-0C03-401D75FA37C8}"
+      },
+      "name": "Developer PowerShell for VS",
+      "source": "start_menu",
+      "target": "C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:dfrgui",
+      "launch": {
+        "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Administrative Tools\\dfrgui.lnk"
+      },
+      "name": "dfrgui",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\dfrgui.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:disk-cleanup",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\cleanmgr.exe"
+      },
+      "name": "Disk Cleanup",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\cleanmgr.exe"
+    },
+    {
+      "category": "system",
+      "hidden": true,
+      "id": "app:documentation-for-desktop-apps",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Shortcuts\\DesktopAppsDocumentation.url"
+      },
+      "name": "Documentation for Desktop Apps",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Shortcuts\\DesktopAppsDocumentation.url"
+    },
+    {
+      "category": "system",
+      "hidden": true,
+      "id": "app:documentation-for-uwp-apps",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Shortcuts\\UWPAppsDocumentation.url"
+      },
+      "name": "Documentation for UWP Apps",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Shortcuts\\UWPAppsDocumentation.url"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:dtf-documentation",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\WiX Toolset v3.14\\doc\\DTF.chm"
+      },
+      "name": "DTF Documentation",
+      "source": "start_menu",
+      "target": "C:\\Windows\\Installer\\{6FF12BB3-1207-4575-B263-642D44C019A7}\\WixSetupIcons.ico"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:event-viewer",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{BB044BFD-25B7-2FAA-22A8-6371A93E0456}"
+      },
+      "name": "Event Viewer",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\eventvwr.msc"
+    },
+    {
+      "category": "productivity",
+      "hidden": false,
+      "id": "app:feedback-hub",
+      "launch": {
+        "apps_folder": "Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe!App"
+      },
+      "name": "Feedback Hub",
+      "source": "store",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:file-explorer",
+      "launch": {
+        "apps_folder": "Microsoft.Windows.Explorer"
+      },
+      "name": "File Explorer",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "internet",
+      "hidden": false,
+      "id": "app:firefox",
+      "launch": {
+        "apps_folder": "308046B0AF4A39CB"
+      },
+      "name": "Firefox",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Mozilla Firefox\\firefox.exe"
+    },
+    {
+      "category": "internet",
+      "hidden": false,
+      "id": "app:firefox-private-browsing",
+      "launch": {
+        "apps_folder": "308046B0AF4A39CB;PrivateBrowsingAUMID"
+      },
+      "name": "Firefox Private Browsing",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Mozilla Firefox\\private_browsing.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:get-started",
+      "launch": {
+        "apps_folder": "MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WebExperienceHost"
+      },
+      "name": "Get Started",
+      "source": "store",
+      "target": ""
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:git-bash",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{0FDD9C6B-656B-0F1F-AB08-B1CDBB7067B3}"
+      },
+      "name": "Git Bash",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Git\\git-bash.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:git-cmd",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{29591C0F-7C09-B655-C0EB-8544FCA7D1DE}"
+      },
+      "name": "Git CMD",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Git\\git-cmd.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:git-faqs-frequently-asked-questions",
+      "launch": {
+        "apps_folder": "https://gitforwindows.org/faq"
+      },
+      "name": "Git FAQs (Frequently Asked Questions)",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:git-gui",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\Git\\cmd\\git-gui.exe"
+      },
+      "name": "Git GUI",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Git\\cmd\\git-gui.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:git-release-notes",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\Git\\ReleaseNotes.html"
+      },
+      "name": "Git Release Notes",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Git\\ReleaseNotes.html"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:global-flags-arm64",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Debuggers\\arm64\\gflags.exe"
+      },
+      "name": "Global Flags (ARM64)",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\arm64\\gflags.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:global-flags-x64",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Debuggers\\x64\\gflags.exe"
+      },
+      "name": "Global Flags (X64)",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\gflags.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:global-flags-x86",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Debuggers\\x86\\gflags.exe"
+      },
+      "name": "Global Flags (X86)",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x86\\gflags.exe"
+    },
+    {
+      "category": "internet",
+      "hidden": false,
+      "id": "app:google-chrome",
+      "launch": {
+        "apps_folder": "Chrome"
+      },
+      "name": "Google Chrome",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:gpuview",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Windows Performance Toolkit\\gpuview\\GPUView.exe"
+      },
+      "name": "GPUView",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Windows Performance Toolkit\\gpuview\\GPUView.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:idle-python-3-11-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{8A33A1C3-3589-5EDC-B96D-1A5FEC53CFA1}"
+      },
+      "name": "IDLE (Python 3.11 64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.11.9\\x64\\pythonw.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:idle-python-3-12-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{8DED2672-603F-6914-C246-EAA576A230DE}"
+      },
+      "name": "IDLE (Python 3.12 64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\pythonw.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:idle-python-3-13-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{C04A6991-ECF7-5B6F-A117-AB7A00A91E01}"
+      },
+      "name": "IDLE (Python 3.13 64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\pythonw.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:idle-python-3-14-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{FB456EBA-62DA-C6AB-691F-A36232B15C04}"
+      },
+      "name": "IDLE (Python 3.14 64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.14.11\\x64\\pythonw.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:idle-python-3-15-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{210007BB-3887-74F8-DB1C-4E5517B77A3F}"
+      },
+      "name": "IDLE (Python 3.15 64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.15.3\\x64\\pythonw.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:imagemagick-web-pages",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\ImageMagick-7.1.2-Q16-HDRI\\index.html"
+      },
+      "name": "ImageMagick Web Pages",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\ImageMagick-7.1.2-Q16-HDRI\\index.html"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:inno-setup-compiler",
+      "launch": {
+        "apps_folder": "JR.InnoSetup.IDE.6"
+      },
+      "name": "Inno Setup Compiler",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Inno Setup 6\\Compil32.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:inno-setup-documentation",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Inno Setup 6\\ISetup.chm"
+      },
+      "name": "Inno Setup Documentation",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Inno Setup 6\\ISetup.chm"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:inno-setup-documentation-dark",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Inno Setup 6\\ISetup-dark.chm"
+      },
+      "name": "Inno Setup Documentation (Dark)",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Inno Setup 6\\ISetup-dark.chm"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:inno-setup-example-scripts",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Inno Setup 6\\Examples"
+      },
+      "name": "Inno Setup Example Scripts",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Inno Setup 6\\Examples"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:inno-setup-faq",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Inno Setup 6\\isfaq.url"
+      },
+      "name": "Inno Setup FAQ",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Inno Setup 6\\isfaq.url"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:inno-setup-revision-history",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Inno Setup 6\\whatsnew.htm"
+      },
+      "name": "Inno Setup Revision History",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Inno Setup 6\\whatsnew.htm"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:install-additional-tools-for-node-js",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{04770C2D-34E6-BE94-EFAD-FA817237D6E9}"
+      },
+      "name": "Install Additional Tools for Node.js",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:installation-notes",
+      "launch": {
+        "apps_folder": "file://C:\\Program Files\\PostgreSQL\\17/doc/installation-notes.html"
+      },
+      "name": "Installation notes",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:iscsi-initiator",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\iscsicpl.exe"
+      },
+      "name": "iSCSI Initiator",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\iscsicpl.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:learning-perl-tutorials-examples",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\win32\\Learning Perl (tutorials, examples).url"
+      },
+      "name": "Learning Perl (tutorials, examples)",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\win32\\Learning Perl (tutorials, examples).url"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:live-captions",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\LiveCaptions.exe"
+      },
+      "name": "Live captions",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:live-support-chat",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\win32\\Live Support (chat).url"
+      },
+      "name": "Live Support (chat)",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\win32\\Live Support (chat).url"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:livecaptions",
+      "launch": {
+        "path": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Accessibility\\LiveCaptions.lnk"
+      },
+      "name": "LiveCaptions",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\LiveCaptions.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:local-security-policy",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{BD3F924E-55FB-A1BA-9DE6-B50F9F2460AC}"
+      },
+      "name": "Local Security Policy",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:magnifier",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\magnify.exe"
+      },
+      "name": "Magnifier",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:magnify",
+      "launch": {
+        "path": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Accessibility\\Magnify.lnk"
+      },
+      "name": "Magnify",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\magnify.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:memory-diagnostics-tool",
+      "launch": {
+        "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Administrative Tools\\Memory Diagnostics Tool.lnk"
+      },
+      "name": "Memory Diagnostics Tool",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\MdSched.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:metacpan-search-engine",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\win32\\MetaCPAN Search Engine.url"
+      },
+      "name": "MetaCPAN Search Engine",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\win32\\MetaCPAN Search Engine.url"
+    },
+    {
+      "category": "internet",
+      "hidden": false,
+      "id": "app:microsoft-edge",
+      "launch": {
+        "apps_folder": "MSEdge"
+      },
+      "name": "Microsoft Edge",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:microsoft-web-platform-installer",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\Microsoft\\Web Platform Installer\\WebPlatformInstaller.exe"
+      },
+      "name": "Microsoft Web Platform Installer",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Microsoft\\Web Platform Installer\\WebPlatformInstaller.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:msi-sdk-documentation",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\WiX Toolset v3.14\\doc\\msi.chm"
+      },
+      "name": "MSI SDK Documentation",
+      "source": "start_menu",
+      "target": "C:\\Windows\\Installer\\{CF2F6E51-AA4C-4779-A77A-86F16D6E3218}\\WixSetupIcons.ico"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:mysql-8-4-command-line-client",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{A8BC6C47-6416-9E44-64BD-993F0CA0359E}"
+      },
+      "name": "MySQL 8.4 Command Line Client",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysql.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:mysql-8-4-command-line-client-unicode",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{FD1C410F-A50E-6E61-8453-080E1DBEB583}"
+      },
+      "name": "MySQL 8.4 Command Line Client - Unicode",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysql.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:mysql-8-4-configurator",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\MySQL\\MySQL Server 8.4\\bin\\mysql_configurator.exe"
+      },
+      "name": "MySQL 8.4 Configurator",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysql_configurator.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:narrator",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\narrator.exe"
+      },
+      "name": "Narrator",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\narrator.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:node-js",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\nodejs\\node.exe"
+      },
+      "name": "Node.js",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\nodejs\\node.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:node-js-command-prompt",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{499EE7CA-7ED5-EBC9-AB09-80DC143D7B90}"
+      },
+      "name": "Node.js command prompt",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:node-js-documentation",
+      "launch": {
+        "apps_folder": "https://nodejs.org/download/release/v22.24.0/docs/api/"
+      },
+      "name": "Node.js documentation",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:node-js-website",
+      "launch": {
+        "apps_folder": "https://nodejs.org/"
+      },
+      "name": "Node.js website",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "productivity",
+      "hidden": false,
+      "id": "app:notepad",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\notepad.exe"
+      },
+      "name": "Notepad",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\notepad.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:odbc-data-sources-32-bit",
+      "launch": {
+        "apps_folder": "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}\\odbcad32.exe"
+      },
+      "name": "ODBC Data Sources (32-bit)",
+      "source": "start_menu",
+      "target": "C:\\Windows\\syswow64\\odbcad32.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:odbc-data-sources-64-bit",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\odbcad32.exe"
+      },
+      "name": "ODBC Data Sources (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\odbcad32.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:official-openssl-documentation",
+      "launch": {
+        "apps_folder": "https://www.openssl.org/docs/"
+      },
+      "name": "Official OpenSSL Documentation",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:official-openssl-website",
+      "launch": {
+        "apps_folder": "https://www.openssl.org/"
+      },
+      "name": "Official OpenSSL Website",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:on-screen-keyboard",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\osk.exe"
+      },
+      "name": "On-Screen Keyboard",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\osk.exe"
+    },
+    {
+      "category": "creative",
+      "hidden": false,
+      "id": "app:paint",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\mspaint.exe"
+      },
+      "name": "Paint",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\mspaint.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:performance-monitor",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{8AA47365-B2B3-1961-69EB-F866E376B12F}"
+      },
+      "name": "Performance Monitor",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\perfmon.msc"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:perl-command-line",
+      "launch": {
+        "apps_folder": "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}\\cmd.exe"
+      },
+      "name": "Perl (command line)",
+      "source": "start_menu",
+      "target": "C:\\Windows\\SysWOW64\\cmd.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:perl-documentation",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\win32\\Perl Documentation.url"
+      },
+      "name": "Perl Documentation",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\win32\\Perl Documentation.url"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:pgadmin-4",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\PostgreSQL\\17\\pgAdmin 4\\runtime\\pgAdmin4.exe"
+      },
+      "name": "pgAdmin 4",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\PostgreSQL\\17\\pgAdmin 4\\runtime\\pgAdmin4.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:pgadmin-documentation",
+      "launch": {
+        "apps_folder": "file://C:\\Program Files\\PostgreSQL\\17/pgAdmin 4/docs/en_US/html/index.html"
+      },
+      "name": "pgAdmin documentation",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:postgresql-documentation",
+      "launch": {
+        "apps_folder": "file://C:\\Program Files\\PostgreSQL\\17/doc/src/sgml/html/index.html"
+      },
+      "name": "PostgreSQL documentation",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:postgresql-release-notes",
+      "launch": {
+        "apps_folder": "file://C:\\Program Files\\PostgreSQL\\17/doc/src/sgml/html/release.html"
+      },
+      "name": "PostgreSQL release notes",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:powershell-7-x64",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{A49227EA-5AF0-D494-A3F1-0918A278ED71}"
+      },
+      "name": "PowerShell 7 (x64)",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:python-3-11-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.11.9\\x64\\python.exe"
+      },
+      "name": "Python 3.11 (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.11.9\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-11-manuals-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.11.9\\x64\\Doc\\html\\index.html"
+      },
+      "name": "Python 3.11 Manuals (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.11.9\\x64\\Doc\\html\\index.html"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-11-module-docs-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{169F0968-2EEC-8F73-B381-9A3D4D68CDE5}"
+      },
+      "name": "Python 3.11 Module Docs (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.11.9\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:python-3-12-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\python.exe"
+      },
+      "name": "Python 3.12 (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-12-manuals-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Doc\\html\\index.html"
+      },
+      "name": "Python 3.12 Manuals (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Doc\\html\\index.html"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-12-module-docs-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{7F274E51-A3ED-DAFA-10F6-1E02A11FB347}"
+      },
+      "name": "Python 3.12 Module Docs (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:python-3-13-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\python.exe"
+      },
+      "name": "Python 3.13 (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-13-manuals-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\Doc\\html\\index.html"
+      },
+      "name": "Python 3.13 Manuals (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\Doc\\html\\index.html"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-13-module-docs-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{69B7AB00-D522-4409-F7E1-4DB61F05438B}"
+      },
+      "name": "Python 3.13 Module Docs (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:python-3-14-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.14.11\\x64\\python.exe"
+      },
+      "name": "Python 3.14 (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.14.11\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-14-manuals-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.14.11\\x64\\Doc\\html\\index.html"
+      },
+      "name": "Python 3.14 Manuals (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.14.11\\x64\\Doc\\html\\index.html"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-14-module-docs-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{20A42312-9434-0975-8B57-B63AD095145B}"
+      },
+      "name": "Python 3.14 Module Docs (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.14.11\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:python-3-15-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.15.3\\x64\\python.exe"
+      },
+      "name": "Python 3.15 (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.15.3\\x64\\python.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-15-manuals-64-bit",
+      "launch": {
+        "apps_folder": "C:\\hostedtoolcache\\windows\\Python\\3.15.3\\x64\\Doc\\html\\index.html"
+      },
+      "name": "Python 3.15 Manuals (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.15.3\\x64\\Doc\\html\\index.html"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:python-3-15-module-docs-64-bit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{FC2CD3E6-F6D2-9A91-E3B8-36B83169D3E8}"
+      },
+      "name": "Python 3.15 Module Docs (64-bit)",
+      "source": "start_menu",
+      "target": "C:\\hostedtoolcache\\windows\\Python\\3.15.3\\x64\\python.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:r-4-6-2",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{2001536F-D34E-6C84-4CD5-6FA3BAB9EE14}"
+      },
+      "name": "R 4.6.2",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\R\\R-4.6.2\\bin\\x64\\Rgui.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:recovery-drive",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\RecoveryDrive.exe"
+      },
+      "name": "Recovery Drive",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:recoverydrive",
+      "launch": {
+        "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Administrative Tools\\RecoveryDrive.lnk"
+      },
+      "name": "RecoveryDrive",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\RecoveryDrive.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:registry-editor",
+      "launch": {
+        "apps_folder": "{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\regedit.exe"
+      },
+      "name": "Registry Editor",
+      "source": "start_menu",
+      "target": "C:\\Windows\\regedit.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:reload-configuration",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{5AFDFBFB-21DF-9E39-6094-2DDC8F433DED}"
+      },
+      "name": "Reload Configuration",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\PostgreSQL\\17\\bin\\pg_ctl.exe"
+    },
+    {
+      "category": "work",
+      "hidden": false,
+      "id": "app:remote-desktop-connection",
+      "launch": {
+        "apps_folder": "Microsoft.Windows.RemoteDesktop"
+      },
+      "name": "Remote Desktop Connection",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\mstsc.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:resource-monitor",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{C804BBA7-FA5F-CBF7-8B55-2096E5F972CB}"
+      },
+      "name": "Resource Monitor",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\perfmon.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:rtools45-bash",
+      "launch": {
+        "apps_folder": "C:\\rtools45\\msys2.exe"
+      },
+      "name": "Rtools45 Bash",
+      "source": "start_menu",
+      "target": "C:\\rtools45\\msys2.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:run",
+      "launch": {
+        "apps_folder": "Microsoft.Windows.Shell.RunDialog"
+      },
+      "name": "Run",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": true,
+      "id": "app:sample-desktop-apps",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Shortcuts\\DesktopAppsSamples.url"
+      },
+      "name": "Sample Desktop Apps",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Shortcuts\\DesktopAppsSamples.url"
+    },
+    {
+      "category": "system",
+      "hidden": true,
+      "id": "app:sample-uwp-apps",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Shortcuts\\UWPAppsSamples.url"
+      },
+      "name": "Sample UWP Apps",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Shortcuts\\UWPAppsSamples.url"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:security-configuration-management",
+      "launch": {
+        "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Administrative Tools\\Security Configuration Management.lnk"
+      },
+      "name": "Security Configuration Management",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\secpol.msc"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:server-manager",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\ServerManager.exe"
+      },
+      "name": "Server Manager",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\ServerManager.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:service-fabric-local-cluster-manager",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\Microsoft SDKs\\Service Fabric\\Tools\\ServiceFabricLocalClusterManager\\ServiceFabricLocalClusterManager.exe"
+      },
+      "name": "Service Fabric Local Cluster Manager",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Microsoft SDKs\\Service Fabric\\Tools\\ServiceFabricLocalClusterManager\\ServiceFabricLocalClusterManager.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:services",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\services.msc"
+      },
+      "name": "Services",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\services.msc"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:settings",
+      "launch": {
+        "apps_folder": "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"
+      },
+      "name": "Settings",
+      "source": "store",
+      "target": ""
+    },
+    {
+      "category": "productivity",
+      "hidden": false,
+      "id": "app:snipping-tool",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\SnippingTool.exe"
+      },
+      "name": "Snipping Tool",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\SnippingTool.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:sql-shell-psql",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\PostgreSQL\\17\\scripts\\runpsql.bat"
+      },
+      "name": "SQL Shell (psql)",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\PostgreSQL\\17\\scripts\\runpsql.bat"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:steps-recorder",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\psr.exe"
+      },
+      "name": "Steps Recorder",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\psr.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:strawberry-perl-readme",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\README.txt"
+      },
+      "name": "Strawberry Perl README",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\README.txt"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:strawberry-perl-release-notes",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\win32\\Strawberry Perl Release Notes.url"
+      },
+      "name": "Strawberry Perl Release Notes",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\win32\\Strawberry Perl Release Notes.url"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:strawberry-perl-website",
+      "launch": {
+        "apps_folder": "C:\\Strawberry\\win32\\Strawberry Perl Website.url"
+      },
+      "name": "Strawberry Perl Website",
+      "source": "start_menu",
+      "target": "C:\\Strawberry\\win32\\Strawberry Perl Website.url"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:system-configuration",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\msconfig.exe"
+      },
+      "name": "System Configuration",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\msconfig.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:system-information",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\msinfo32.exe"
+      },
+      "name": "System Information",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\msinfo32.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:task-manager",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{923DD477-5846-686B-A659-0FCCD73851A8}"
+      },
+      "name": "Task Manager",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\taskmgr.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:task-scheduler",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{C1C6F8AC-40A3-0F5C-146F-65A9DC70BBB4}"
+      },
+      "name": "Task Scheduler",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\taskschd.msc"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:terminal",
+      "launch": {
+        "apps_folder": "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"
+      },
+      "name": "Terminal",
+      "source": "store",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": true,
+      "id": "app:tools-for-desktop-apps",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Shortcuts\\DesktopAppsToolsDocumentation.url"
+      },
+      "name": "Tools for Desktop Apps",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Shortcuts\\DesktopAppsToolsDocumentation.url"
+    },
+    {
+      "category": "system",
+      "hidden": true,
+      "id": "app:tools-for-uwp-apps",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Shortcuts\\UWPAppsToolsDocumentation.url"
+      },
+      "name": "Tools for UWP Apps",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Shortcuts\\UWPAppsToolsDocumentation.url"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:uninstall",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\LLVM\\Uninstall.exe"
+      },
+      "name": "Uninstall",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\LLVM\\Uninstall.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:uninstall-cmake",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{00F508C5-F954-B4EB-CADA-EFA8B4CF9DB9}"
+      },
+      "name": "Uninstall CMake",
+      "source": "start_menu",
+      "target": "C:\\Windows\\SysWOW64\\msiexec.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": true,
+      "id": "app:uninstall-node-js",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{CFE38396-1417-730A-A7F8-B562ACFD61AA}"
+      },
+      "name": "Uninstall Node.js",
+      "source": "start_menu",
+      "target": "C:\\Windows\\SysWOW64\\msiexec.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:uninstall-openssl",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\OpenSSL\\unins000.exe"
+      },
+      "name": "Uninstall OpenSSL",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\OpenSSL\\unins000.exe"
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:uninstall-rtools",
+      "launch": {
+        "apps_folder": "C:\\rtools45\\unins000.exe"
+      },
+      "name": "Uninstall Rtools",
+      "source": "start_menu",
+      "target": "C:\\rtools45\\unins000.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:visual-studio",
+      "launch": {
+        "apps_folder": "VisualStudio.5a125ac1"
+      },
+      "name": "Visual Studio",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\Microsoft Visual Studio\\18\\Enterprise\\Common7\\IDE\\devenv.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:visual-studio-installer",
+      "launch": {
+        "apps_folder": "Microsoft.VisualStudio.Installer"
+      },
+      "name": "Visual Studio Installer",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\setup.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:voice-access",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\voiceaccess.exe"
+      },
+      "name": "Voice access",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:voiceaccess",
+      "launch": {
+        "path": "C:\\Users\\runneradmin\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Accessibility\\VoiceAccess.lnk"
+      },
+      "name": "VoiceAccess",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\voiceaccess.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:win64-openssl-command-prompt",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\OpenSSL\\start.bat"
+      },
+      "name": "Win64 OpenSSL Command Prompt",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\OpenSSL\\start.bat"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:windbg-arm64",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Debuggers\\arm64\\windbg.exe"
+      },
+      "name": "WinDbg (ARM64)",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\arm64\\windbg.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:windbg-x64",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Debuggers\\x64\\windbg.exe"
+      },
+      "name": "WinDbg (X64)",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\windbg.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:windbg-x86",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Debuggers\\x86\\windbg.exe"
+      },
+      "name": "WinDbg (X86)",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x86\\windbg.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:windows-admin-center-setup",
+      "launch": {
+        "apps_folder": "{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\WindowsAdminCenterSetup\\WindowsAdminCenterSetup.exe"
+      },
+      "name": "Windows Admin Center Setup",
+      "source": "start_menu",
+      "target": "C:\\Windows\\WindowsAdminCenterSetup\\WindowsAdminCenterSetup.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-app-cert-kit",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\App Certification Kit\\appcertui.exe"
+      },
+      "name": "Windows App Cert Kit",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\App Certification Kit\\appcertui.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-backup",
+      "launch": {
+        "apps_folder": "MicrosoftWindows.Client.CBS_cw5n1h2txyewy!WindowsBackup"
+      },
+      "name": "Windows Backup",
+      "source": "store",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-defender-firewall-with-advanced-security",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WF.msc"
+      },
+      "name": "Windows Defender Firewall with Advanced Security",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\WF.msc"
+    },
+    {
+      "category": "creative",
+      "hidden": false,
+      "id": "app:windows-media-player-legacy",
+      "launch": {
+        "apps_folder": "Microsoft.Windows.MediaPlayer32"
+      },
+      "name": "Windows Media Player Legacy",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Media Player\\wmplayer.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-memory-diagnostic",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\MdSched.exe"
+      },
+      "name": "Windows Memory Diagnostic",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:windows-openssl-website",
+      "launch": {
+        "apps_folder": "https://slproweb.com/products/Win32OpenSSL.html"
+      },
+      "name": "Windows OpenSSL Website",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-performance-analyzer",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Windows Performance Toolkit\\wpa.exe"
+      },
+      "name": "Windows Performance Analyzer",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Windows Performance Toolkit\\wpa.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-performance-recorder",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\Windows Kits\\10\\Windows Performance Toolkit\\WPRUI.exe"
+      },
+      "name": "Windows Performance Recorder",
+      "source": "start_menu",
+      "target": "C:\\Program Files (x86)\\Windows Kits\\10\\Windows Performance Toolkit\\WPRUI.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:windows-powershell-5-1",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "name": "Windows PowerShell 5.1",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:windows-powershell-5-1-x86",
+      "launch": {
+        "apps_folder": "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}\\WindowsPowerShell\\v1.0\\powershell.exe"
+      },
+      "name": "Windows PowerShell 5.1 (x86)",
+      "source": "start_menu",
+      "target": "C:\\Windows\\SysWOW64\\WindowsPowerShell\\v1.0\\powershell.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:windows-powershell-ise-5-1",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\PowerShell_ISE.exe"
+      },
+      "name": "Windows PowerShell ISE 5.1",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\PowerShell_ISE.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:windows-powershell-ise-5-1-x86",
+      "launch": {
+        "apps_folder": "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}\\WindowsPowerShell\\v1.0\\PowerShell_ISE.exe"
+      },
+      "name": "Windows PowerShell ISE 5.1 (x86)",
+      "source": "start_menu",
+      "target": "C:\\Windows\\syswow64\\WindowsPowerShell\\v1.0\\PowerShell_ISE.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-security",
+      "launch": {
+        "apps_folder": "Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI"
+      },
+      "name": "Windows Security",
+      "source": "store",
+      "target": ""
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-server-backup",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\wbadmin.msc"
+      },
+      "name": "Windows Server Backup",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\wbadmin.msc"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:windows-software-development-kit",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{3B6E7DF3-19A3-70DB-96F6-86E65A17E61C}"
+      },
+      "name": "Windows Software Development Kit",
+      "source": "start_menu",
+      "target": "C:\\Windows\\explorer.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:windows-tools",
+      "launch": {
+        "apps_folder": "Microsoft.Windows.AdministrativeTools"
+      },
+      "name": "Windows Tools",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "other",
+      "hidden": true,
+      "id": "app:wix-documentation",
+      "launch": {
+        "apps_folder": "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\\WiX Toolset v3.14\\doc\\WiX.chm"
+      },
+      "name": "WiX Documentation",
+      "source": "start_menu",
+      "target": "C:\\Windows\\Installer\\{CF2F6E51-AA4C-4779-A77A-86F16D6E3218}\\WixSetupIcons.ico"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:wix-home-page",
+      "launch": {
+        "apps_folder": "http://wixtoolset.org/"
+      },
+      "name": "WiX Home Page",
+      "source": "start_menu",
+      "target": ""
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:wsl",
+      "launch": {
+        "apps_folder": "Microsoft.WSL"
+      },
+      "name": "WSL",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\WSL\\wsl.exe"
+    },
+    {
+      "category": "other",
+      "hidden": false,
+      "id": "app:wsl-settings",
+      "launch": {
+        "apps_folder": "{6D809377-6AF0-444B-8957-A3773F02200E}\\WSL\\wslsettings\\wslsettings.exe"
+      },
+      "name": "WSL Settings",
+      "source": "start_menu",
+      "target": "C:\\Program Files\\WSL\\wslsettings\\wslsettings.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:x64-native-tools-command-prompt-for-vs",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{69078CD6-0A56-AE67-A916-D63DDB9372C3}"
+      },
+      "name": "x64 Native Tools Command Prompt for VS",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:x64-x86-cross-tools-command-prompt-for-vs",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{89D86507-E351-7328-14FC-24AF94AF8176}"
+      },
+      "name": "x64_x86 Cross Tools Command Prompt for VS",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:x86-native-tools-command-prompt-for-vs",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{4991A1EA-5A43-FEE0-E8F1-BABA2447E55A}"
+      },
+      "name": "x86 Native Tools Command Prompt for VS",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "category": "dev",
+      "hidden": false,
+      "id": "app:x86-x64-cross-tools-command-prompt-for-vs",
+      "launch": {
+        "apps_folder": "Microsoft.AutoGenerated.{883B2F8D-40F5-5FAB-A278-93CB055EE726}"
+      },
+      "name": "x86_x64 Cross Tools Command Prompt for VS",
+      "source": "start_menu",
+      "target": "C:\\Windows\\System32\\cmd.exe"
+    },
+    {
+      "category": "system",
+      "hidden": false,
+      "id": "app:xps-viewer",
+      "launch": {
+        "apps_folder": "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\xpsrchvw.exe"
+      },
+      "name": "XPS Viewer",
+      "source": "start_menu",
+      "target": "C:\\Windows\\system32\\xpsrchvw.exe"
+    }
+  ],
+  "count": 181,
+  "scan_ms": 212
+}

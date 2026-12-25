@@ -1,0 +1,4 @@
+1798229706 [8156] la versión nueva no arrancaba: vuelve la anterior
+1798229706 [2504] arranque: intento 1
+1798229706 [2504] inicio: no se lanza nada (AlreadyRun, ya lanzados por Some("lightdesktop"))
+1798229711 [3340] guardián: salida voluntaria; Explorer arrancado: true

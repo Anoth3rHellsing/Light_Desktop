@@ -1,0 +1,438 @@
+{
+  "brakes": [
+    {
+      "detail": "Windows está dibujando con el procesador: los juegos y los vídeos van a tirones. Instala el controlador de NVIDIA, AMD o Intel, o deja que lo busque Windows Update.",
+      "id": "graficos",
+      "title": "Falta el controlador de la tarjeta gráfica",
+      "weight": "High"
+    },
+    {
+      "detail": "Lo pone el plan de energía. Hay quien lo baja a propósito, para menos ruido o calor; si no es tu caso, súbelo a 100 % en Administración de energía del procesador › Estado máximo.",
+      "id": "procesador-limitado",
+      "title": "Enchufado, el procesador no pasa del 80 %",
+      "weight": "High"
+    }
+  ],
+  "error": "la lectura se cortó antes de terminar",
+  "errors": [],
+  "facts": "Facts { screens: [Screen { width: 1920, height: 1080, hz: 64, best_hz: 64 }], memory: Memory { slots: 2, sticks: [Stick { bytes: 1073741824, rated: 0, running: 0, slotted: false }, Stick { bytes: 16106127360, rated: 0, running: 0, slotted: false }] }, hard_disk: None, no_graphics: true, saving_plan: false, cpu_limit: Some(80), trim_off: true, cards: [] }",
+  "facts_ms": 7,
+  "footprint": [
+    4015030272,
+    152
+  ],
+  "history": [],
+  "junk": 0,
+  "logon": 1798228719,
+  "memory": {
+    "committed": 3122704384,
+    "free": 13159329792,
+    "paged": 0,
+    "paging_file": 3087007744,
+    "total": 17174360064
+  },
+  "ms": 795,
+  "ok": false,
+  "programs": [
+    {
+      "asked": 356372480,
+      "count": 80,
+      "graphics": [],
+      "name": "svchost.exe",
+      "private": 259694592
+    },
+    {
+      "asked": 256299008,
+      "count": 1,
+      "graphics": [],
+      "name": "MsMpEng.exe",
+      "private": 138117120
+    },
+    {
+      "asked": 150630400,
+      "count": 1,
+      "graphics": [],
+      "name": "powershell.exe",
+      "private": 126234624
+    },
+    {
+      "asked": 162746368,
+      "count": 2,
+      "graphics": [],
+      "name": "pwsh.exe",
+      "private": 120123392
+    },
+    {
+      "asked": 80461824,
+      "count": 3,
+      "graphics": [],
+      "name": "WmiPrvSE.exe",
+      "private": 70475776
+    },
+    {
+      "asked": 56729600,
+      "count": 1,
+      "graphics": [],
+      "name": "dwm.exe",
+      "private": 46346240
+    },
+    {
+      "asked": 65351680,
+      "count": 1,
+      "graphics": [],
+      "name": "WaAppAgent.exe",
+      "private": 39309312
+    },
+    {
+      "asked": 46415872,
+      "count": 1,
+      "graphics": [],
+      "name": "StartMenuExperienceHost.exe",
+      "private": 32944128
+    },
+    {
+      "asked": 31629312,
+      "count": 1,
+      "graphics": [],
+      "name": "SearchHost.exe",
+      "private": 27418624
+    },
+    {
+      "asked": 37306368,
+      "count": 1,
+      "graphics": [],
+      "name": "explorer.exe",
+      "private": 26558464
+    },
+    {
+      "asked": 46579712,
+      "count": 1,
+      "graphics": [],
+      "name": "WindowsAzureGuestAgent.exe",
+      "private": 24666112
+    },
+    {
+      "asked": 26341376,
+      "count": 3,
+      "graphics": [],
+      "name": "taskhostw.exe",
+      "private": 17166336
+    },
+    {
+      "asked": 63930368,
+      "count": 1,
+      "graphics": [],
+      "name": "dockerd.exe",
+      "private": 15626240
+    },
+    {
+      "asked": 19464192,
+      "count": 1,
+      "graphics": [],
+      "name": "WindowsTerminal.exe",
+      "private": 14958592
+    },
+    {
+      "asked": 62803968,
+      "count": 1,
+      "graphics": [],
+      "name": "provjobd.exe4139852896",
+      "private": 14540800
+    },
+    {
+      "asked": 54771712,
+      "count": 2,
+      "graphics": [],
+      "name": "SMSvcHost.exe",
+      "private": 12349440
+    },
+    {
+      "asked": 45690880,
+      "count": 1,
+      "graphics": [],
+      "name": "vmms.exe",
+      "private": 11669504
+    },
+    {
+      "asked": 40960000,
+      "count": 1,
+      "graphics": [],
+      "name": "Runner.Worker.exe",
+      "private": 10235904
+    },
+    {
+      "asked": 11886592,
+      "count": 1,
+      "graphics": [],
+      "name": "MpDefenderCoreService.exe",
+      "private": 10158080
+    },
+    {
+      "asked": 9342976,
+      "count": 1,
+      "graphics": [],
+      "name": "SecurityHealthService.exe",
+      "private": 8179712
+    },
+    {
+      "asked": 10031104,
+      "count": 3,
+      "graphics": [],
+      "name": "charmap.exe",
+      "private": 7729152
+    },
+    {
+      "asked": 9342976,
+      "count": 1,
+      "graphics": [],
+      "name": "lsass.exe",
+      "private": 7716864
+    },
+    {
+      "asked": 26042368,
+      "count": 1,
+      "graphics": [],
+      "name": "ServiceFabricLocalClusterManager.exe",
+      "private": 7507968
+    },
+    {
+      "asked": 10256384,
+      "count": 2,
+      "graphics": [],
+      "name": "RuntimeBroker.exe",
+      "private": 7495680
+    },
+    {
+      "asked": 25059328,
+      "count": 1,
+      "graphics": [],
+      "name": "Runner.Listener.exe",
+      "private": 7188480
+    },
+    {
+      "asked": 54312960,
+      "count": 1,
+      "graphics": [],
+      "name": "hosted-compute-agent",
+      "private": 6750208
+    },
+    {
+      "asked": 7761920,
+      "count": 2,
+      "graphics": [],
+      "name": "fontdrvhost.exe",
+      "private": 6508544
+    },
+    {
+      "asked": 7249920,
+      "count": 1,
+      "graphics": [],
+      "name": "sihost.exe",
+      "private": 5644288
+    },
+    {
+      "asked": 6283264,
+      "count": 1,
+      "graphics": [],
+      "name": "spoolsv.exe",
+      "private": 4947968
+    },
+    {
+      "asked": 7004160,
+      "count": 1,
+      "graphics": [],
+      "name": "ShellHost.exe",
+      "private": 4878336
+    },
+    {
+      "asked": 7344128,
+      "count": 1,
+      "graphics": [],
+      "name": "ctfmon.exe",
+      "private": 4866048
+    },
+    {
+      "asked": 5402624,
+      "count": 1,
+      "graphics": [],
+      "name": "services.exe",
+      "private": 4608000
+    },
+    {
+      "asked": 6512640,
+      "count": 1,
+      "graphics": [],
+      "name": "wslservice.exe",
+      "private": 4423680
+    },
+    {
+      "asked": 5324800,
+      "count": 1,
+      "graphics": [],
+      "name": "MoUsoCoreWorker.exe",
+      "private": 4124672
+    },
+    {
+      "asked": 5394432,
+      "count": 4,
+      "graphics": [],
+      "name": "conhost.exe",
+      "private": 3792896
+    },
+    {
+      "asked": 6377472,
+      "count": 1,
+      "graphics": [],
+      "name": "mqsvc.exe",
+      "private": 3502080
+    },
+    {
+      "asked": 5160960,
+      "count": 2,
+      "graphics": [
+        {
+          "bytes": 8192,
+          "card": "luid_0x00000000_0x00005C38_phys_0"
+        }
+      ],
+      "name": "csrss.exe",
+      "private": 3235840
+    },
+    {
+      "asked": 4071424,
+      "count": 1,
+      "graphics": [],
+      "name": "AzureArcSysTray.exe",
+      "private": 2965504
+    },
+    {
+      "asked": 3518464,
+      "count": 1,
+      "graphics": [],
+      "name": "msdtc.exe",
+      "private": 2686976
+    },
+    {
+      "asked": 3624960,
+      "count": 1,
+      "graphics": [],
+      "name": "LightDesktop.exe",
+      "private": 2514944
+    },
+    {
+      "asked": 2723840,
+      "count": 1,
+      "graphics": [],
+      "name": "OpenConsole.exe",
+      "private": 2002944
+    },
+    {
+      "asked": 2314240,
+      "count": 1,
+      "graphics": [],
+      "name": "sshd.exe",
+      "private": 1794048
+    },
+    {
+      "asked": 2908160,
+      "count": 1,
+      "graphics": [],
+      "name": "winlogon.exe",
+      "private": 1654784
+    },
+    {
+      "asked": 2162688,
+      "count": 1,
+      "graphics": [],
+      "name": "smartscreen.exe",
+      "private": 1605632
+    },
+    {
+      "asked": 2228224,
+      "count": 1,
+      "graphics": [],
+      "name": "vmcompute.exe",
+      "private": 1605632
+    },
+    {
+      "asked": 2084864,
+      "count": 1,
+      "graphics": [],
+      "name": "WmiApSrv.exe",
+      "private": 1597440
+    },
+    {
+      "asked": 2134016,
+      "count": 1,
+      "graphics": [],
+      "name": "dllhost.exe",
+      "private": 1499136
+    },
+    {
+      "asked": 1810432,
+      "count": 1,
+      "graphics": [],
+      "name": "UserOOBEBroker.exe",
+      "private": 1368064
+    },
+    {
+      "asked": 2048000,
+      "count": 1,
+      "graphics": [],
+      "name": "sqlwriter.exe",
+      "private": 1363968
+    },
+    {
+      "asked": 1847296,
+      "count": 1,
+      "graphics": [],
+      "name": "wininit.exe",
+      "private": 1277952
+    },
+    {
+      "asked": 1355776,
+      "count": 1,
+      "graphics": [],
+      "name": "DefenderAiPlatformHost.exe",
+      "private": 1007616
+    },
+    {
+      "asked": 1273856,
+      "count": 1,
+      "graphics": [],
+      "name": "DefenderSessionHelper.exe",
+      "private": 856064
+    },
+    {
+      "asked": 1159168,
+      "count": 1,
+      "graphics": [],
+      "name": "LsaIso.exe",
+      "private": 741376
+    },
+    {
+      "asked": 1183744,
+      "count": 1,
+      "graphics": [],
+      "name": "WaSecAgentProv.exe",
+      "private": 733184
+    },
+    {
+      "asked": 1241088,
+      "count": 1,
+      "graphics": [],
+      "name": "smss.exe",
+      "private": 339968
+    }
+  ],
+  "programs_ms": 307,
+  "score": null,
+  "sections": {
+    "Apps de fábrica": [],
+    "Arranque": [],
+    "Limpieza": [],
+    "Privacidad": [],
+    "Windows": []
+  },
+  "steps": []
+}

@@ -1,0 +1,1 @@
+using System.Windows.Forms; static class V { [System.STAThread] static void Main(string[] a) { var f = new Form { Text = a.Length > 0 ? a[0] : "Texto de prueba", StartPosition = FormStartPosition.Manual, Left = a.Length > 0 ? 500 : 300, Top = 200, Width = 800, Height = 500 }; f.Controls.Add(new TextBox { Multiline = true, Dock = DockStyle.Fill }); Application.Run(f); } }

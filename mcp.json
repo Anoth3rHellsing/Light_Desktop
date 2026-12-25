@@ -1,0 +1,322 @@
+{
+  "call": {
+    "id": 3,
+    "jsonrpc": "2.0",
+    "result": {
+      "content": [
+        {
+          "text": "Widget 'ci-mcp' publicado en el escritorio.",
+          "type": "text"
+        }
+      ],
+      "isError": false
+    }
+  },
+  "initialize": {
+    "id": 1,
+    "jsonrpc": "2.0",
+    "result": {
+      "capabilities": {
+        "tools": {
+          "listChanged": false
+        }
+      },
+      "instructions": "LightDesktop es el escritorio del usuario. Usa widget_set para que vea el progreso de tareas largas, notify para avisarle al terminar y apps_list/app_set_category para ordenar sus aplicaciones.",
+      "protocolVersion": "2025-06-18",
+      "serverInfo": {
+        "name": "lightdesktop",
+        "title": "LightDesktop",
+        "version": "0.2.569"
+      }
+    }
+  },
+  "tools": {
+    "id": 2,
+    "jsonrpc": "2.0",
+    "result": {
+      "tools": [
+        {
+          "description": "Muestra o actualiza un widget en el escritorio de LightDesktop. Úsalo para enseñar al usuario el progreso de una tarea larga, una lista de tareas, una métrica o una nota. Llamar otra vez con el mismo id lo actualiza.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "Identificador estable del widget (p. ej. 'build-api').",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Si se omite se deduce de los campos enviados.",
+                "enum": [
+                  "tasks",
+                  "progress",
+                  "metric",
+                  "text"
+                ],
+                "type": "string"
+              },
+              "progress": {
+                "description": "Avance de 0 a 1 (o de 0 a 100).",
+                "type": "number"
+              },
+              "source": {
+                "description": "Quién lo publica (p. ej. 'Claude Code', 'CI').",
+                "type": "string"
+              },
+              "tasks": {
+                "description": "Lista de tareas. Cada elemento es un texto o un objeto {title, status, detail}.",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": "pending in_progress completed failed",
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "title"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              "text": {
+                "description": "Texto libre (máx. 600 caracteres).",
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "ttl_seconds": {
+                "description": "El widget desaparece solo pasado este tiempo.",
+                "type": "integer"
+              },
+              "unit": {
+                "type": "string"
+              },
+              "value": {
+                "description": "Valor grande para kind=metric.",
+                "type": [
+                  "string",
+                  "number"
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "widget_set",
+          "title": "Crear o actualizar un widget"
+        },
+        {
+          "description": "Elimina un widget del escritorio por su id.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "widget_remove",
+          "title": "Quitar un widget"
+        },
+        {
+          "description": "Devuelve los widgets publicados y las sesiones de agentes que LightDesktop está mostrando.",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          },
+          "name": "widget_list",
+          "title": "Listar widgets y sesiones"
+        },
+        {
+          "description": "Muestra un aviso breve en una esquina de la pantalla, por encima de las ventanas (por ejemplo, al terminar una tarea larga). Con un juego o un vídeo a pantalla completa espera a que termine.",
+          "inputSchema": {
+            "properties": {
+              "level": {
+                "enum": [
+                  "info",
+                  "success",
+                  "warning",
+                  "error"
+                ],
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "open": {
+                "description": "Pestaña del Director que se abre al pulsarlo (opcional).",
+                "enum": [
+                  "director",
+                  "library",
+                  "agents",
+                  "device",
+                  "optimize",
+                  "settings"
+                ],
+                "type": "string"
+              },
+              "seconds": {
+                "description": "Duración en pantalla (2-60, por defecto 8).",
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "type": "object"
+          },
+          "name": "notify",
+          "title": "Aviso en pantalla"
+        },
+        {
+          "description": "CPU, memoria, discos, batería, salud del dispositivo y uso de hoy.",
+          "inputSchema": {
+            "properties": {},
+            "type": "object"
+          },
+          "name": "system_status",
+          "title": "Estado del equipo"
+        },
+        {
+          "description": "Lista las aplicaciones detectadas en el equipo con su categoría. Se puede filtrar por categoría o por texto.",
+          "inputSchema": {
+            "properties": {
+              "category": {
+                "enum": [
+                  "work",
+                  "productivity",
+                  "ai",
+                  "dev",
+                  "games",
+                  "creative",
+                  "internet",
+                  "system",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "limit": {
+                "description": "Máximo de resultados (por defecto 200).",
+                "type": "integer"
+              },
+              "query": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "name": "apps_list",
+          "title": "Aplicaciones instaladas"
+        },
+        {
+          "description": "Mueve una aplicación a otra categoría del lanzador. Sirve para ordenar lo que la clasificación automática dejó en 'Otros'.",
+          "inputSchema": {
+            "properties": {
+              "app": {
+                "description": "Id o nombre de la aplicación.",
+                "type": "string"
+              },
+              "category": {
+                "enum": [
+                  "work",
+                  "productivity",
+                  "ai",
+                  "dev",
+                  "games",
+                  "creative",
+                  "internet",
+                  "system",
+                  "other"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "category"
+            ],
+            "type": "object"
+          },
+          "name": "app_set_category",
+          "title": "Reclasificar una aplicación"
+        },
+        {
+          "description": "Abre una aplicación del catálogo. Solo funciona si el usuario lo ha permitido en Ajustes > MCP.",
+          "inputSchema": {
+            "properties": {
+              "app": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app"
+            ],
+            "type": "object"
+          },
+          "name": "app_launch",
+          "title": "Abrir una aplicación"
+        },
+        {
+          "description": "Cambia el estilo del fondo dinámico y/o el color de acento. 'solstice' es un reloj de sol con la hora, 'planets' un planetario con lo que más se usa hoy, 'city' una ciudad que se enciende con la carga y los agentes, 'fold' papel plegado y 'terrain' un relieve.",
+          "inputSchema": {
+            "properties": {
+              "accent": {
+                "enum": [
+                  "lumen",
+                  "amber",
+                  "violet",
+                  "coral",
+                  "ice"
+                ],
+                "type": "string"
+              },
+              "style": {
+                "enum": [
+                  "aurora",
+                  "constellation",
+                  "waves",
+                  "grid",
+                  "terrain",
+                  "solstice",
+                  "planets",
+                  "city",
+                  "fold",
+                  "static",
+                  "image"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "name": "wallpaper_set",
+          "title": "Cambiar el fondo"
+        }
+      ]
+    }
+  }
+}

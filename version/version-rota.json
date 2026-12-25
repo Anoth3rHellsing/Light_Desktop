@@ -1,0 +1,8 @@
+{
+  "checked": "2026-12-25T20:09:28.081805700+00:00",
+  "current": "0.2.569",
+  "error": "la versión descargada no se abre en este equipo (This version of %1 is not compatible with the version of Windows you're running. Check your computer's system information and then contact the software publisher. (os error 216))",
+  "latest": "98.0.0",
+  "needs_token": false,
+  "state": "failed"
+}

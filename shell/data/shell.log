@@ -1,0 +1,12 @@
+1798229219 [9932] prueba: pedida desde Ajustes
+1798229220 [9716] prueba: Explorer cerrado; arranca LightDesktop en su lugar
+1798229220 [6492] arranque: intento 1 (de prueba)
+1798229220 [6492] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798229238 [6492] fin de la sesión: todo guardado en 2 ms
+1798229248 [1492] guardián: salida voluntaria; Explorer arrancado: true
+1798229249 [1492] guardián: fin de la prueba; LightDesktop abierto encima: true
+1798229254 [5036] prueba: Explorer cerrado; arranca LightDesktop en su lugar
+1798229254 [8648] arranque: intento 1 (de prueba)
+1798229254 [8648] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798229261 [8996] guardián: caída durante la prueba; Explorer de vuelta por Windows: true
+1798229261 [8996] guardián: fin de la prueba; LightDesktop abierto encima: true

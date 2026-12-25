@@ -1,0 +1,14 @@
+{
+  "hits": [
+    {
+      "detail": "",
+      "kind": "Ajustes de Windows",
+      "target": "ms-settings:display",
+      "title": "Pantalla"
+    }
+  ],
+  "index": false,
+  "index_error": "el índice de Windows no responde: 0x80020009",
+  "ms": 279,
+  "query": "resolucion"
+}
