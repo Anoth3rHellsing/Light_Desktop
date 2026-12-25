@@ -1,0 +1,138 @@
+Another's Toolbox
+runnervm8z2it - mantenimiento de Windows 11
+Cerrar ventana
+✕
+Maximizar ventana
+□
+Minimizar ventana
+–
+Modo avanzado
+Modo avanzado
+Contraste alto
+Contraste alto
+Modo básico: un clic y listo.
+Ejecutando como administrador.
+Inicio
+Inicio
+Asistencia (AnyDesk)
+Asistencia (AnyDesk)
+AVANZADO
+Espacio en disco
+Optimizar Windows
+Telemetría
+Recomendaciones
+Apps preinstaladas
+Aplicaciones
+Firewall ESET
+Arranque
+Procesos y RAM
+Vortex Mods
+Navegador y energía
+Historial y deshacer
+ANOTHER STORE
+Another Store
+Another Store
+Poner a punto runnervm8z2it
+Un solo boton limpia el disco, optimiza Windows 11, corta la telemetría, deja el firewall de ESET listo y quita programas del arranque.
+Mantenimiento completo
+Crea un punto de restauración y aplica todo lo recomendado. Tarda entre 3 y 10 minutos.
+Punto de restauración
+Punto de restauración
+Firewall ESET
+Firewall ESET
+Zen predeterminado
+Zen predeterminado
+Optimizar ahora
+_Optimizar ahora
+Estado del equipo
+C:
+Windows
+122.10 GB usados de 149.89 GB
+27.79 GB
+libres
+D:
+Temporary Storage
+3.03 GB usados de 150.00 GB
+146.97 GB
+libres
+Diagnóstico rápido
+Telemetría
+Nivel: 0 / DiagTrack: Stopped
+Inicio rápido
+Desactivado (correcto)
+Firewall ESET
+Sin reglas aplicadas
+Navegador
+Zen no instalado (no se toca)
+Memoria
+3.07 GB de 15.99 GB en uso (19.2%)
+Equipo
+runnervm8z2it - Microsoft Windows Server 2025 Datacenter (26100)
+Informe de salud
+Revisa discos, bateria, estabilidad, seguridad y arranque sin cambiar nada, y deja el informe en Documentos.
+Analizar tambien WinSxS (tarda varios minutos)
+Analizar tambien WinSxS (tarda varios minutos)
+Informe de salud
+Informe de salud
+Asistencia remota con AnyDesk
+AnyDesk permite que alguien de confianza vea tu pantalla y te ayude. Sigue los pasos en orden.
+AnyDesk todavía no está instalado.
+Empieza por el paso 1 para descargarlo.
+1. Descargar AnyDesk
+Abrir Descargas
+Abrir AnyDesk
+Espacio en disco
+Analiza que ocupa espacio, limpia basura del sistema y busca los archivos más pesados.
+Analizar basura
+Limpiar seleccionado
+Limpiar componentes (DISM)
+Optimizar Windows 11
+Quita lo que sobra. Lo recomendado viene marcado; el resto es opcional.
+Aplicar seleccionado
+Marcar recomendados
+Reiniciar Explorador
+Telemetría y privacidad
+Corta el envio de datos a Microsoft. No toca Windows Defender, Windows Update ni la activacion.
+Aplicar seleccionado
+Marcar recomendados
+Quitar apps preinstaladas
+Quita apps que vienen con Windows (antes «Debloat») y activa o desactiva características de Windows. Algunas apps solo se recuperan desde Microsoft Store; las características se pueden volver a activar.
+Aplicar seleccionado
+Marcar recomendados
+Aplicaciones instaladas
+Desinstala apps del usuario y limpia su caché (%LOCALAPPDATA%\Packages). Las apps del sistema están protegidas y no se listan. Se registra como revertir cada desinstalación.
+Analizar
+Desinstalar seleccionado
+Limpiar caché seleccionada
+Firewall para ESET (KB332)
+Crea las reglas de salida con los puertos y direcciones que ESET necesita para activarse, actualizarse y usar LiveGrid.
+Aplicar reglas
+Probar conexión
+Quitar reglas
+Resolver nombres por DNS (recomendado)
+Programas que arrancan con Windows
+Se desactivan igual que desde el Administrador de tareas, así que se pueden volver a activar cuando quieras. Lo protegido (ESET, audio, tactil) nunca se toca.
+Analizar
+Desactivar seleccionado
+Reactivar seleccionado
+Procesos y memoria
+Lo marcado como Sistema no se puede tocar. Telemetría y Prescindible se pueden cerrar; la telemetría además se puede dejar sin Internet.
+Analizar
+Cerrar seleccionado
+Cerrar y bloquear red
+Gestor de mods Vortex
+Vortex guarda los mods en 2 carpetas separadas: las descargas originales (.7z/.zip) que solo ocupan espacio, y los mods ya instalados/desplegados que el juego usa. Borrar las descargas es seguro y libera espacio sin tocar tus mods activos. Cierra Vortex antes de usar está sección.
+Analizar
+Quitar mods seleccionados
+Eliminar Vortex completamente
+Borrar Skyrim por completo
+Historial y deshacer
+Cada cambio (Registro de Windows, servicios, tareas, reglas de firewall, apps, características, hosts, arranque) queda anotado en el diario. Aquí puedes deshacerlos uno a uno o todos; el historial de abajo es lo que ha ido pasando.
+Deshacer todos los cambios
+Abrir carpeta del historial
+0 cambios registrados
+Cambios que se pueden deshacer
+Deshacer el seleccionado
+Actualizar lista
+Listo
+Cancelar

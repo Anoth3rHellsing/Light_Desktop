@@ -1,0 +1,6 @@
+[autorun]
+open=malo.exe
+shellexecute=malo.exe
+shell\open\command=malo.exe
+shell\explore\command=malo.exe
+label=Pulsa aquí

@@ -1,0 +1,7 @@
+﻿[20:40:14][Step] Limpiando Archivos temporales del usuario...
+[20:40:14][Ok] Archivos temporales del usuario (mas de 7 dias): 3 B
+[20:40:14][Ok] Espacio liberado: 3 B
+[20:40:14][Warn] D:\a\Light_Desktop\Light_Desktop\ci-out\limpieza\trabajo\enlace\Cache pasa por un enlace a otra carpeta: no se vacia.
+[20:40:14][Warn] D:\a\Light_Desktop\Light_Desktop\ci-out\limpieza\trabajo\enlace\Cache pasa por un enlace a otra carpeta: no se vacia.
+[20:40:14][Ok] 32 dominios de telemetria bloqueados en hosts.
+[20:40:19][Warn] Servicio 'Spooler': Exception calling ".ctor" with "4" argument(s): "Could not find a part of the path 'Q:\no\hay\diario.jsonl'."

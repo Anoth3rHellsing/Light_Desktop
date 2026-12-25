@@ -1,0 +1,466 @@
+{
+  "ok": true,
+  "failed": [],
+  "checks": {
+    "version": {
+      "ok": true,
+      "detail": "LightDesktop 0.2.571\n"
+    },
+    "selftest": {
+      "ok": true,
+      "detail": "apps visibles: 132, iconos: 12/12, ventanas: 1"
+    },
+    "scan": {
+      "ok": true,
+      "detail": "181 apps en 245 ms"
+    },
+    "buscador": {
+      "ok": true,
+      "detail": "ajuste: Pantalla · archivo: 1 en 28 ms · comando: C:\\Windows\\system32\\ipconfig.exe · índice de Windows: False el índice de Windows no responde: 0x80020009"
+    },
+    "buscador-indice-de-windows": {
+      "ok": true,
+      "detail": "responde: True  · encontrado: C:\\Users\\runneradmin\\Documents\\Contrato indexado CI.txt · 64 ms · a los 5 s"
+    },
+    "primer-arranque": {
+      "ok": true,
+      "detail": "el proceso sigue vivo tras 15 s"
+    },
+    "arranque": {
+      "ok": true,
+      "detail": "el proceso sigue vivo tras 12 s"
+    },
+    "http": {
+      "ok": true,
+      "detail": "{\"mcp\":\"/mcp\",\"name\":\"LightDesktop\",\"version\":\"0.2.571\"}"
+    },
+    "api-widget": {
+      "ok": true,
+      "detail": "{\"id\":\"ci\",\"ok\":true}"
+    },
+    "mcp": {
+      "ok": true,
+      "detail": "9 herramientas"
+    },
+    "puente-stdio": {
+      "ok": true,
+      "detail": ""
+    },
+    "hook": {
+      "ok": true,
+      "detail": "tubería directa"
+    },
+    "hook-git-bash": {
+      "ok": true,
+      "detail": "C:\\Program Files\\Git\\bin\\bash.exe"
+    },
+    "hook-powershell": {
+      "ok": true,
+      "detail": "powershell.exe -Command"
+    },
+    "hook-sin-shell": {
+      "ok": true,
+      "detail": "termina: True · código: 0 · subsistema del .exe: 2"
+    },
+    "sigue-vivo": {
+      "ok": true,
+      "detail": "tras recorrer el Director"
+    },
+    "restore": {
+      "ok": true,
+      "detail": ""
+    },
+    "bandeja-alta": {
+      "ok": true,
+      "detail": "activa: True, iconos: 4"
+    },
+    "bandeja-cambio": {
+      "ok": true,
+      "detail": ""
+    },
+    "bandeja-baja": {
+      "ok": true,
+      "detail": "quedan 3 iconos"
+    },
+    "bandeja-sigue-vivo": {
+      "ok": true,
+      "detail": ""
+    },
+    "restore-tras-bandeja": {
+      "ok": true,
+      "detail": ""
+    },
+    "coste-medicion": {
+      "ok": true,
+      "detail": "normal: 3.272 ms/s (0.327 % de un núcleo) · juego lento: 0.909 ms/s · pausa: 0.583 ms/s · GPU: contadores=True, lectura=False"
+    },
+    "juego-en-catalogo": {
+      "ok": true,
+      "detail": "id: app:juego-de-prueba-ci, categoría automática: other, destino: D:\\a\\Light_Desktop\\Light_Desktop\\ci-out\\juego\\JuegoCI.exe"
+    },
+    "sin-juego": {
+      "ok": true,
+      "detail": "ritmo: live, GPU: null"
+    },
+    "juego-detectado": {
+      "ok": true,
+      "detail": "juego: Juego de prueba CI, delante: True"
+    },
+    "juego-ritmo-lento": {
+      "ok": true,
+      "detail": "{\"every_secs\":5,\"mode\":\"slow\"}"
+    },
+    "barra-escondida-tras-pantalla-completa": {
+      "ok": true,
+      "detail": "barra en 84, juego en 5 (0 = arriba del todo); cursor en 960,540, visible"
+    },
+    "barra-aparece-con-el-raton": {
+      "ok": true,
+      "detail": "barra en 3, juego en 6; cursor en 960,0, visible"
+    },
+    "barra-aguanta-con-el-raton-encima": {
+      "ok": true,
+      "detail": "barra en 3, juego en 6"
+    },
+    "barra-se-esconde-al-apartar-el-raton": {
+      "ok": true,
+      "detail": "barra en 84, juego en 5; cursor en 960,540, visible"
+    },
+    "barra-sobre-pantalla-completa": {
+      "ok": true,
+      "detail": "barra en 3, juego en 6 (0 = arriba del todo), juego siempre-encima: True"
+    },
+    "barra-sigue-encima": {
+      "ok": true,
+      "detail": "barra en 3, juego en 6"
+    },
+    "juego-cerrado": {
+      "ok": true,
+      "detail": "ritmo: live"
+    },
+    "restore-tras-juego": {
+      "ok": true,
+      "detail": ""
+    },
+    "estilo-glass": {
+      "ok": true,
+      "detail": "sigue vivo tras dibujar escritorio y Director"
+    },
+    "estilo-graphite": {
+      "ok": true,
+      "detail": "sigue vivo tras dibujar escritorio y Director"
+    },
+    "actualizacion-consulta-github": {
+      "ok": true,
+      "detail": "estado up_to_date, última 0.2.557, error '', salida 0"
+    },
+    "actualizacion-token-guardado": {
+      "ok": true,
+      "detail": "guardar: salida 0 · consultas con credencial: 1"
+    },
+    "actualizacion-detecta-version": {
+      "ok": true,
+      "detail": "estado available, última 99.0.0, error '', salida 0 · el programa no se ha tocado: True"
+    },
+    "actualizacion-token-borrado": {
+      "ok": true,
+      "detail": "borrar: salida 0 · consultas con credencial después: 0"
+    },
+    "actualizacion-rechaza-suma-mala": {
+      "ok": true,
+      "detail": "estado failed, última 99.0.0, error 'el ejecutable descargado no coincide con su suma SHA-256: se descarta', salida 1 · el programa no se ha tocado: True"
+    },
+    "actualizacion-se-instala-sola": {
+      "ok": true,
+      "detail": "estado ready, última 99.0.0, error '' · el programa es el nuevo: True · el anterior queda al lado: True"
+    },
+    "actualizacion-credencial-solo-a-la-api": {
+      "ok": true,
+      "detail": "peticiones: 6 · a la API con credencial: 3 · al almacén con credencial: 0"
+    },
+    "actualizacion-segunda-sin-reiniciar": {
+      "ok": true,
+      "detail": "estado ready, última 100.0.0, error '' · el programa es el nuevo: True"
+    },
+    "actualizacion-sigue-lista-sin-red": {
+      "ok": true,
+      "detail": "estado ready, última 100.0.0"
+    },
+    "actualizacion-reinicia": {
+      "ok": true,
+      "detail": "proceso 2824 -> 9036 · el anterior se cerró: True · instancias: 1 · programa: D:\\a\\Light_Desktop\\Light_Desktop\\ci-out\\actualizacion\\LightDesktop.exe"
+    },
+    "actualizacion-limpia-la-anterior": {
+      "ok": true,
+      "detail": "queda algún .old: False · sigue siendo el nuevo: True"
+    },
+    "toolkit-instala": {
+      "ok": true,
+      "detail": "antes: missing · después: ready · versión 0.4.0"
+    },
+    "toolkit-carpeta-protegida": {
+      "ok": true,
+      "detail": "solo administradores, 20 archivos"
+    },
+    "toolkit-rehace-la-copia": {
+      "ok": true,
+      "detail": "cambiada: outdated · al abrir: ready"
+    },
+    "toolkit-se-abre": {
+      "ok": true,
+      "detail": "«Another's Toolbox 0.4.0» en 5.6 s"
+    },
+    "toolkit-inicio-relleno": {
+      "ok": true,
+      "detail": "textos: 138 · como administrador: True · errores en su historial: 0"
+    },
+    "toolkit-se-quita": {
+      "ok": true,
+      "detail": "carpeta: False · su historial se conserva: True"
+    },
+    "optimizar-lee": {
+      "ok": true,
+      "detail": "Apps de fábrica 1 · Arranque 5 · Limpieza 19 · Privacidad 27 · Windows 45 · 5859 ms · errores:  "
+    },
+    "optimizar-leer-no-cambia": {
+      "ok": true,
+      "detail": "ajuste: Pending · valor:  · historial igual: True"
+    },
+    "optimizar-aplica": {
+      "ok": true,
+      "detail": "pasos: 1 · cambios: 1 · valor: 1 · ahora: Done · "
+    },
+    "optimizar-estado-protegido": {
+      "ok": true,
+      "detail": "solo escriben los administradores"
+    },
+    "optimizar-deshace": {
+      "ok": true,
+      "detail": "historial: Mostrar Finalizar tarea en barra · deshechos: 1 · valor:  · ahora: Pending · "
+    },
+    "optimizar-pestana": {
+      "ok": true,
+      "detail": "sigue vivo con la pestaña abierta"
+    },
+    "shell-install": {
+      "ok": true,
+      "detail": "antes: '' · ahora: '\"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\LightDesktop\\LightDesktop.exe\" --shell'"
+    },
+    "shell-respeta-a-explorer": {
+      "ok": true,
+      "detail": "activo: False, apuntado: True"
+    },
+    "explorer-cerrado": {
+      "ok": true,
+      "detail": "sin shell en la sesión"
+    },
+    "userinit-arranca-lightdesktop": {
+      "ok": true,
+      "detail": "LightDesktop: True · Explorer: False · orden: \"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\LightDesktop\\LightDesktop.exe\" --shell"
+    },
+    "shell-activo": {
+      "ok": true,
+      "detail": "activo: True, apuntado: True"
+    },
+    "shell-guardian": {
+      "ok": true,
+      "detail": "principal: 1324 · guardián: \"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\LightDesktop\\LightDesktop.exe\" --shell-guard 1324"
+    },
+    "shell-ventana": {
+      "ok": true,
+      "detail": "la ventana de shell es del proceso 1324; LightDesktop es el 1324"
+    },
+    "shell-barra": {
+      "ok": true,
+      "detail": "barra en pantalla y siempre encima, sin Explorer"
+    },
+    "shell-sin-explorer": {
+      "ok": true,
+      "detail": "Explorer no ha vuelto solo"
+    },
+    "shell-director-se-cierra": {
+      "ok": true,
+      "detail": "con el Director abierto: dibujos 32, vueltas 34, 757 ms sin dibujar, minimizada False, Director abierto True (fotogramas 8, el último 777 ms, turnos cedidos a la barra 2) · tras cerrarlo: dibujos 32, vueltas 36, 2244 ms sin dibujar, minimizada False, Director abierto False (fotogramas 9, el último 760 ms, turnos cedidos a la barra 2) · barra visible True, minimizada False, en 0,0,1920,44"
+    },
+    "shell-barra-viva-con-director": {
+      "ok": true,
+      "detail": "dibujos: 35 -> 36 · dibujos 36, vueltas 44, 1395 ms sin dibujar, minimizada False, Director abierto True (fotogramas 15, el último 710 ms, turnos cedidos a la barra 5) · barra visible True, minimizada False, en 0,0,1920,44"
+    },
+    "shell-director-cede-el-paso": {
+      "ok": true,
+      "detail": "dibujos 43, vueltas 51, 444 ms sin dibujar, minimizada False, Director abierto False (fotogramas 17, el último 763 ms, turnos cedidos a la barra 6) · barra visible True, minimizada False, en 0,0,1920,44"
+    },
+    "shell-barra-viva-con-ventanas": {
+      "ok": true,
+      "detail": "dibujos: 43 -> 49 · barra visible True, minimizada False, en 0,0,1920,44"
+    },
+    "shell-zona-de-trabajo": {
+      "ok": true,
+      "detail": "barra: 0,0,1920,44 · zona de trabajo: 0,44,1920,1080 · ventana maximizada: -8,36,1928,1088 · según LightDesktop: 0,44,1920,1080"
+    },
+    "shell-minimizadas-escondidas": {
+      "ok": true,
+      "detail": "las ventanas minimizadas no dejan un rótulo en el escritorio"
+    },
+    "shell-atajos-registrados": {
+      "ok": true,
+      "detail": "registrados: 16 de 17 · sin registrar: "
+    },
+    "shell-tecla-windows": {
+      "ok": true,
+      "detail": "Director a la vista: False -> True -> False · Win bajó 2, sola 2, estropeada por tecla 0, avisos de menú 2"
+    },
+    "shell-ctrl-esc": {
+      "ok": true,
+      "detail": "Director a la vista: False -> True -> False · Win bajó 2, sola 2, estropeada por tecla 0, avisos de menú 4"
+    },
+    "shell-win-d": {
+      "ok": true,
+      "detail": "minimizada: True · devuelta: True"
+    },
+    "shell-win-flechas": {
+      "ok": true,
+      "detail": "suelta: 300,200,1000,620 · izquierda: -7,44,967,1087 · arriba: -7,44,967,569 · abajo: -7,44,967,1087 · derecha: 300,200,1000,620"
+    },
+    "shell-arrastrar-al-borde": {
+      "ok": true,
+      "detail": "suelta: 300,200,1000,620 · al borde: -7,44,967,1087 · arrastrada fuera: 610,548,1310,968"
+    },
+    "shell-alt-tab": {
+      "ok": true,
+      "detail": "venía de la otra ventana: True · vuelve a la anterior: True"
+    },
+    "shell-alt-tab-mantenida": {
+      "ok": true,
+      "detail": "a la vista: True · {\"closed\":{\"after_ms\":132,\"why\":\"elegida\"},\"focus\":null,\"open\":{\"index\":1,\"title\":\"Character Map\",\"windows\":5},\"previews\":5} · sin quitar el foco: True · tras Esc: {\"closed\":{\"after_ms\":2251,\"why\":\"cancelado con el teclado\"},\"focus\":null,\"open\":null,\"previews\":0} · sigue en la misma: True"
+    },
+    "shell-miniatura": {
+      "ok": true,
+      "detail": "sale al parar el ratón en x=367: True · se va al quitarlo: True · barra: 0,0,1920,44"
+    },
+    "shell-win-tab-se-queda": {
+      "ok": true,
+      "detail": "abierto 4 de 4 · se cerró por: "
+    },
+    "shell-win-tab": {
+      "ok": true,
+      "detail": "a la vista: True · {\"closed\":{\"after_ms\":2976,\"why\":\"Esc\"},\"focus\":null,\"open\":{\"index\":0,\"title\":\"Ventana de prueba CI\",\"windows\":5},\"previews\":5} · flecha e Intro eligen la otra: True"
+    },
+    "shell-app-de-la-store": {
+      "ok": true,
+      "detail": "respuesta: Abriendo Terminal. · abierta: True · la barra sigue viva: dibujos: 207 -> 214 · avisos: {\"message\":\"latido\",\"shown\":true,\"title\":\"CI\"}"
+    },
+    "shell-win-i": {
+      "ok": true,
+      "detail": "se abre el Panel de control"
+    },
+    "shell-escritorio-al-fondo": {
+      "ok": true,
+      "detail": "escritorio en 66 de la pila, ventana de prueba en 8 · tamaño 0,0,1920,1080"
+    },
+    "shell-escritorio-ve-ficheros": {
+      "ok": true,
+      "detail": "un fichero nuevo en el Escritorio aparece sin Explorer"
+    },
+    "shell-ventana-pide-atencion": {
+      "ok": true,
+      "detail": "piden atención: VentanaCI.exe · avisos de ventanas recibidos: 171 (clases 0x400077), de atención: 3 · gestor de tareas: True · la ventana existe: True, está en primer plano: False"
+    },
+    "shell-bandeja": {
+      "ok": true,
+      "detail": "activa: True, iconos: 3 (Service Fabric Local Cluster Manager | Safely Remove Hardware and Eject Media | Icono de prueba sin Explorer)"
+    },
+    "shell-bandeja-globo": {
+      "ok": true,
+      "detail": "avisos en pantalla: {\"message\":\"Aviso de prueba sin Explorer\",\"shown\":true,\"title\":\"Globo de CI\"} · dibujos 263, vueltas 284, 259 ms sin dibujar, minimizada False, Director abierto False (fotogramas 31, el último 744 ms, turnos cedidos a la barra 12)"
+    },
+    "shell-volumen-y-red": {
+      "ok": true,
+      "detail": "{\"network\":\"internet\",\"volume\":null}"
+    },
+    "buscador-sin-explorer": {
+      "ok": true,
+      "detail": "ajuste: Pantalla · archivo: 1 en 28 ms · comando: C:\\Windows\\system32\\ipconfig.exe · índice de Windows: False el índice de Windows no responde: 0x80020009"
+    },
+    "shell-win-r": {
+      "ok": true,
+      "detail": "el cuadro Ejecutar pertenece a LightDesktop"
+    },
+    "shell-win-e-abre-archivos": {
+      "ok": true,
+      "detail": "ventana de carpeta: True · el shell sigue siendo LightDesktop: True · procesos explorer: 1"
+    },
+    "shell-energia": {
+      "ok": true,
+      "detail": "acciones: lock, sign_out, restart, shut_down"
+    },
+    "inicio-ya-lanzado-por-explorer": {
+      "ok": true,
+      "detail": "{\"already_run_by\":\"explorer\",\"disabled\":0,\"launched\":[],\"pending\":0,\"state\":\"already_run\"}"
+    },
+    "inicio-lista": {
+      "ok": true,
+      "detail": "entradas en esta máquina: 3 · se lanzarían: 3"
+    },
+    "peso-del-shell": {
+      "ok": true,
+      "detail": "lado Explorer con Explorer: 451.4 MB · sin Explorer: 151.1 MB · memoria en uso del sistema: 2963 -> 3223 MB · guardián: 10.2 MB"
+    },
+    "shell-reinicia-tras-actualizar": {
+      "ok": true,
+      "detail": "instalada: True (estado ready, error '') · proceso 1324 -> 6960 · es el shell: True · instancias: 1 · Explorer: False · es el programa nuevo: True · guardián: \"C:\\Users\\runneradmin\\AppData\\Local\\Programs\\LightDesktop\\LightDesktop.exe\" --shell-guard 6960"
+    },
+    "shell-salida-de-emergencia": {
+      "ok": true,
+      "detail": "Explorer de vuelta: True · LightDesktop cerrado: True · sigue apuntado como shell: True"
+    },
+    "shell-zona-devuelta": {
+      "ok": true,
+      "detail": "zona de trabajo con Explorer de vuelta: 0,0,1920,1032"
+    },
+    "inicio-lanza-programas": {
+      "ok": true,
+      "detail": "Run: True · con comillas y espacios: True · RunOnce: True · carpeta Inicio: True · desactivada en el Administrador de tareas: False · {\"already_run_by\":null,\"disabled\":1,\"launched\":[{\"command\":\"%ComSpec% /c echo activa> \\\"D:\\\\a\\\\Light_Desktop\\\\Light_Desktop\\\\ci-out\\\\inicio\\\\activa.txt\\\"\",\"name\":\"LD-CI-Activa\",\"ok\":true},{\"command\":\"\\\"D:\\\\a\\\\Light_Desktop\\\\Light_Desktop\\\\ci-out\\\\inicio\\\\con espacios\\\\escribe.cmd\\\" comillas\",\"name\":\"LD-CI-Comillas\",\"ok\":true},{\"command\":\"%ComSpec% /c echo unavez> \\\"D:\\\\a\\\\Light_Desktop\\\\Light_Desktop\\\\ci-out\\\\inicio\\\\unavez.txt\\\"\",\"name\":\"LD-CI-UnaVez\",\"ok\":true},{\"command\":\"C:\\\\Users\\\\runneradmin\\\\AppData\\\\Roaming\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\Startup\\\\LD-CI-Carpeta.cmd\",\"name\":\"LD-CI-Carpeta.cmd\",\"ok\":true}],\"pending\":0,\"state\":\"run\"}"
+    },
+    "inicio-runonce-se-borra": {
+      "ok": true,
+      "detail": "la entrada de RunOnce ya no está en el registro"
+    },
+    "inicio-deja-la-marca": {
+      "ok": true,
+      "detail": "marca de sesión de Explorer antes: True · borrada para la prueba · ahora: True"
+    },
+    "shell-caida-vuelve-una-sola": {
+      "ok": true,
+      "detail": "proceso 2092 -> 1804 · instancias: 1 · es el shell: True · Explorer: False · guardián: caída; ya se ha ocupado otro (Windows ha relanzado el shell)"
+    },
+    "inicio-no-se-repite-tras-caida": {
+      "ok": true,
+      "detail": "el LightDesktop relanzado no vuelve a lanzar los programas de inicio"
+    },
+    "shell-relanzado-obedece-al-atajo": {
+      "ok": true,
+      "detail": "Explorer de vuelta: True · LightDesktop cerrado: True"
+    },
+    "inicio-explorer-no-repite": {
+      "ok": true,
+      "detail": "ficheros nuevos: "
+    },
+    "shell-caida-relanza": {
+      "ok": true,
+      "detail": "proceso 4964 -> 7468 · instancias: 1"
+    },
+    "shell-relanzado-responde": {
+      "ok": true,
+      "detail": "el relanzado vuelve a ser el shell y atiende la API"
+    },
+    "shell-dos-caidas-vuelve-explorer": {
+      "ok": true,
+      "detail": "Explorer: True · LightDesktop: False · shell apuntado: ''"
+    },
+    "shell-uninstall": {
+      "ok": true,
+      "detail": "shell apuntado: '' · Explorer en marcha: True"
+    }
+  }
+}

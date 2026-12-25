@@ -1,0 +1,11 @@
+{
+  "keyboard": {
+    "clipboard_history": true
+  },
+  "apps": {
+    "pinned": [
+      "app:texto-ld"
+    ]
+  },
+  "first_run_done": true
+}

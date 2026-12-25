@@ -1,0 +1,250 @@
+{
+  "apps": {
+    "by_category": {
+      "ai": 0,
+      "creative": 2,
+      "dev": 42,
+      "games": 0,
+      "internet": 4,
+      "other": 26,
+      "productivity": 5,
+      "system": 52,
+      "work": 1
+    },
+    "sample": [
+      {
+        "category": "productivity",
+        "name": "7-Zip File Manager",
+        "source": "start_menu"
+      },
+      {
+        "category": "system",
+        "name": "Administrative Tools",
+        "source": "start_menu"
+      },
+      {
+        "category": "dev",
+        "name": "Anaconda PowerShell Prompt",
+        "source": "start_menu"
+      },
+      {
+        "category": "dev",
+        "name": "Anaconda Prompt",
+        "source": "start_menu"
+      },
+      {
+        "category": "other",
+        "name": "Application Stack Builder",
+        "source": "start_menu"
+      },
+      {
+        "category": "other",
+        "name": "Application Verifier (WOW)",
+        "source": "start_menu"
+      },
+      {
+        "category": "system",
+        "name": "Application Verifier (X64)",
+        "source": "start_menu"
+      },
+      {
+        "category": "other",
+        "name": "Azure Arc Setup",
+        "source": "start_menu"
+      },
+      {
+        "category": "other",
+        "name": "Azure Cosmos DB Emulator",
+        "source": "start_menu"
+      },
+      {
+        "category": "dev",
+        "name": "Blend for Visual Studio",
+        "source": "start_menu"
+      },
+      {
+        "category": "productivity",
+        "name": "Calculator",
+        "source": "start_menu"
+      },
+      {
+        "category": "system",
+        "name": "Character Map",
+        "source": "start_menu"
+      },
+      {
+        "category": "dev",
+        "name": "CMake (cmake-gui)",
+        "source": "start_menu"
+      },
+      {
+        "category": "dev",
+        "name": "Command Prompt",
+        "source": "start_menu"
+      },
+      {
+        "category": "system",
+        "name": "Component Services",
+        "source": "start_menu"
+      }
+    ],
+    "scan_ms": 235,
+    "total": 181,
+    "visible": 132
+  },
+  "battery": null,
+  "desktop_items": [
+    {
+      "group": "Accesos",
+      "name": "Firefox"
+    },
+    {
+      "group": "Accesos",
+      "name": "Google Chrome"
+    },
+    {
+      "group": "Accesos",
+      "name": "Microsoft Edge"
+    },
+    {
+      "group": "Accesos",
+      "name": "R 4.6.2"
+    }
+  ],
+  "failures": [],
+  "games": {
+    "clues": 0,
+    "open_now": []
+  },
+  "gpu": {
+    "counters": true,
+    "elapsed_ms": 1123,
+    "sample": null
+  },
+  "health": {
+    "battery_wear": null,
+    "pending_reboot": false,
+    "physical_disks": [
+      {
+        "health": "Healthy",
+        "media": "Unspecified",
+        "name": "Msft Virtual Disk",
+        "size": 161061273600
+      },
+      {
+        "health": "Healthy",
+        "media": "Unspecified",
+        "name": "Msft Virtual Disk",
+        "size": 161061273600
+      }
+    ],
+    "score": 100,
+    "verdict": "Excelente"
+  },
+  "icons": {
+    "ok": 12,
+    "sample": [
+      {
+        "app": "7-Zip File Manager",
+        "opaque_pixels": 1992,
+        "size": "64x64"
+      },
+      {
+        "app": "Administrative Tools",
+        "opaque_pixels": 2323,
+        "size": "64x64"
+      },
+      {
+        "app": "Anaconda PowerShell Prompt",
+        "opaque_pixels": 2849,
+        "size": "64x64"
+      },
+      {
+        "app": "Anaconda Prompt",
+        "opaque_pixels": 2846,
+        "size": "64x64"
+      },
+      {
+        "app": "Application Stack Builder",
+        "opaque_pixels": 2019,
+        "size": "64x64"
+      },
+      {
+        "app": "Application Verifier (WOW)",
+        "opaque_pixels": 3072,
+        "size": "64x64"
+      },
+      {
+        "app": "Application Verifier (X64)",
+        "opaque_pixels": 3072,
+        "size": "64x64"
+      },
+      {
+        "app": "Azure Arc Setup",
+        "opaque_pixels": 2307,
+        "size": "64x64"
+      },
+      {
+        "app": "Azure Cosmos DB Emulator",
+        "opaque_pixels": 2010,
+        "size": "64x64"
+      },
+      {
+        "app": "Blend for Visual Studio",
+        "opaque_pixels": 2280,
+        "size": "64x64"
+      },
+      {
+        "app": "Calculator",
+        "opaque_pixels": 2638,
+        "size": "64x64"
+      },
+      {
+        "app": "Character Map",
+        "opaque_pixels": 1825,
+        "size": "64x64"
+      }
+    ],
+    "tried": 12
+  },
+  "metrics": {
+    "cores": 4,
+    "cpu_percent": 21.025123596191406,
+    "mem_total": 17174360064,
+    "mem_used": 3063042048
+  },
+  "monitors": [
+    {
+      "height": 1080,
+      "name": "\\\\.\\DISPLAY1",
+      "primary": true,
+      "scale": 1.0,
+      "width": 1920,
+      "x": 0,
+      "y": 0
+    }
+  ],
+  "ok": true,
+  "screen": {
+    "height": 1080.0,
+    "scale": 1.0,
+    "width": 1920.0
+  },
+  "shell": {
+    "command": null,
+    "installed": false,
+    "session_has_shell": true
+  },
+  "version": "0.2.571",
+  "windows": {
+    "count": 1,
+    "foreground_exe": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.23.20211.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe",
+    "titles": [
+      {
+        "exe": "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.23.20211.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe",
+        "monitor": 0,
+        "title": "C:\\ProgramData\\GitHub\\HostedComputeAgent\\hosted-compute-agent"
+      }
+    ]
+  }
+}

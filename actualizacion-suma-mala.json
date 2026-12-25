@@ -1,0 +1,8 @@
+{
+  "checked": "2026-12-25T20:40:52.063454900+00:00",
+  "current": "0.2.571",
+  "error": "el ejecutable descargado no coincide con su suma SHA-256: se descarta",
+  "latest": "99.0.0",
+  "needs_token": false,
+  "state": "failed"
+}

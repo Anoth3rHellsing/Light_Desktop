@@ -1,0 +1,88 @@
+{
+  "first_run_done": true,
+  "news_seen": "",
+  "autostart": false,
+  "accent": "lumen",
+  "style": "lumen",
+  "motion": false,
+  "performance": {
+    "low_end": false,
+    "game_mode": "slow",
+    "game_interval_secs": 10,
+    "gpu": true
+  },
+  "bar": {
+    "enabled": true,
+    "position": "top",
+    "height": 44.0,
+    "hide_native_taskbar": true,
+    "show_metrics": true,
+    "show_media": true,
+    "own_panel": false,
+    "all_monitors": true,
+    "windows_per_monitor": true,
+    "same_app": "when_full",
+    "tray": false,
+    "on_fullscreen": "reveal",
+    "reveal_delay_ms": 250
+  },
+  "desktop": {
+    "enabled": true,
+    "wallpaper": "aurora",
+    "image_path": "",
+    "fps": 30,
+    "pause_when_covered": true,
+    "pause_on_battery": true,
+    "reactive": true,
+    "show_icons": true,
+    "show_bin": true,
+    "show_this_pc": false,
+    "widgets": {
+      "clock": true,
+      "system": true,
+      "storage": true,
+      "health": true,
+      "agents": true,
+      "usage": true,
+      "media": true
+    },
+    "all_monitors": true,
+    "content_monitor": 0
+  },
+  "mcp": {
+    "enabled": true,
+    "port": 47821,
+    "token": "",
+    "allow_launch": true,
+    "show_prompts": true
+  },
+  "apps": {
+    "overrides": {},
+    "hidden": [],
+    "favorites": [],
+    "pinned": [],
+    "launches": {
+      "app:feedback-hub": 1,
+      "app:settings": 1
+    },
+    "recent": [
+      "app:settings",
+      "app:feedback-hub"
+    ]
+  },
+  "shell": {
+    "startup_apps": true,
+    "win_keys": true,
+    "file_manager": "D:\\a\\Light_Desktop\\Light_Desktop\\ci-out\\shell\\Gestor.exe"
+  },
+  "keyboard": {
+    "off": [],
+    "win_opens_director": false,
+    "language_in_bar": false,
+    "clipboard_history": false
+  },
+  "update": {
+    "mode": "auto",
+    "check_hours": 6
+  }
+}

@@ -1,0 +1,4 @@
+guardados en el historial: 2
+acceso de escucha: Denied
+al pedirlo: Denied
+escucha: Access is denied. (Exception from HRESULT: 0x80070005 (E_ACCESSDENIED))

@@ -1,0 +1,9 @@
+{
+  "segundos_medidos": 10,
+  "cpu_segundos_sin_juego": 1.547,
+  "cpu_segundos_con_juego": 0.078,
+  "porcentaje_de_un_nucleo_sin_juego": 15.5,
+  "porcentaje_de_un_nucleo_con_juego": 0.8,
+  "memoria_mb": 117.1,
+  "nota": "Proceso completo (dibujo incluido) en una máquina virtual sin GPU: sirve para comparar los dos modos, no como cifra absoluta."
+}

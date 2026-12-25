@@ -1,0 +1,27 @@
+1798231110 [7280] prueba: Explorer cerrado; arranca LightDesktop en su lugar
+1798231110 [3216] arranque: intento 1 (de prueba)
+1798231110 [3216] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798231116 [4288] guardián: caída durante la prueba, que ya funcionaba; relanzado
+1798231116 [9956] arranque: intento 1 (de prueba)
+1798231116 [9956] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798231119 [9956] el equipo se suspende
+1798231119 [9956] vuelta de la suspensión
+1798231180 [10132] guardián: caída durante la prueba, que ya funcionaba; relanzado
+1798231180 [5544] arranque: intento 1 (de prueba)
+1798231180 [5544] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798231184 [7176] guardián: caída durante la prueba; Explorer de vuelta por Windows: false
+1798231185 [7176] guardián: fin de la prueba; LightDesktop abierto encima: true
+1798231186 [10184] prueba: Explorer cerrado; arranca LightDesktop en su lugar
+1798231186 [8688] arranque: intento 1 (de prueba)
+1798231186 [8688] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798231191 [1344] guardián: caída durante la prueba, que ya funcionaba; relanzado
+1798231191 [7996] arranque: intento 1 (de prueba)
+1798231191 [7996] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798231192 [9772] guardián: caída durante la prueba, que ya funcionaba; relanzado
+1798231192 [840] arranque: intento 1 (de prueba)
+1798231192 [840] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798231194 [1316] guardián: caída durante la prueba, que ya funcionaba; relanzado
+1798231194 [8412] arranque: intento 1 (de prueba)
+1798231194 [8412] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798231195 [10056] guardián: caída durante la prueba; Explorer de vuelta por Windows: false
+1798231195 [10056] guardián: fin de la prueba; LightDesktop abierto encima: true

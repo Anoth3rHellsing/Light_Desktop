@@ -1,0 +1,474 @@
+{
+  "clipboard": {
+    "closed": null,
+    "images": 0,
+    "items": 0,
+    "on": false,
+    "open": false,
+    "private": 0,
+    "too_big": 0
+  },
+  "crashes": {
+    "last": null,
+    "recent": 0
+  },
+  "jump_lists": {
+    "last_items": 0,
+    "last_ms": 0,
+    "reads": 0
+  },
+  "keyboard": {
+    "language": null
+  },
+  "notices": [],
+  "own_memory": {
+    "active_mb": 33.0,
+    "drawn_with": "Dx12 · Microsoft Basic Render Driver",
+    "reserved_mb": 55.0
+  },
+  "sessions": [
+    {
+      "activity": "Editando bar.rs",
+      "age_seconds": 21,
+      "id": "demo-1",
+      "project": "lightdesktop",
+      "source": "Claude Code",
+      "status": "working",
+      "tasks": [
+        {
+          "detail": "",
+          "id": "1",
+          "status": "completed",
+          "title": "Leer el módulo de uso"
+        },
+        {
+          "detail": "",
+          "id": "2",
+          "status": "completed",
+          "title": "Gráfica de 7 días"
+        },
+        {
+          "detail": "",
+          "id": "3",
+          "status": "in_progress",
+          "title": "Corregir repintado de la barra"
+        },
+        {
+          "detail": "",
+          "id": "4",
+          "status": "pending",
+          "title": "Tests del agrupado por día"
+        },
+        {
+          "detail": "",
+          "id": "5",
+          "status": "pending",
+          "title": "Actualizar el README"
+        }
+      ],
+      "tools_used": 1
+    },
+    {
+      "activity": "Necesita permiso para ejecutar las migraciones",
+      "age_seconds": 21,
+      "id": "demo-2",
+      "project": "tienda-api",
+      "source": "Claude Code",
+      "status": "attention",
+      "tasks": [],
+      "tools_used": 0
+    },
+    {
+      "activity": "Pensando…",
+      "age_seconds": 8,
+      "id": "ci-directo",
+      "project": "demo",
+      "source": "Claude Code",
+      "status": "working",
+      "tasks": [],
+      "tools_used": 0
+    },
+    {
+      "activity": "Pensando…",
+      "age_seconds": 6,
+      "id": "ci-bash",
+      "project": "demo",
+      "source": "Claude Code",
+      "status": "working",
+      "tasks": [],
+      "tools_used": 0
+    },
+    {
+      "activity": "Pensando…",
+      "age_seconds": 4,
+      "id": "ci-powershell",
+      "project": "demo",
+      "source": "Claude Code",
+      "status": "working",
+      "tasks": [],
+      "tools_used": 0
+    },
+    {
+      "activity": "Pensando…",
+      "age_seconds": 2,
+      "id": "ci-sin-shell",
+      "project": "demo",
+      "source": "Claude Code",
+      "status": "working",
+      "tasks": [],
+      "tools_used": 0
+    }
+  ],
+  "shell": {
+    "active": false,
+    "command": null,
+    "desktop": {
+      "drawn": {
+        "bin": "empty",
+        "can_undo": false,
+        "carrying": false,
+        "cut": 0,
+        "focused": false,
+        "icons": [
+          {
+            "name": "Recycle Bin",
+            "rect": [
+              35,
+              115,
+              123,
+              203
+            ],
+            "selected": false
+          },
+          {
+            "name": "Firefox",
+            "rect": [
+              129,
+              115,
+              217,
+              203
+            ],
+            "selected": false
+          },
+          {
+            "name": "Google Chrome",
+            "rect": [
+              223,
+              115,
+              311,
+              203
+            ],
+            "selected": false
+          },
+          {
+            "name": "Microsoft Edge",
+            "rect": [
+              35,
+              209,
+              123,
+              297
+            ],
+            "selected": false
+          },
+          {
+            "name": "R 4.6.2",
+            "rect": [
+              129,
+              209,
+              217,
+              297
+            ],
+            "selected": false
+          }
+        ],
+        "last": " · 0 teclas, 0 clics (0 sin moverse)",
+        "over": null,
+        "renaming": null,
+        "seen": [
+          0,
+          0,
+          0
+        ],
+        "selected": 0
+      },
+      "items": 5,
+      "names": [
+        "Recycle Bin",
+        "Firefox",
+        "Google Chrome",
+        "Microsoft Edge",
+        "R 4.6.2"
+      ]
+    },
+    "docked": [],
+    "hotkeys": [
+      {
+        "action": "Abrir o cerrar el Director",
+        "id": "director",
+        "keys": "Ctrl+Alt+Espacio",
+        "registered": true
+      }
+    ],
+    "installed": false,
+    "keys": {
+      "hook_codes": "0x23",
+      "hook_events": 6,
+      "hook_flashes": 0,
+      "task_manager": false,
+      "tasklist": 0,
+      "win_broken_by": 0,
+      "win_down": 0,
+      "win_taps": 0
+    },
+    "media": {
+      "sounding": false
+    },
+    "menu": {
+      "closed": null,
+      "known": null,
+      "monitor": null,
+      "rect": null,
+      "rows": null
+    },
+    "panel": {
+      "bluetooth": null,
+      "brightness": null,
+      "closed": null,
+      "monitor": null,
+      "network": false,
+      "output": null
+    },
+    "power": [
+      "lock",
+      "sign_out",
+      "restart",
+      "shut_down"
+    ],
+    "quick": {
+      "network": "unknown",
+      "volume": null
+    },
+    "switcher": {
+      "closed": null,
+      "focus": null,
+      "open": null,
+      "previews": 0
+    },
+    "taskbar": {
+      "buttons": [
+        {
+          "app": null,
+          "exe": "WindowsTerminal.exe",
+          "icon": "shell:AppsFolder\\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+          "key": "id:microsoft.windowsterminal_8wekyb3d8bbwe!app",
+          "monitor": 0,
+          "name": "Terminal",
+          "own_icon": true,
+          "rect": [
+            64,
+            6,
+            260,
+            38
+          ],
+          "windows": [
+            262262
+          ]
+        }
+      ],
+      "cards": []
+    },
+    "watch": {
+      "notices": [
+        6,
+        4,
+        1,
+        0
+      ],
+      "passes": 10,
+      "quick": 0
+    },
+    "windows": {
+      "attention": [],
+      "count": 1,
+      "marks": []
+    },
+    "work_areas": [
+      [
+        0,
+        44,
+        1920,
+        1080
+      ]
+    ]
+  },
+  "startup": {
+    "already_run_by": null,
+    "disabled": 0,
+    "launched": [],
+    "pending": 0,
+    "state": "not_shell"
+  },
+  "system": {
+    "battery": null,
+    "cpu": {
+      "cores": 4,
+      "name": "AMD EPYC 7763 64-Core Processor",
+      "usage_percent": 43.29999923706055
+    },
+    "disks": [
+      {
+        "free": "27,8 GB",
+        "kind": "",
+        "mount": "C:\\",
+        "removable": false,
+        "total": "150 GB",
+        "used_percent": 81.0
+      },
+      {
+        "free": "147 GB",
+        "kind": "",
+        "mount": "D:\\",
+        "removable": false,
+        "total": "150 GB",
+        "used_percent": 2.0
+      }
+    ],
+    "game": null,
+    "gpu": null,
+    "health": {
+      "checks": [
+        {
+          "detail": "Sano · 150 GB",
+          "label": "Disco Msft Virtual Disk",
+          "level": "ok"
+        },
+        {
+          "detail": "Sano · 150 GB",
+          "label": "Disco Msft Virtual Disk",
+          "level": "ok"
+        },
+        {
+          "detail": "27,8 GB libres de 150 GB",
+          "label": "Espacio en C:",
+          "level": "ok"
+        },
+        {
+          "detail": "147 GB libres de 150 GB",
+          "label": "Espacio en D:",
+          "level": "ok"
+        },
+        {
+          "detail": "3,0 GB de 16,0 GB en uso",
+          "label": "Memoria",
+          "level": "ok"
+        },
+        {
+          "detail": "Encendido desde hace 3 min",
+          "label": "Tiempo encendido",
+          "level": "ok"
+        }
+      ],
+      "score": 100,
+      "verdict": "Excelente"
+    },
+    "host": "runnervm8z2it",
+    "memory": {
+      "total": "16,0 GB",
+      "used": "3,0 GB",
+      "used_percent": 19.0
+    },
+    "os": "Windows Server 2025 Datacenter",
+    "sampling": {
+      "every_secs": 1,
+      "mode": "live"
+    },
+    "uptime": "3 min",
+    "usage_today": {
+      "active": "0 min",
+      "top_apps": [
+        {
+          "app": "WindowsTerminal",
+          "time": "0 min"
+        }
+      ]
+    }
+  },
+  "toasts": [],
+  "tray": {
+    "active": false,
+    "icons": []
+  },
+  "ui": {
+    "desktop_frames": 14,
+    "director_frames": 0,
+    "director_ms": 0,
+    "director_open": false,
+    "frames": 251,
+    "idle_ms": 35,
+    "logic": 252,
+    "minimized": false,
+    "reader": false,
+    "software_drawing": true,
+    "text_scale": 100,
+    "turns_given": 0
+  },
+  "update": {
+    "checked": null,
+    "current": "0.2.571",
+    "error": null,
+    "latest": null,
+    "needs_token": false,
+    "state": "idle"
+  },
+  "widgets": [
+    {
+      "age_seconds": 9,
+      "id": "ci",
+      "kind": "progress",
+      "progress": 0.5,
+      "source": "GitHub Actions",
+      "tasks": [],
+      "text": "Widget creado por la API local",
+      "title": "Prueba desde CI",
+      "unit": "",
+      "value": ""
+    },
+    {
+      "age_seconds": 21,
+      "id": "ventas",
+      "kind": "metric",
+      "progress": null,
+      "source": "Tienda",
+      "tasks": [],
+      "text": "",
+      "title": "Pedidos de hoy",
+      "unit": "pedidos",
+      "value": "128"
+    },
+    {
+      "age_seconds": 9,
+      "id": "ci-mcp",
+      "kind": "tasks",
+      "progress": null,
+      "source": "",
+      "tasks": [
+        {
+          "detail": "",
+          "id": "1",
+          "status": "completed",
+          "title": "Compilar"
+        },
+        {
+          "detail": "",
+          "id": "2",
+          "status": "in_progress",
+          "title": "Probar"
+        }
+      ],
+      "text": "",
+      "title": "Tareas por MCP",
+      "unit": "",
+      "value": ""
+    }
+  ]
+}

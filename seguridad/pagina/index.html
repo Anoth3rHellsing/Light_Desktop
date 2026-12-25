@@ -1,0 +1,12 @@
+<body><script>
+(async () => {
+  const at = 'http://127.0.0.1:47821', out = [];
+  const go = async (name, path, how) => { try { const r = await fetch(at + path, how); out.push(name + '=' + r.type); } catch (e) { out.push(name + '=error'); } };
+  await go('leer', '/api/state');
+  await go('escribir', '/api/widget', { method: 'POST', mode: 'no-cors', body: '{"id":"pagina","title":"Desde una página"}' });
+  await go('json', '/api/widget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"id":"pagina","title":"Desde una página"}' });
+  const mb = new Blob([new Uint8Array(1 << 20)]), gb = new Blob(Array(1024).fill(mb)), tb = new Blob(Array(1024).fill(gb));
+  await go('grande', '/api/widget', { method: 'POST', mode: 'no-cors', body: new Blob(Array(64).fill(tb)) });
+  document.body.textContent = 'fin ' + out.join(' ');
+})();
+</script></body>

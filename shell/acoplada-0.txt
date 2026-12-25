@@ -1,0 +1,15 @@
+alta 1 bits 32
+pregunta 0,74,120,1080
+sitio 0,74,120,1080
+aviso 2 1
+aviso 2 0
+aviso 1 0
+pregunta 0,44,120,900
+sitio 0,74,120,900
+aviso 1 0
+pregunta 0,44,120,1080
+sitio 0,44,120,1080
+aviso 1 0
+pregunta 0,44,120,1080
+sitio 0,44,120,1080
+baja
