@@ -16,6 +16,13 @@ struct Adapter {
     software: bool,
 }
 
+impl Adapter {
+    /// No hay tarjeta detrás: dibuja el procesador. A veces Windows no lo marca.
+    fn unreal(&self) -> bool {
+        self.software || self.name.starts_with("Microsoft Basic")
+    }
+}
+
 fn adapters() -> Vec<Adapter> {
     let mut out = Vec::new();
     unsafe {
@@ -67,14 +74,14 @@ pub fn screen_card() -> Option<(u32, u32)> {
 /// Las tarjetas de verdad del equipo.
 pub(super) fn cards() -> Vec<Card> {
     let main = screen_adapter().map(|desc| luid_key(desc.AdapterLuid.HighPart as u32, desc.AdapterLuid.LowPart));
-    let real = adapters().into_iter().filter(|a| !a.software);
+    let real = adapters().into_iter().filter(|a| !a.unreal());
     real.map(|a| Card { main_screen: main.as_ref() == Some(&a.key), key: a.key, name: a.name, own_memory: a.dedicated }).collect()
 }
 
 /// No hay más «tarjeta» que la que dibuja con el procesador. Sin ninguna, no se sabe.
 pub(super) fn only_software() -> bool {
     let list = adapters();
-    !list.is_empty() && list.iter().all(|a| a.software || a.name.starts_with("Microsoft Basic"))
+    !list.is_empty() && list.iter().all(Adapter::unreal)
 }
 
 /// Espera a que Windows vuelva a tener una tarjeta de verdad. En otro hilo: a un controlador a medio

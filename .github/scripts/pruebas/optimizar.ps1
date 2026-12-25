@@ -96,4 +96,27 @@ foreach ($panel in @('powercfg.cpl,,3', 'Power Options'), @('sysdm.cpl,,3', 'Sys
 }
 CpuLimit 100; if ($null -ne $trim) { Set-ItemProperty $files DisableDeleteNotification $trim -Type DWord } else { Remove-ItemProperty $files DisableDeleteNotification }
 Stop-Process -Id (@($pad.Id) + @($more.Id)) -ErrorAction SilentlyContinue
+
+# Un apuro de verdad: un programa de cinco procesos pide más memoria de la que hay y la llena con números
+# al azar, que no se pueden comprimir. Parte acaba en el archivo de paginación.
+$hog = BuildApp 'Gloton' @'
+using System; using System.IO; using System.Runtime.InteropServices; using System.Threading;
+static class P { static unsafe void Main(string[] a) {
+    long left = long.Parse(a[0]); ulong x = 88172645463325252UL + (ulong)Environment.TickCount * (ulong)(a[1].Length + a[1][a[1].Length - 1]);
+    while (left > 0) { ulong* p = (ulong*)Marshal.AllocHGlobal(64 << 20); for (int i = 0; i < 8 << 20; i++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; p[i] = x; } left -= 64 << 20; }
+    File.WriteAllText(a[1], ""); Thread.Sleep(120000);
+} }
+'@ @('/unsafe', '/platform:x64', '/optimize')
+try {
+    $ram = $r.memory.total; $system = Get-CimInstance Win32_OperatingSystem
+    $each = [long](($ram + 1.4GB - ($system.TotalVirtualMemorySize - $system.FreeVirtualMemory) * 1KB) / 5)
+    $marks = 1..5 | ForEach-Object { Join-Path $Out "gloton-$_" }
+    $eaters = $marks | ForEach-Object { Start-Process $hog $each, "`"$_`"" -PassThru }
+    $full = WaitFor { @($marks | Where-Object { Test-Path $_ }).Count -eq 5 } 90
+    $r = Read-Pc 'apuro'; $used = Total @(Get-CimInstance Win32_PageFileUsage) 'CurrentUsage'
+    $brake = @($r.brakes | Where-Object { $_.id -eq 'memoria-llena' })[0]
+    Dato 'en apuros' "llenos: $full · $($r.ms) ms · pedidos $([math]::Round($r.memory.committed / 1GB, 1)) de $([math]::Round($ram / 1GB, 1)) GB, en el disco $([math]::Round($r.memory.paged / 1MB)) MB (Windows: $used)"
+    Check 'avisa de la memoria' ($brake.detail -match 'va al disco' -and $brake.detail -match 'Gloton \(5 procesos, 1\d,\d GB\)') "$($brake.title) · $($brake.detail)"
+    Check 'lo que hay en el disco' ($r.memory.paged -ge 1GB -and [math]::Abs($r.memory.paged / 1MB - $used) -lt 400)
+} catch { Broken $_ } finally { $eaters | Stop-Process -Force -ErrorAction SilentlyContinue }
 Finish
