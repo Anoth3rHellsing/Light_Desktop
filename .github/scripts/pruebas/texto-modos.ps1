@@ -154,8 +154,14 @@ function CheckReveal([string]$name, [int]$tall) {
     [Z]::Push(960, $deep); Start-Sleep -Milliseconds 1500; $stays = [Z]::Above($bar, $over)
     $where = (BarNow) -join ','; $right = $where -eq $(if ($bottom) { "0,$(1080 - $tall),1920,1080" } else { "0,0,1920,$tall" })
     # El juego es negro: lo que no lo sea en esa franja es la barra.
-    $bmp = [System.Drawing.Bitmap]::new(1, $tall); $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen(700, $(if ($bottom) { 1080 - $tall } else { 0 }), 0, 0, $bmp.Size)
-    $lit = @(0..($tall - 1) | Where-Object { $c = $bmp.GetPixel(0, $_); $c.R + $c.G + $c.B -gt 12 }).Count; $g.Dispose(); $bmp.Dispose()
+    # Entra deslizándose, y dibujando con el procesador puede tardar: se espera a que acabe.
+    $bmp = [System.Drawing.Bitmap]::new(1, $tall); $g = [System.Drawing.Graphics]::FromImage($bmp)
+    [void](WaitFor {
+        $g.CopyFromScreen(700, $(if ($bottom) { 1080 - $tall } else { 0 }), 0, 0, $bmp.Size)
+        $script:lit = @(0..($tall - 1) | Where-Object { $c = $bmp.GetPixel(0, $_); $c.R + $c.G + $c.B -gt 12 }).Count
+        $script:lit -ge $tall - 2
+    } 5)
+    $lit = $script:lit; $g.Dispose(); $bmp.Dispose()
     Shot "completa-$name"
     # El reloj, pulsado también ahí.
     [T]::Click(1850, $deep); $panel = WaitFor { [T]::Seen('LightDesktop Panel') } 8; Start-Sleep -Milliseconds 400; Shot "completa-$name-panel"; [T]::Tap(0x1B); [void](WaitFor { -not [T]::Seen('LightDesktop Panel') } 8)
