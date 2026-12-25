@@ -69,16 +69,26 @@ try {
     Start-Process $down '--uninstall' -NoNewWindow -Wait; $env:LOCALAPPDATA = $local
 
     # Como shell de Windows, lo mismo: vuelve la anterior y sigue siendo el shell, sin abrir Explorer.
-    CloseLightDesktop; Start-Sleep -Seconds 1
-    Copy-Item $Exe "$prog.old" -Force; "99.0.0`n0`nLightDesktop.exe.old`n" | Set-Content "$prog.trial" -NoNewline -Encoding ascii
-    & taskkill.exe /f /im explorer.exe 2>&1 | Out-Null; Start-Sleep -Seconds 3
-    $seen = @($fifth, $sixth); Start-Process $prog '--shell'
-    foreach ($i in 1..2) { $id = Next $seen; $seen += $id; if ($id) { Stop-Process -Id $id -Force } }
-    $last = Next $seen
-    $shell = try { (State).shell.active } catch { $false }
-    Check 'como shell también vuelve la anterior' ($last -ne 0 -and (Sha $prog) -eq $oldSha -and $shell -and -not (Get-Process explorer -ErrorAction SilentlyContinue)) "$($seen -join ' -> ') -> $last · es el shell: $shell"
+    # Entre una caída y el relanzamiento hay unos segundos sin shell. Si en ese hueco lo abre Windows, el
+    # guardián se aparta, y hace bien: se repite. Si quien lo abre es LightDesktop, es un fallo.
+    $log = Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell.log'; $seen = @($fifth, $sixth)
+    foreach ($try in 1..2) {
+        CloseLightDesktop; Start-Sleep -Seconds 1; Remove-Item (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell-early-crashes') -ErrorAction SilentlyContinue
+        if ((Sha $prog) -ne $newSha) { Copy-Item $new $prog -Force }
+        Copy-Item $Exe "$prog.old" -Force; "99.0.0`n0`nLightDesktop.exe.old`n" | Set-Content "$prog.trial" -NoNewline -Encoding ascii
+        & taskkill.exe /f /im explorer.exe 2>&1 | Out-Null; Start-Sleep -Seconds 3
+        Start-Process $prog '--shell'
+        foreach ($i in 1..2) { $id = Next $seen; $seen += $id; if ($id) { Stop-Process -Id $id -Force } }
+        $last = Next $seen
+        $shell = try { (State).shell.active } catch { $false }
+        $others = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'")
+        foreach ($e in $others) { Dato "Explorer ha aparecido (intento $try)" "$($e.CreationDate.ToString('HH:mm:ss')) · $($e.CommandLine) · lo abre $($e.ParentProcessId) $((Get-Process -Id $e.ParentProcessId -ErrorAction SilentlyContinue).ProcessName)" }
+        $ours = @($others | Where-Object { Select-String -Path $log -SimpleMatch "[$($_.ParentProcessId)]" -Quiet }).Count
+        if ($last -ne 0 -or -not $others -or $ours) { break }
+    }
+    Check 'como shell también vuelve la anterior' ($last -ne 0 -and (Sha $prog) -eq $oldSha -and $shell -and -not $others) "$($seen -join ' -> ') -> $last · es el shell: $shell · Explorer: $($others.Count), de LightDesktop: $ours"
     Shot 'version-shell'
-    Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell.log') -ErrorAction SilentlyContinue | Out-Host
+    Get-Content $log -ErrorAction SilentlyContinue | Out-Host
 } catch { Broken $_ } finally {
     if ($web) { Stop-Process -Id $web.Id -Force -ErrorAction SilentlyContinue }
     CloseLightDesktop
