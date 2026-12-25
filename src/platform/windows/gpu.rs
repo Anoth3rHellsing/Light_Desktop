@@ -42,6 +42,9 @@ pub fn screen_card() -> Option<(u32, u32)> {
         let factory = CreateDXGIFactory1::<IDXGIFactory1>().ok()?;
         for adapter in (0..16).map_while(|index| factory.EnumAdapters1(index).ok()) {
             let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
             for output in (0..16).map_while(|index| adapter.EnumOutputs(index).ok()) {
                 let Ok(screen) = output.GetDesc() else { continue };
                 let at = screen.DesktopCoordinates;

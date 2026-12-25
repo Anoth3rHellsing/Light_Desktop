@@ -269,8 +269,8 @@ impl<'app> WgpuWinitApp<'app> {
 
         let window = Arc::new(window);
 
-        // LightDesktop: una biblioteca gráfica cada vez, en el orden en que las elige wgpu. Con todas a
-        // la vez se quedan cargadas las que no se usan, cada una con su controlador.
+        // LightDesktop: una biblioteca gráfica cada vez. Con todas a la vez se quedan cargadas las que no
+        // se usan, cada una con su controlador.
         let mut one_by_one = one_backend_each(&wgpu_options).into_iter();
         let painter = loop {
             let last = one_by_one.len() == 0;
@@ -411,7 +411,7 @@ impl<'app> WgpuWinitApp<'app> {
 }
 
 /// LightDesktop: la configuración de siempre, pero con una sola biblioteca gráfica cada una y solo si
-/// dibuja una tarjeta de verdad. Si ninguna sirve, queda la original, con todas.
+/// dibuja una tarjeta de verdad (la de `DRAW_WITH`, si está). Si ninguna sirve, queda la original, con todas.
 fn one_backend_each(options: &egui_wgpu::WgpuConfiguration) -> Vec<egui_wgpu::WgpuConfiguration> {
     use egui_wgpu::wgpu;
     let egui_wgpu::WgpuSetup::CreateNew(setup) = &options.wgpu_setup else {
@@ -424,23 +424,28 @@ fn one_backend_each(options: &egui_wgpu::WgpuConfiguration) -> Vec<egui_wgpu::Wg
     let saving = setup.power_preference == wgpu::PowerPreference::LowPower;
     let choose = move |adapters: &[wgpu::Adapter], surface: Option<&wgpu::Surface<'_>>| {
         let rank = |adapter: &&wgpu::Adapter| {
-            let info = adapter.get_info();
-            let kind = match info.device_type {
+            match adapter.get_info().device_type {
                 wgpu::DeviceType::IntegratedGpu => u8::from(!saving),
                 wgpu::DeviceType::DiscreteGpu => u8::from(saving),
                 _ => 2,
-            };
-            (crate::DRAW_WITH.get() != Some(&(info.vendor, info.device)), kind)
+            }
+        };
+        let wanted = |adapter: &&wgpu::Adapter| {
+            let info = adapter.get_info();
+            crate::DRAW_WITH.get().is_none_or(|card| *card == (info.vendor, info.device))
         };
         adapters
             .iter()
             .filter(|adapter| adapter.get_info().device_type != wgpu::DeviceType::Cpu)
+            .filter(wanted)
             .filter(|adapter| surface.is_none_or(|surface| adapter.is_surface_supported(surface)))
             .min_by_key(rank)
             .cloned()
             .ok_or_else(|| "no hardware adapter".to_owned())
     };
-    [wgpu::Backends::VULKAN, wgpu::Backends::DX12]
+    // DirectX 12 antes: dibujando con Vulkan se veían cargados los controladores de los dos. Medido con
+    // dos monitores: en una AMD Radeon 740M, 200 MB del equipo frente a 900; en una NVIDIA, 106 frente a 200.
+    [wgpu::Backends::DX12, wgpu::Backends::VULKAN]
         .into_iter()
         .map(|backend| {
             let mut setup = setup.clone();
