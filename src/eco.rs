@@ -145,8 +145,9 @@ struct Candidate {
     never: bool,
 }
 
-/// Los que se pueden frenar. No se toca lo que esté en `spared` (rutas), ni quien lo abrió, ni lo que
-/// ha abierto: un navegador suena por un proceso y se ve por otro. Tampoco lo que es de Windows.
+/// Los que se pueden frenar. No se toca lo que esté en `spared` (rutas) ni lo que ha abierto: un
+/// navegador suena por un proceso y se ve por otro. Tampoco quien lo abrió, pero lo demás que haya
+/// abierto ese, sí: un lanzador abre juegos y de todo. Lo de Windows, nunca.
 fn background(all: &[Candidate], mut spared: HashSet<String>, heard: &[u32], is_game: &dyn Fn(&str) -> bool, limits: &dyn Fn(&Candidate) -> bool) -> Vec<(u32, i64)> {
     let by_pid: HashMap<u32, &Candidate> = all.iter().map(|c| (c.pid, c)).collect();
     // Windows reutiliza los números: un padre más joven que su hijo es otro. Y ser hijo de Explorer o
@@ -163,15 +164,8 @@ fn background(all: &[Candidate], mut spared: HashSet<String>, heard: &[u32], is_
     };
     spared.extend(all.iter().filter(|c| is_game(&c.path)).map(|c| c.path.clone()));
     spared.remove("");
-    let sources: Vec<&Candidate> = all.iter().filter(|c| heard.contains(&c.pid) || spared.contains(&c.path)).collect();
-    for source in sources {
-        spared.insert(source.path.clone());
-        // Quien abrió una tienda no tiene por qué ver con el juego.
-        if !source.never {
-            spared.extend(line(source));
-        }
-    }
-    spared.remove("");
+    spared.extend(all.iter().filter(|c| heard.contains(&c.pid) && !c.path.is_empty()).map(|c| c.path.clone()));
+    let elders: HashSet<String> = all.iter().filter(|c| spared.contains(&c.path)).flat_map(line).collect();
     let untouched = |c: &Candidate| c.never || spared.contains(&c.path);
     let below = |c: &Candidate| {
         let mut at = parent(c);
@@ -184,7 +178,7 @@ fn background(all: &[Candidate], mut spared: HashSet<String>, heard: &[u32], is_
         }
         false
     };
-    all.iter().filter(|c| !c.path.is_empty() && !limits(c) && !untouched(c) && !below(c)).map(|c| (c.pid, c.born)).collect()
+    all.iter().filter(|c| !c.path.is_empty() && !limits(c) && !untouched(c) && !elders.contains(&c.path) && !below(c)).map(|c| (c.pid, c.born)).collect()
 }
 
 /// Uno frenado: cómo iba y cómo se le ha dejado.
@@ -548,6 +542,19 @@ mod tests {
         os.sounding.replace(vec![]);
         eco.tick(&os, watched, &is_game, at + LOOK);
         assert_eq!(os.slow(), [20, 21]);
+        eco.release(&os);
+    }
+
+    #[test]
+    fn who_opened_the_game_is_spared_but_not_its_other_programs() {
+        let (os, mut eco) = (Fake::default(), eco("lanzador"));
+        os.open(1, 0, "c:\\windows\\explorer.exe");
+        os.open(70, 1, "c:\\l\\lanzador.exe");
+        os.open(71, 70, "c:\\e\\editor.exe");
+        os.open(72, 70, GAME);
+        os.open(73, 71, "c:\\e\\ayuda.exe");
+        play(&mut eco, &os, Instant::now());
+        assert_eq!(os.slow(), [71, 73]);
         eco.release(&os);
     }
 

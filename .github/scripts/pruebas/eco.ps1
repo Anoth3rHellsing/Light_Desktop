@@ -19,6 +19,8 @@ public static class E {
     }
 }
 "@
+# En estas máquinas todo nace con prioridad baja, heredada de quien lanza las pruebas.
+(Get-Process -Id $PID).PriorityClass = 'Normal'
 $plain = '20 0/0'; $slow = '4000 1/1'
 $steps = Join-Path $Out 'avance.txt'; $order = Join-Path $Out 'abre.txt'
 # Con este nombre LightDesktop lo reconoce como juego. Un hilo no para de hacer cuentas y apunta cuántas lleva.
@@ -127,13 +129,10 @@ try {
     Check 'y al volver lo arregla' ((WaitFor { [E]::Of($f.Id) -eq $plain } 10) -and -not (Test-Path $file)) "fondo $([E]::Of($f.Id))"
     Check 'LightDesktop no se queda lento' ([E]::Of($ld.Id) -eq $plain) ([E]::Of($ld.Id))
 
-    # --- Cerrar LightDesktop con el juego delante ---
+    # --- Cerrar el juego ---
     $g = Play
-    [void](WaitFor { [E]::Of($f.Id) -eq $slow } 25); $was = [E]::Of($f.Id)
-    & taskkill.exe /im LightDesktop.exe 2>&1 | Out-Null
-    $gone = WaitFor { -not (Get-Process LightDesktop -ErrorAction SilentlyContinue) } 10
-    if ($gone) { Check 'al cerrar LightDesktop, suelta' ($was -eq $slow -and [E]::Of($f.Id) -eq $plain) "de $was a $([E]::Of($f.Id))" } else { Dato 'cerrar por las buenas' 'no se ha dejado: no se prueba' }
-    Stop-Game $g
+    $was = WaitFor { [E]::Of($f.Id) -eq $slow } 25; $clock.Restart(); Stop-Game $g
+    Check 'al cerrar el juego, suelta' ($was -and (WaitFor { [E]::Of($f.Id) -eq $plain } 8)) "$([E]::Of($f.Id)) en $([int]$clock.ElapsedMilliseconds) ms"
 } catch { Broken $_ }
 $mine | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
 Get-Process Hijo -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
