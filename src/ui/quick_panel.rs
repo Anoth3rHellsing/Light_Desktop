@@ -493,13 +493,22 @@ fn touched(ui: &Ui, rect: Rect, resp: &Response, accent: egui::Color32) {
     }
 }
 
-fn icon_button(ui: &Ui, rect: Rect, glyph: Icon, size: f32, name: &str, accent: egui::Color32) -> Response {
-    let resp = ui.interact(rect, ui.scope_id().with(name), Sense::click());
+/// `id` es siempre el mismo aunque el nombre cambie con lo que hace: si cambiara, un clic a medias o el
+/// foco del teclado se quedarían en un botón que ya no existe.
+fn icon_button(ui: &Ui, rect: Rect, glyph: Icon, size: f32, id: &str, name: &str, accent: egui::Color32) -> Response {
+    let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
     touched(ui, rect, &resp, accent);
     let color = if resp.hovered() || resp.has_focus() { theme::text() } else { theme::text_dim() };
     components::icon(ui.painter(), glyph, Rect::from_center_size(rect.center(), Vec2::splat(size)), color);
     resp
+}
+
+/// El altavoz: silencia o devuelve el sonido. Cierto si lo han pulsado.
+fn speaker(ui: &Ui, rect: Rect, volume: &platform::Volume, accent: egui::Color32) -> bool {
+    let silent = volume.muted || volume.level <= 0.004;
+    let name = if volume.muted { "Volver a oír" } else { "Silenciar" };
+    icon_button(ui, rect, if silent { Icon::VolumeMuted } else { Icon::Volume }, 17.0, "altavoz", name, accent).on_hover_text(name).clicked()
 }
 
 /// Dibuja el calendario y devuelve dónde acaba.
@@ -531,10 +540,10 @@ fn calendar(ui: &Ui, state: &mut PanelUi, area: Rect, accent: egui::Color32) -> 
         resp.on_hover_text("Volver a hoy");
     }
     let arrow = |x: f32| Rect::from_center_size(pos2(x, line), Vec2::splat(28.0));
-    if icon_button(ui, arrow(area.right() - 44.0), Icon::ChevronLeft, 12.0, "Mes anterior", accent).clicked() {
+    if icon_button(ui, arrow(area.right() - 44.0), Icon::ChevronLeft, 12.0, "mes-antes", "Mes anterior", accent).clicked() {
         step = -1;
     }
-    if icon_button(ui, arrow(area.right() - 14.0), Icon::ChevronRight, 12.0, "Mes siguiente", accent).clicked() {
+    if icon_button(ui, arrow(area.right() - 14.0), Icon::ChevronRight, 12.0, "mes-despues", "Mes siguiente", accent).clicked() {
         step = 1;
     }
     y += MONTH;
@@ -601,12 +610,9 @@ fn controls(ui: &Ui, shared: &Arc<Shared>, state: &mut PanelUi, area: Rect, plac
     if let Some(volume) = now {
         let mut wanted = volume;
         let silent = volume.muted || volume.level <= 0.004;
-        let (mute, name) = if volume.muted { (Icon::VolumeMuted, "Volver a oír") } else { (Icon::Volume, "Silenciar") };
-        let button = icon_button(ui, Rect::from_min_size(pos2(area.left(), y), Vec2::splat(32.0)), if silent { Icon::VolumeMuted } else { mute }, 17.0, name, accent);
-        if button.clicked() {
+        if speaker(ui, Rect::from_min_size(pos2(area.left(), y), Vec2::splat(32.0)), &volume, accent) {
             wanted.muted = !volume.muted;
         }
-        button.on_hover_text(name);
         if let Some(level) = slider(ui, strip(y, 32.0), "Volumen", volume.level, !silent, accent) {
             wanted.level = level;
             // Mover el volumen con el sonido apagado lo vuelve a encender.
@@ -879,6 +885,25 @@ mod tests {
         assert_eq!(month_from(day(2026, 5, 15), 0), day(2026, 5, 1));
         assert_eq!(month_from(day(2026, 5, 15), -29), day(2023, 12, 1));
         assert_eq!(month_from(day(2026, 5, 15), 24), day(2028, 5, 1));
+    }
+
+    #[test]
+    fn a_second_click_right_after_the_first_counts_too() {
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_size(pos2(10.0, 10.0), Vec2::splat(32.0));
+        let mut volume = platform::Volume { level: 0.8, muted: false };
+        let at = rect.center();
+        let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        // Un equipo lento: cada dibujo se encuentra ya con lo siguiente que ha hecho el ratón.
+        for (events, muted) in [(vec![egui::Event::PointerMoved(at)], false), (vec![button(true)], false), (vec![button(false)], true), (vec![button(true)], true), (vec![button(false)], false)] {
+            let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                if speaker(ui, rect, &volume, egui::Color32::WHITE) {
+                    volume.muted = !volume.muted;
+                }
+            });
+            out.textures_delta.clear();
+            assert_eq!(volume.muted, muted);
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@ Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como
 - **Frenar los programas de fondo mientras juegas** (Ajustes › Rendimiento, apagado de serie): con un juego delante, lo demás baja de prioridad y pasa a bajo consumo. No toca el juego, ni lo que suena, lo que se ve en otra pantalla, los chats de voz o los antitrampas. Al salir o cambiar de ventana, todo vuelve a como estaba.
 - **Se nota cuando el procesador va justo.** Si lo que limita al juego es la gráfica, no cambia nada, y no libera memoria.
 - **La barra de Windows vuelve como la tenías.** Si LightDesktop se cerraba a la fuerza y luego hacía de shell, olvidaba cómo estaba y podía dejarla en «ocultar automáticamente». Si te ha pasado, se quita en Configuración › Personalización › Barra de tareas › Comportamientos.
+- **El altavoz del panel hace caso al segundo clic** aunque el equipo vaya lento, y no pierde el foco si usas el teclado.
 
 ## Quién se lleva la memoria · diciembre de 2026
 
