@@ -48,11 +48,28 @@ fn replace(path: &Path, bytes: &[u8], sync: bool) -> std::io::Result<()> {
     let tmp = path.with_extension(format!("{}-{turn}.tmp", std::process::id()));
     let written = std::fs::File::create(&tmp)
         .and_then(|mut file| file.write_all(bytes).and_then(|_| if sync { file.sync_all() } else { Ok(()) }))
-        .and_then(|_| std::fs::rename(&tmp, path));
+        .and_then(|_| put_in_place(&tmp, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp); // disco lleno: que no quede el trozo
     }
     written
+}
+
+/// Windows no deja sustituir un fichero mientras otro programa lo lee (un antivirus, una copia de
+/// seguridad). Es cosa de milisegundos: se insiste un poco, un tercio de segundo como mucho.
+fn put_in_place(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    let mut wait = 5;
+    loop {
+        match std::fs::rename(tmp, path) {
+            Err(e) if cfg!(windows) && wait <= 160 && matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION)) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                wait *= 2;
+            }
+            done => return done,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
@@ -340,11 +357,13 @@ pub struct PerformanceConfig {
     pub game_interval_secs: u32,
     /// Muestra el uso de la GPU junto a CPU y RAM.
     pub gpu: bool,
+    /// Con un juego delante, los programas de fondo ceden (ver `eco`).
+    pub brake_background: bool,
 }
 
 impl Default for PerformanceConfig {
     fn default() -> Self {
-        Self { low_end: false, game_mode: GameMode::Slow, game_interval_secs: 10, gpu: true }
+        Self { low_end: false, game_mode: GameMode::Slow, game_interval_secs: 10, gpu: true, brake_background: false }
     }
 }
 
@@ -718,6 +737,28 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn saving_waits_for_whoever_is_reading_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = std::env::temp_dir().join(format!("ld-leyendo-{}.json", std::process::id()));
+        write_atomic(&path, b"uno").unwrap();
+        // Como lo abren muchos programas: dejan leer y escribir, pero no sustituirlo.
+        let reader = std::fs::OpenOptions::new().read(true).share_mode(3).open(&path).unwrap();
+        let other = path.with_extension("otro");
+        std::fs::write(&other, b"dos").unwrap();
+        assert!(std::fs::rename(&other, &path).is_err(), "si Windows ya lo dejara, sobraría insistir");
+        let _ = std::fs::remove_file(&other);
+        let done = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            drop(reader);
+        });
+        write_atomic(&path, b"dos").unwrap();
+        done.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"dos");
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn a_damaged_file_gives_way_to_the_last_good_one() {

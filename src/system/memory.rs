@@ -8,6 +8,12 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Process {
     pub pid: u32,
+    /// Quién lo abrió, si sigue siendo el mismo: Windows reutiliza los números.
+    pub parent: u32,
+    /// Cuándo nació, en décimas de microsegundo desde 1601. Con `pid`, no hay dos iguales.
+    pub born: i64,
+    /// Sesión de Windows. En la 0 van los servicios.
+    pub session: u32,
     pub name: String,
     /// Lo que solo usa él y está en la RAM: la columna Memoria del Administrador de tareas. Lo que
     /// comparte con otros (bibliotecas, sobre todo) se contaría una vez por proceso.
@@ -106,7 +112,7 @@ mod tests {
     const MB: u64 = 1 << 20;
 
     fn process(pid: u32, name: &str, private: u64, asked: u64) -> Process {
-        Process { pid, name: name.into(), private: private * MB, asked: asked * MB }
+        Process { pid, name: name.into(), private: private * MB, asked: asked * MB, ..Default::default() }
     }
 
     #[test]

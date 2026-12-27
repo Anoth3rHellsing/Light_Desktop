@@ -29,6 +29,13 @@ public static class T {
     public static void Release() { mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); }
     // Con el botón pulsado, despacio, como una persona.
     public static void Glide(int x, int y, int tx, int ty) { for (int i = 1; i <= 20; i++) { SetCursorPos(x + (tx - x) * i / 20, y + (ty - y) * i / 20); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(25); } }
+    [StructLayout(LayoutKind.Sequential)] struct AppBar { public int size; public IntPtr hwnd; public uint message, edge; public int l, t, r, b; public IntPtr param; }
+    [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint m, ref AppBar d);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    // ¿Está la barra de Windows en «ocultar automáticamente»?
+    public static bool AutoHide() { AppBar d = new AppBar(); d.size = Marshal.SizeOf(d); return ((int)SHAppBarMessage(4, ref d) & 1) != 0; }
+    // «Salir del Explorador»: se cierra por las buenas y guarda cómo tiene su barra.
+    public static bool LeaveExplorer() { return PostMessageW(FindWindowW("Shell_TrayWnd", null), 0x400 + 436, IntPtr.Zero, IntPtr.Zero); }
     public static void Tap(byte vk) { keybd_event(vk, 0, 0, UIntPtr.Zero); Thread.Sleep(60); keybd_event(vk, 0, 2, UIntPtr.Zero); Thread.Sleep(60); }
 }
 "@

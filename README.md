@@ -208,6 +208,14 @@ Mientras el juego es la ventana activa, además: el fondo animado se queda quiet
 
 **Qué cuenta como juego:** todo lo que esté en la categoría Juegos de la Biblioteca —lo que LightDesktop clasifica solo (Steam, Epic, juegos de la Store, accesos directos reconocidos) y lo que tú muevas ahí con clic derecho › *Mover a…*—, menos los lanzadores de las tiendas (tener Steam abierto no es estar jugando). Se reconoce por el ejecutable que está en marcha: el del acceso directo, cualquiera dentro de la carpeta de instalación del juego o el paquete de la Store. Si un juego no se detecta, muévelo a Juegos; si algo que no es un juego activa el modo, sácalo de esa categoría.
 
+### Frenar los programas de fondo mientras juegas
+
+*Ajustes › Rendimiento* (viene apagado). Con un juego delante, los demás programas le dejan paso: bajan de prioridad y, donde Windows sabe hacerlo, usan los núcleos y las frecuencias de bajo consumo. Es lo mismo que el «modo de eficiencia» del Administrador de tareas, puesto y quitado solo.
+
+- **No se toca** el juego ni lo que ha abierto él, su tienda, lo que suena o usa el micrófono, lo que se ve en otra pantalla, los chats de voz, los programas de grabar, los de mandos y ratones, los antitrampas, Windows ni lo que va como administrador. A los antitrampas no se les pregunta nada; al juego, solo qué programa es.
+- **Se deshace** al cambiar de ventana, al cerrar el juego y al salir de LightDesktop, y cada programa vuelve a lo que tenía. Si LightDesktop se cierra de golpe, lo deshace al volver a abrirse.
+- **Se nota** si el procesador va justo. Si al juego lo limita la gráfica, o de fondo no hay nada trabajando, no cambia nada. No libera memoria.
+
 ### LowEnd
 
 *Ajustes › Rendimiento › LowEnd* (también se ofrece en la bienvenida). Para un equipo con poca memoria, sin tarjeta gráfica o que solo se usa para jugar:

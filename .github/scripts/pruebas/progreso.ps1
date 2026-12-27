@@ -104,6 +104,14 @@ App $app64 'Progreso 64' 100; App $app32 'Progreso 32' 600
 Dato 'Explorer solo' ([P]::Band())
 Dato 'avisos de botón con Explorer solo' ([P]::Do('Progreso 64', 0, 0))
 [void][P]::Do('Progreso 64', 1, 30); [void][P]::Do('Progreso 64', 3, 1); Start-Sleep -Seconds 1
+# Cómo está la barra de Windows antes de que LightDesktop haga nada: si aquí no hay botones, no es cosa suya.
+function Bar() {
+    $h = [T]::ByClass('Shell_TrayWnd'); $e = Get-Process explorer -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -First 1
+    $inside = try { [System.Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition).Count } catch { "$_" }
+    $stuck = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3' -ErrorAction SilentlyContinue).Settings
+    [ordered]@{ a_la_vista = [T]::IsShown('Shell_TrayWnd'); elementos = $inside; guardado = "$($stuck[8])"; trabajo = "$([System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"; explorer = "$(@(Get-Process explorer -ErrorAction SilentlyContinue).Count), hace $([int]((Get-Date) - $e.StartTime).TotalSeconds) s" }
+}
+Dato 'barra de Windows, sin LightDesktop' (Bar); Shot '0-explorer-solo'
 Dato 'botones de Explorer' (Buttons); [void][P]::Do('Progreso 64', 2, 0); [void][P]::Do('Progreso 64', 4, 0)
 
 # ---- Encima de Explorer, con la bandeja propia.

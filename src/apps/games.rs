@@ -6,7 +6,7 @@ use crate::config::AppsConfig;
 use std::collections::HashMap;
 
 /// Clientes de tiendas: están en Juegos, pero tenerlos abiertos no es estar jugando.
-const LAUNCHERS: &[&str] = &[
+pub const LAUNCHERS: &[&str] = &[
     "steam.exe",
     "steamwebhelper.exe",
     "steamservice.exe",

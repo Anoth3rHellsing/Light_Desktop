@@ -298,6 +298,7 @@ pub fn system_status_json(shared: &Arc<Shared>) -> Value {
             crate::system::Sampling::Spaced(secs) => json!({ "mode": if shared.low_end() { "low_end" } else { "unseen" }, "every_secs": secs }),
         },
         "game": shared.game.read().as_ref().map(|g| json!({ "name": g.name, "foreground": g.foreground })),
+        "eco": { "on": shared.config.read().performance.brake_background, "last": *shared.eco_report.read() },
         "disks": m.disks.iter().map(|d| json!({
             "mount": d.mount, "kind": d.kind, "free": fmt_bytes(d.free), "total": fmt_bytes(d.total),
             "used_percent": (d.used_fraction() * 100.0).round(), "removable": d.removable,

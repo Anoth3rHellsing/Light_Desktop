@@ -39,6 +39,7 @@ mod contextmenu;
 mod crashes;
 mod drag;
 mod drives;
+mod eco;
 mod facts;
 mod files;
 mod gpu;
@@ -70,6 +71,7 @@ pub use clipboard::{clipboard_is, clipboard_put, clipboard_unwatch, clipboard_wa
 pub use crashes::{end_now, exceptions_note, watch_exceptions};
 pub use drag::{drag_over, watch_drags};
 pub use drives::{discs, drive_left, drive_look, eject, open_drive, take_drive_changes};
+pub use eco::*;
 pub use facts::*;
 pub use files::{clipboard_has_files, clipboard_mark, clipboard_text, desktop_can_undo, desktop_do, desktop_dropped, desktop_items, desktop_keys, desktop_last, desktop_over, desktop_refresh, desktop_spots, drag_out, pick_image, watch_desktop};
 pub use gpu::{gpu_use, remove_graphics, screen_card, wait_graphics, GpuProbe};

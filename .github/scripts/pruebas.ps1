@@ -16,6 +16,10 @@ if (-not (Test-Path $run)) { $null = New-Item $run -Force }
 $access = 'HKCU:\Software\Microsoft\Accessibility'
 function TextSize() { (Get-ItemProperty $access -Name TextScaleFactor -ErrorAction SilentlyContinue).TextScaleFactor }
 $text = TextSize
+# Ni con la barra de Windows en «ocultar automáticamente»: Explorer lo guarda al cerrarse por las buenas.
+$stuck = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+function Dock() { (Get-ItemProperty $stuck -ErrorAction SilentlyContinue).Settings }
+$dock = Dock
 $failed = @()
 foreach ($script in $scripts) {
     $name = $script.BaseName
@@ -36,6 +40,12 @@ foreach ($script in $scripts) {
     # La siguiente empieza de cero: con la barra de Windows a la vista y un Explorer recién abierto.
     $restore = Start-Process $Exe -ArgumentList '--restore' -PassThru; $null = $restore.WaitForExit(15000)
     Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
+    $now = Dock
+    if ($dock -and $now -and $now[8] -ne $dock[8]) {
+        Write-Host "[DATO] $name ha dejado guardada otra barra de Windows: $($dock[8]) -> $($now[8])"
+        $now[8] = $dock[8]; Set-ItemProperty $stuck -Name Settings -Value $now
+        Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
+    }
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
     Start-Sleep -Seconds 5
     Write-Host '::endgroup::'

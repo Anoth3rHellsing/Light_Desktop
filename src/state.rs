@@ -335,6 +335,9 @@ pub struct Shared {
     pub desktop_items: RwLock<Vec<DesktopItem>>,
     /// Lo mantiene el hilo de ventanas comparando las ventanas abiertas con el catálogo.
     pub game: RwLock<Option<GameState>>,
+    /// Los programas de fondo que ceden mientras se juega. Lo lleva el hilo de ventanas.
+    pub eco: Mutex<crate::eco::Eco>,
+    pub eco_report: RwLock<crate::eco::Report>,
     /// Volumen y red, para la barra (solo se miden en modo shell: con Explorer son cosa suya).
     pub quick: RwLock<Quick>,
     /// Idioma del teclado de la ventana activa. `None`: solo hay uno, o la barra no lo enseña.
@@ -521,6 +524,8 @@ impl Shared {
             shell: RwLock::new(ShellSnapshot { covered: vec![false; monitors.len()], monitors, ..Default::default() }),
             desktop_items: RwLock::new(Vec::new()),
             game: RwLock::new(None),
+            eco: Mutex::new(crate::eco::Eco::new(crate::config::data_dir().join("eco.json"))),
+            eco_report: RwLock::default(),
             quick: RwLock::new(Quick::default()),
             language: RwLock::new(None),
             clipboard: Default::default(),
@@ -802,6 +807,18 @@ impl Shared {
             return true;
         }
         self.active_game().is_some_and(|g| g.foreground)
+    }
+
+    /// Lo que hay delante si se juega y los programas de fondo tienen que ceder.
+    pub fn eco_scene(&self) -> Option<crate::eco::Scene> {
+        if self.demo || !self.config.read().performance.brake_background {
+            return None;
+        }
+        let known = self.game.read().as_ref().filter(|g| g.foreground).map(|g| g.name.clone());
+        let shell = self.shell.read();
+        // Como en `playing`: con LowEnd vale cualquier cosa a pantalla completa.
+        let game = known.or_else(|| (self.low_end() && shell.fullscreen_monitor.is_some()).then(|| crate::system::usage::pretty_exe(&shell.foreground_exe)))?;
+        crate::eco::Scene::new(&shell, game)
     }
 
     pub fn save_config(&self) {
