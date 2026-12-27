@@ -1,0 +1,1770 @@
+{
+  "brakes": [
+    {
+      "detail": "Windows está dibujando con el procesador: los juegos y los vídeos van a tirones. Instala el controlador de NVIDIA, AMD o Intel, o deja que lo busque Windows Update.",
+      "id": "graficos",
+      "title": "Falta el controlador de la tarjeta gráfica",
+      "weight": "High"
+    }
+  ],
+  "error": null,
+  "errors": [],
+  "facts": "Facts { screens: [Screen { width: 1920, height: 1080, hz: 64, best_hz: 64 }], memory: Memory { slots: 2, sticks: [Stick { bytes: 1073741824, rated: 0, running: 0, slotted: false }, Stick { bytes: 16106127360, rated: 0, running: 0, slotted: false }] }, hard_disk: None, no_graphics: true, saving_plan: false, cpu_limit: Some(100), trim_off: false, cards: [] }",
+  "facts_ms": 6,
+  "footprint": [
+    3117625344,
+    140
+  ],
+  "history": [
+    {
+      "back": 1,
+      "keys": [
+        "096371de027057d72c07b98f"
+      ],
+      "name": "Mostrar Finalizar tarea en barra",
+      "section": "Optimización",
+      "when": "27 dic 2026, 06:16"
+    }
+  ],
+  "junk": 348829776,
+  "logon": 1798351826,
+  "memory": {
+    "committed": 2948833280,
+    "free": 14056902656,
+    "paged": 0,
+    "paging_file": 3087007744,
+    "total": 17174360064
+  },
+  "ms": 5174,
+  "ok": true,
+  "programs": [
+    {
+      "asked": 330928128,
+      "count": 78,
+      "graphics": [],
+      "name": "svchost.exe",
+      "private": 253300736
+    },
+    {
+      "asked": 142274560,
+      "count": 1,
+      "graphics": [],
+      "name": "pwsh.exe",
+      "private": 86515712
+    },
+    {
+      "asked": 258859008,
+      "count": 1,
+      "graphics": [],
+      "name": "MsMpEng.exe",
+      "private": 62988288
+    },
+    {
+      "asked": 50421760,
+      "count": 1,
+      "graphics": [],
+      "name": "dwm.exe",
+      "private": 39956480
+    },
+    {
+      "asked": 65056768,
+      "count": 1,
+      "graphics": [],
+      "name": "WaAppAgent.exe",
+      "private": 39092224
+    },
+    {
+      "asked": 48160768,
+      "count": 1,
+      "graphics": [],
+      "name": "StartMenuExperienceHost.exe",
+      "private": 34783232
+    },
+    {
+      "asked": 36626432,
+      "count": 1,
+      "graphics": [],
+      "name": "SearchHost.exe",
+      "private": 31789056
+    },
+    {
+      "asked": 41197568,
+      "count": 1,
+      "graphics": [],
+      "name": "explorer.exe",
+      "private": 31150080
+    },
+    {
+      "asked": 47030272,
+      "count": 1,
+      "graphics": [],
+      "name": "WindowsAzureGuestAgent.exe",
+      "private": 25026560
+    },
+    {
+      "asked": 28581888,
+      "count": 3,
+      "graphics": [],
+      "name": "taskhostw.exe",
+      "private": 20090880
+    },
+    {
+      "asked": 21467136,
+      "count": 2,
+      "graphics": [],
+      "name": "WmiPrvSE.exe",
+      "private": 18227200
+    },
+    {
+      "asked": 20951040,
+      "count": 1,
+      "graphics": [],
+      "name": "WindowsTerminal.exe",
+      "private": 16248832
+    },
+    {
+      "asked": 63770624,
+      "count": 1,
+      "graphics": [],
+      "name": "dockerd.exe",
+      "private": 15740928
+    },
+    {
+      "asked": 60125184,
+      "count": 1,
+      "graphics": [],
+      "name": "provjobd.exe2728056584",
+      "private": 12976128
+    },
+    {
+      "asked": 41336832,
+      "count": 1,
+      "graphics": [],
+      "name": "Runner.Worker.exe",
+      "private": 12865536
+    },
+    {
+      "asked": 54710272,
+      "count": 2,
+      "graphics": [],
+      "name": "SMSvcHost.exe",
+      "private": 12242944
+    },
+    {
+      "asked": 46010368,
+      "count": 1,
+      "graphics": [],
+      "name": "vmms.exe",
+      "private": 11821056
+    },
+    {
+      "asked": 12378112,
+      "count": 1,
+      "graphics": [],
+      "name": "MpDefenderCoreService.exe",
+      "private": 10645504
+    },
+    {
+      "asked": 9408512,
+      "count": 1,
+      "graphics": [],
+      "name": "lsass.exe",
+      "private": 7929856
+    },
+    {
+      "asked": 8900608,
+      "count": 1,
+      "graphics": [],
+      "name": "SecurityHealthService.exe",
+      "private": 7802880
+    },
+    {
+      "asked": 26062848,
+      "count": 1,
+      "graphics": [],
+      "name": "ServiceFabricLocalClusterManager.exe",
+      "private": 7536640
+    },
+    {
+      "asked": 23048192,
+      "count": 1,
+      "graphics": [],
+      "name": "Runner.Listener.exe",
+      "private": 6950912
+    },
+    {
+      "asked": 54280192,
+      "count": 1,
+      "graphics": [],
+      "name": "hosted-compute-agent",
+      "private": 6754304
+    },
+    {
+      "asked": 150376448,
+      "count": 1,
+      "graphics": [],
+      "name": "powershell.exe",
+      "private": 6131712
+    },
+    {
+      "asked": 7614464,
+      "count": 1,
+      "graphics": [],
+      "name": "RuntimeBroker.exe",
+      "private": 5754880
+    },
+    {
+      "asked": 6598656,
+      "count": 1,
+      "graphics": [],
+      "name": "sihost.exe",
+      "private": 5099520
+    },
+    {
+      "asked": 8196096,
+      "count": 1,
+      "graphics": [],
+      "name": "ctfmon.exe",
+      "private": 5046272
+    },
+    {
+      "asked": 7196672,
+      "count": 1,
+      "graphics": [],
+      "name": "wslservice.exe",
+      "private": 5038080
+    },
+    {
+      "asked": 6238208,
+      "count": 1,
+      "graphics": [],
+      "name": "spoolsv.exe",
+      "private": 4935680
+    },
+    {
+      "asked": 6950912,
+      "count": 1,
+      "graphics": [],
+      "name": "ShellHost.exe",
+      "private": 4829184
+    },
+    {
+      "asked": 5300224,
+      "count": 1,
+      "graphics": [],
+      "name": "services.exe",
+      "private": 4620288
+    },
+    {
+      "asked": 5484544,
+      "count": 4,
+      "graphics": [],
+      "name": "conhost.exe",
+      "private": 3842048
+    },
+    {
+      "asked": 6430720,
+      "count": 1,
+      "graphics": [],
+      "name": "mqsvc.exe",
+      "private": 3522560
+    },
+    {
+      "asked": 5070848,
+      "count": 2,
+      "graphics": [
+        {
+          "bytes": 8192,
+          "card": "luid_0x00000000_0x00005C1C_phys_0"
+        }
+      ],
+      "name": "csrss.exe",
+      "private": 3125248
+    },
+    {
+      "asked": 4136960,
+      "count": 1,
+      "graphics": [],
+      "name": "AzureArcSysTray.exe",
+      "private": 2985984
+    },
+    {
+      "asked": 3670016,
+      "count": 2,
+      "graphics": [],
+      "name": "fontdrvhost.exe",
+      "private": 2850816
+    },
+    {
+      "asked": 3739648,
+      "count": 1,
+      "graphics": [],
+      "name": "LightDesktop.exe",
+      "private": 2699264
+    },
+    {
+      "asked": 3620864,
+      "count": 1,
+      "graphics": [],
+      "name": "msdtc.exe",
+      "private": 2691072
+    },
+    {
+      "asked": 2826240,
+      "count": 1,
+      "graphics": [],
+      "name": "OpenConsole.exe",
+      "private": 2080768
+    },
+    {
+      "asked": 2359296,
+      "count": 1,
+      "graphics": [],
+      "name": "sshd.exe",
+      "private": 1818624
+    },
+    {
+      "asked": 2899968,
+      "count": 1,
+      "graphics": [],
+      "name": "winlogon.exe",
+      "private": 1667072
+    },
+    {
+      "asked": 2232320,
+      "count": 1,
+      "graphics": [],
+      "name": "vmcompute.exe",
+      "private": 1626112
+    },
+    {
+      "asked": 1916928,
+      "count": 1,
+      "graphics": [],
+      "name": "UserOOBEBroker.exe",
+      "private": 1425408
+    },
+    {
+      "asked": 2048000,
+      "count": 1,
+      "graphics": [],
+      "name": "sqlwriter.exe",
+      "private": 1388544
+    },
+    {
+      "asked": 1859584,
+      "count": 1,
+      "graphics": [],
+      "name": "wininit.exe",
+      "private": 1298432
+    },
+    {
+      "asked": 1323008,
+      "count": 1,
+      "graphics": [],
+      "name": "DefenderAiPlatformHost.exe",
+      "private": 987136
+    },
+    {
+      "asked": 1150976,
+      "count": 1,
+      "graphics": [],
+      "name": "DefenderSessionHelper.exe",
+      "private": 757760
+    },
+    {
+      "asked": 1179648,
+      "count": 1,
+      "graphics": [],
+      "name": "WaSecAgentProv.exe",
+      "private": 745472
+    },
+    {
+      "asked": 950272,
+      "count": 1,
+      "graphics": [],
+      "name": "LsaIso.exe",
+      "private": 598016
+    },
+    {
+      "asked": 1236992,
+      "count": 1,
+      "graphics": [],
+      "name": "smss.exe",
+      "private": 331776
+    }
+  ],
+  "programs_ms": 296,
+  "score": 0.14934435486793518,
+  "sections": {
+    "Apps de fábrica": [
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "RemoveFeedbackHub",
+        "memory": 0,
+        "name": "Centro de comentarios",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      }
+    ],
+    "Arranque": [
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "FOLDER|HKLM:StartupFolder|Service Fabric Local Cluster Manager.lnk",
+        "memory": 7536640,
+        "name": "Service Fabric Local Cluster Manager",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "REG|HKLM:Run|AzureArcSetup",
+        "memory": 2985984,
+        "name": "AzureArcSetup",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "REG|HKLM:Run|SecurityHealth",
+        "memory": 0,
+        "name": "SecurityHealth",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "TASK|\\|primer",
+        "memory": 0,
+        "name": "primer",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "TASK|\\GoogleSystem\\GoogleUpdater\\|GoogleUpdaterTaskSystem159.0.8140.0{42715102-4209-4064-950A-013C35159F18}",
+        "memory": 0,
+        "name": "GoogleUpdaterTaskSystem159.0.8140.0{42715102-4209-4064-950A-013C35159F18}",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      }
+    ],
+    "Limpieza": [
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "TempUser",
+        "memory": 0,
+        "name": "Archivos temporales del usuario",
+        "pending": 0,
+        "picked": true,
+        "recommended": true,
+        "size": 343569349,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Thumbs",
+        "memory": 0,
+        "name": "Caché de miniaturas e iconos",
+        "pending": 0,
+        "picked": true,
+        "recommended": true,
+        "size": 5258264,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "TempWin",
+        "memory": 0,
+        "name": "Temporales de Windows",
+        "pending": 0,
+        "picked": true,
+        "recommended": true,
+        "size": 2163,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "WU",
+        "memory": 0,
+        "name": "Caché de Windows Update",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "DO",
+        "memory": 0,
+        "name": "Caché de Delivery Optimization",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "CrashDumps",
+        "memory": 0,
+        "name": "Volcados de memoria y errores",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "WER",
+        "memory": 0,
+        "name": "Informes de errores de Windows",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Chrome",
+        "memory": 0,
+        "name": "Caché de Google Chrome",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Edge",
+        "memory": 0,
+        "name": "Caché de Microsoft Edge",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Zen",
+        "memory": 0,
+        "name": "Caché de Zen Browser",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Firefox",
+        "memory": 0,
+        "name": "Caché de Firefox",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Logs",
+        "memory": 0,
+        "name": "Registros (.log) de Windows",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 71216693,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Panther",
+        "memory": 0,
+        "name": "Restos de instalación (Panther)",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 1328125,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "DxCache",
+        "memory": 0,
+        "name": "Caché de shaders D3D",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 278528,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Prefetch",
+        "memory": 0,
+        "name": "Prefetch",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 0,
+        "id": "Recycle",
+        "memory": 0,
+        "name": "Papelera de reciclaje",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "Teams",
+        "memory": 0,
+        "name": "Caché de Microsoft Teams",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "NvCache",
+        "memory": 0,
+        "name": "Caché de shaders NVIDIA / DirectX",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "WinOld",
+        "memory": 0,
+        "name": "Windows.old (Windows anterior)",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      }
+    ],
+    "Privacidad": [
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 7,
+        "id": "Telemetry",
+        "memory": 0,
+        "name": "Telemetría de diagnóstico al mínimo",
+        "pending": 5,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Partial"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 3,
+        "id": "DiagTrack",
+        "memory": 0,
+        "name": "Detener el servicio DiagTrack",
+        "pending": 1,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Partial"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 2,
+        "id": "AdvertId",
+        "memory": 0,
+        "name": "Quitar el ID de publicidad",
+        "pending": 2,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 3,
+        "id": "Tailored",
+        "memory": 0,
+        "name": "Quitar experiencias personalizadas",
+        "pending": 3,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 2,
+        "id": "Feedback",
+        "memory": 0,
+        "name": "Nunca pedir comentarios",
+        "pending": 2,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 5,
+        "id": "Activity",
+        "memory": 0,
+        "name": "Desactivar historial de actividad",
+        "pending": 5,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 3,
+        "id": "Speech",
+        "memory": 0,
+        "name": "Desactivar reconocimiento de voz en línea",
+        "pending": 3,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 5,
+        "id": "InkTyping",
+        "memory": 0,
+        "name": "Desactivar datos de escritura y entintado",
+        "pending": 5,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 1,
+        "id": "AppDiag",
+        "memory": 0,
+        "name": "Bloquear diagnóstico entre aplicaciones",
+        "pending": 1,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 1,
+        "id": "AppAccountInfo",
+        "memory": 0,
+        "name": "Impedir que las apps lean tu cuenta",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 1,
+        "id": "AppSyncDevices",
+        "memory": 0,
+        "name": "Impedir que las apps hablen con dispositivos no emparejados",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 3,
+        "id": "WER",
+        "memory": 0,
+        "name": "Desactivar informes de errores",
+        "pending": 3,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 9,
+        "id": "CEIPTasks",
+        "memory": 0,
+        "name": "Desactivar tareas de telemetría",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Unknown"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 9,
+        "id": "EdgeTel",
+        "memory": 0,
+        "name": "Quitar telemetría de Microsoft Edge",
+        "pending": 9,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 4,
+        "id": "CloudSearch",
+        "memory": 0,
+        "name": "Quitar contenido en la nube de la búsqueda",
+        "pending": 4,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 1,
+        "id": "DeliveryOpt",
+        "memory": 0,
+        "name": "Delivery Optimization solo en LAN",
+        "pending": 1,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 3,
+        "id": "Location",
+        "memory": 0,
+        "name": "Desactivar el sensor de ubicación",
+        "pending": 2,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Partial"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "FirewallTel",
+        "memory": 0,
+        "name": "Bloquear en el firewall los procesos de telemetría",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 0,
+        "id": "HostsBlock",
+        "memory": 0,
+        "name": "Bloquear dominios de telemetría (hosts)",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "DisableCopilot",
+        "memory": 0,
+        "name": "Desactivar Windows Copilot (directiva antigua)",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Na"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "DisableRecall",
+        "memory": 0,
+        "name": "Desactivar Recall y Snapshots",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Na"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 2,
+        "id": "LimitAIDiagnostics",
+        "memory": 0,
+        "name": "Limitar diagnósticos de IA",
+        "pending": 2,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 1,
+        "id": "DisableEdgeShopping",
+        "memory": 0,
+        "name": "Desactivar Shopping en Edge",
+        "pending": 1,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 2,
+        "id": "DisableEdgeSidebar",
+        "memory": 0,
+        "name": "Desactivar Sidebar y Copilot en Edge",
+        "pending": 2,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 1,
+        "id": "LimitWebView2",
+        "memory": 0,
+        "name": "Limitar telemetría de WebView2",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 1,
+        "id": "DisableWingetTelemetry",
+        "memory": 0,
+        "name": "Desactivar telemetría de winget",
+        "pending": 1,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 1,
+        "id": "DisableDOP2PFull",
+        "memory": 0,
+        "name": "Delivery Optimization: solo HTTP",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      }
+    ],
+    "Windows": [
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 1,
+        "id": "Widgets",
+        "memory": 0,
+        "name": "Quitar Widgets de la barra de tareas",
+        "pending": 1,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 0,
+        "id": "Copilot",
+        "memory": 0,
+        "name": "Quitar el botón de Copilot",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Na"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 0,
+        "id": "Chat",
+        "memory": 0,
+        "name": "Quitar el icono de Chat / Teams",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Na"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 4,
+        "id": "WebSearch",
+        "memory": 0,
+        "name": "Quitar la búsqueda web de Bing del Inicio",
+        "pending": 4,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 18,
+        "id": "Suggest",
+        "memory": 0,
+        "name": "Quitar sugerencias, anuncios y consejos",
+        "pending": 16,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Partial"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 2,
+        "id": "StartRec",
+        "memory": 0,
+        "name": "Vaciar la sección Recomendado del Inicio",
+        "pending": 2,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 4,
+        "id": "GameDVR",
+        "memory": 0,
+        "name": "Desactivar Xbox Game Bar y grabación",
+        "pending": 4,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 1,
+        "id": "DisableFSO",
+        "memory": 0,
+        "name": "Desactivar optimizaciones de pantalla completa",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 1,
+        "id": "BgApps",
+        "memory": 0,
+        "name": "Desactivar apps en segundo plano",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "Context",
+        "memory": 0,
+        "name": "Menú contextual clásico (Win10)",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 3,
+        "id": "Explorer",
+        "memory": 0,
+        "name": "Explorador: abrir en Este equipo",
+        "pending": 3,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 7,
+        "id": "Services",
+        "memory": 0,
+        "name": "Desactivar servicios innecesarios",
+        "pending": 3,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Partial"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 1,
+        "id": "SvcXbox",
+        "memory": 0,
+        "name": "Desactivar servicios de Xbox",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 1,
+        "id": "SvcHotspot",
+        "memory": 0,
+        "name": "Desactivar Conexión compartida (ICS)",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 0,
+        "id": "SvcParental",
+        "memory": 0,
+        "name": "Desactivar control parental (WpcMonSvc)",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Na"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 1,
+        "id": "SvcPca",
+        "memory": 0,
+        "name": "Asistente de compatibilidad en manual",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 1,
+        "id": "SvcDoSvc",
+        "memory": 0,
+        "name": "Delivery Optimization en manual",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 10,
+        "id": "Tasks",
+        "memory": 0,
+        "name": "Desactivar tareas programadas de rastreo",
+        "pending": 2,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Partial"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 0,
+        "id": "NetworkOpt",
+        "memory": 0,
+        "name": "Ajustar la pila de red (MMCSS)",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Unknown"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 0,
+        "id": "PowerPlan",
+        "memory": 0,
+        "name": "Plan de energía Alto rendimiento",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 1,
+        "id": "SysMain",
+        "memory": 0,
+        "name": "Desactivar SysMain (Superfetch)",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 1,
+        "id": "WSearch",
+        "memory": 0,
+        "name": "Desactivar la indexación de Windows Search",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 0,
+        "id": "OneDrive",
+        "memory": 0,
+        "name": "Quitar OneDrive del arranque",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Espacio en disco",
+        "caution": false,
+        "checks": 0,
+        "id": "Hibernate",
+        "memory": 0,
+        "name": "Desactivar hibernación",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "Espacio en disco",
+        "caution": false,
+        "checks": 0,
+        "id": "Reserved",
+        "memory": 0,
+        "name": "Quitar el almacenamiento reservado",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Unknown"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "TaskbarAlignLeft",
+        "memory": 0,
+        "name": "Alinear barra de tareas a la izquierda",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "HideTaskView",
+        "memory": 0,
+        "name": "Ocultar botón Task View",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "ShowEndTask",
+        "memory": 0,
+        "name": "Mostrar Finalizar tarea en barra",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Done"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "DisableSnapAssist",
+        "memory": 0,
+        "name": "Desactivar Snap Assist flyout",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 1,
+        "id": "DisableTransparency",
+        "memory": 0,
+        "name": "Desactivar efectos de transparencia",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": true,
+        "checks": 1,
+        "id": "DisableAnimations",
+        "memory": 0,
+        "name": "Desactivar animaciones de Windows",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 2,
+        "id": "ForceDarkMode",
+        "memory": 0,
+        "name": "Forzar modo oscuro en apps y sistema",
+        "pending": 2,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "HideGalleryNav",
+        "memory": 0,
+        "name": "Ocultar Galería en panel de navegación",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "HideHomeFolder",
+        "memory": 0,
+        "name": "Ocultar carpeta Inicio en panel nav",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "HideOneDriveNav",
+        "memory": 0,
+        "name": "Ocultar OneDrive en panel de navegación",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 6,
+        "id": "DisableMouseAccel",
+        "memory": 0,
+        "name": "Desactivar aceleración del mouse",
+        "pending": 5,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Partial"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "DisableStickyKeys",
+        "memory": 0,
+        "name": "Desactivar atajo de Sticky Keys",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Espacio en disco",
+        "caution": false,
+        "checks": 1,
+        "id": "DisableStorageSense",
+        "memory": 0,
+        "name": "Desactivar Storage Sense automático",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 1,
+        "id": "DisableBitLockerAuto",
+        "memory": 0,
+        "name": "Desactivar cifrado automático BitLocker",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "A tu gusto",
+        "caution": false,
+        "checks": 1,
+        "id": "DisableDragTray",
+        "memory": 0,
+        "name": "Desactivar bandeja de arrastre",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 0,
+        "id": "DelayUpdates",
+        "memory": 0,
+        "name": "Retrasar actualizaciones de calidad 7d",
+        "pending": 0,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Na"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 1,
+        "id": "NoAutoRestart",
+        "memory": 0,
+        "name": "No reiniciar con usuario activo",
+        "pending": 1,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": false,
+        "checks": 0,
+        "id": "DevCliTelemetry",
+        "memory": 0,
+        "name": "Desactivar telemetría de CLI dev",
+        "pending": 0,
+        "picked": true,
+        "recommended": true,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Menos ruido",
+        "caution": true,
+        "checks": 1,
+        "id": "DisableModernStandbyNet",
+        "memory": 0,
+        "name": "Red desactivada en Modern Standby",
+        "pending": 1,
+        "picked": false,
+        "recommended": false,
+        "size": 0,
+        "state": "Pending"
+      },
+      {
+        "aim": "Rendimiento",
+        "caution": false,
+        "checks": 1,
+        "id": "FastStartup",
+        "memory": 0,
+        "name": "Apagar de verdad (sin inicio rápido)",
+        "pending": 0,
+        "picked": false,
+        "recommended": true,
+        "size": 0,
+        "state": "Done"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "ms": 595,
+      "step": "listo"
+    },
+    {
+      "ms": 2511,
+      "step": "tweaks"
+    },
+    {
+      "ms": 4043,
+      "step": "privacy"
+    },
+    {
+      "ms": 4543,
+      "step": "startup"
+    },
+    {
+      "ms": 4690,
+      "step": "apps RemoveFeedbackHub"
+    },
+    {
+      "ms": 4757,
+      "step": "clean TempUser"
+    },
+    {
+      "ms": 4759,
+      "step": "clean TempWin"
+    },
+    {
+      "ms": 4761,
+      "step": "clean Prefetch"
+    },
+    {
+      "ms": 4763,
+      "step": "clean WU"
+    },
+    {
+      "ms": 4765,
+      "step": "clean DO"
+    },
+    {
+      "ms": 4766,
+      "step": "clean CrashDumps"
+    },
+    {
+      "ms": 4768,
+      "step": "clean WER"
+    },
+    {
+      "ms": 4770,
+      "step": "clean Thumbs"
+    },
+    {
+      "ms": 4812,
+      "step": "clean Recycle"
+    },
+    {
+      "ms": 4815,
+      "step": "clean Logs"
+    },
+    {
+      "ms": 4817,
+      "step": "clean Panther"
+    },
+    {
+      "ms": 4818,
+      "step": "clean Chrome"
+    },
+    {
+      "ms": 4821,
+      "step": "clean Edge"
+    },
+    {
+      "ms": 4822,
+      "step": "clean Zen"
+    },
+    {
+      "ms": 4823,
+      "step": "clean Firefox"
+    },
+    {
+      "ms": 4824,
+      "step": "clean Teams"
+    },
+    {
+      "ms": 4825,
+      "step": "clean NvCache"
+    },
+    {
+      "ms": 4829,
+      "step": "clean DxCache"
+    },
+    {
+      "ms": 4830,
+      "step": "clean WinOld"
+    }
+  ]
+}

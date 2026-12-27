@@ -1,0 +1,8 @@
+{
+  "first_run_done": true,
+  "bar": {
+    "position": "bottom",
+    "own_panel": true,
+    "all_monitors": true
+  }
+}

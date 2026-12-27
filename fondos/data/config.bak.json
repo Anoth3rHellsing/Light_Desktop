@@ -1,0 +1,16 @@
+{
+  "desktop": {
+    "widgets": {
+      "storage": false,
+      "usage": false,
+      "system": false,
+      "health": false,
+      "clock": false,
+      "agents": false
+    },
+    "show_icons": false,
+    "wallpaper": "terrain",
+    "wallpaper_new": "city"
+  },
+  "first_run_done": true
+}

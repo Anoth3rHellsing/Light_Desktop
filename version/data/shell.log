@@ -1,0 +1,10 @@
+1798352613 [5232] la versión nueva no arrancaba: vuelve la anterior
+1798352646 [1128] arranque: intento 1
+1798352646 [1128] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798352649 [6832] guardián: caída; relanzado: true
+1798352649 [8848] arranque: intento 2
+1798352649 [8848] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))
+1798352652 [8556] guardián: caída; relanzado: true
+1798352652 [7112] la versión nueva no arrancaba: vuelve la anterior
+1798352652 [6856] arranque: intento 1
+1798352652 [6856] inicio: no se lanza nada (Disabled, ya lanzados por Some("explorer"))

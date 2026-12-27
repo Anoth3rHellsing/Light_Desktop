@@ -1,0 +1,14 @@
+{
+  "hits": [
+    {
+      "detail": "Comando",
+      "kind": "Abrir",
+      "target": "C:\\Windows\\system32\\ipconfig.exe",
+      "title": "ipconfig /all"
+    }
+  ],
+  "index": false,
+  "index_error": "el índice de Windows no responde: 0x80020009",
+  "ms": 25,
+  "query": "ipconfig /all"
+}

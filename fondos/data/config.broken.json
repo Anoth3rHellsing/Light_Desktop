@@ -1,0 +1,13 @@
+{
+  "desktop": {
+    "fps": 24,
+    "wallpaper": "terrain",
+    "wallpaper_new": "del futuro"
+  },
+  "bar": {
+    "height": 50
+  },
+  "style": "del futuro",
+  "accent": "violet",
+  "first_run_done": true
+}

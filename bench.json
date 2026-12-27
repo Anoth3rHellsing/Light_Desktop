@@ -1,0 +1,126 @@
+{
+  "cores": 4.0,
+  "each": {
+    "app_scan_ms": 204.0,
+    "bar_on_top_check": {
+      "avg_ms": 0.0,
+      "max_ms": 0.006,
+      "rounds": 20
+    },
+    "bar_reveal_check": {
+      "avg_ms": 0.001,
+      "max_ms": 0.022,
+      "rounds": 200
+    },
+    "battery": {
+      "avg_ms": 0.0,
+      "max_ms": 0.003,
+      "rounds": 20
+    },
+    "cpu_and_memory": {
+      "avg_ms": 0.45,
+      "rounds": 20
+    },
+    "desktop_items": {
+      "avg_ms": 0.196,
+      "max_ms": 0.384,
+      "rounds": 5
+    },
+    "disks": {
+      "avg_ms": 0.213,
+      "max_ms": 0.219,
+      "rounds": 5
+    },
+    "game_index_build_ms": 0.008,
+    "game_lookup": {
+      "avg_ms": 0.0,
+      "max_ms": 0.002,
+      "rounds": 200
+    },
+    "gpu": {
+      "avg_ms": 0.088,
+      "counters": true,
+      "max_ms": 0.227,
+      "reading": false
+    },
+    "network": {
+      "avg_ms": 2.21,
+      "max_ms": 2.848,
+      "rounds": 20
+    },
+    "processes_detail": {
+      "avg_ms": 4.823,
+      "max_ms": 9.899,
+      "rounds": 5
+    },
+    "temperature": {
+      "avg_ms": 3.218,
+      "max_ms": 3.386,
+      "rounds": 5
+    },
+    "window_snapshot": {
+      "avg_ms": 2.391,
+      "max_ms": 47.373,
+      "rounds": 20
+    }
+  },
+  "note": "Solo hilos de fondo (medición y sondeo de ventanas). El dibujo de la barra y del fondo animado va aparte.",
+  "ok": true,
+  "per_second": {
+    "game_paused": {
+      "ms_per_second": 0.605,
+      "percent_of_one_core": 0.06,
+      "percent_of_whole_cpu": 0.0151
+    },
+    "game_slow_10s": {
+      "ms_per_second": 0.935,
+      "percent_of_one_core": 0.093,
+      "percent_of_whole_cpu": 0.0234
+    },
+    "normal": {
+      "ms_per_second": 3.344,
+      "percent_of_one_core": 0.334,
+      "percent_of_whole_cpu": 0.0836
+    },
+    "normal_with_device_tab_open": {
+      "ms_per_second": 6.746,
+      "percent_of_one_core": 0.675,
+      "percent_of_whole_cpu": 0.1687
+    }
+  },
+  "shell_weight": {
+    "explorer_side_cpu_ms_total": 18296,
+    "explorer_side_memory_mb": 450.3,
+    "process_count": 150,
+    "processes": {
+      "explorer": {
+        "count": 1,
+        "cpu_ms_total": 9484,
+        "memory_mb": 172.1
+      },
+      "lightdesktop": {
+        "count": 1,
+        "cpu_ms_total": 421,
+        "memory_mb": 20.9
+      },
+      "searchhost": {
+        "count": 1,
+        "cpu_ms_total": 3375,
+        "memory_mb": 109.3
+      },
+      "sihost": {
+        "count": 1,
+        "cpu_ms_total": 2734,
+        "memory_mb": 39.0
+      },
+      "startmenuexperiencehost": {
+        "count": 1,
+        "cpu_ms_total": 2703,
+        "memory_mb": 129.8
+      }
+    },
+    "session_has_shell": true,
+    "system_memory_used_mb": 3038.0
+  },
+  "windows_open": 1
+}

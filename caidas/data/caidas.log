@@ -1,0 +1,4 @@
+2026-12-27T06:14:50+00:00 | 0.2.582 | 6620 | prueba de shell | ld-crash | gráfica | Microsoft Basic Render Driver (Dx12): Device is lost | 
+2026-12-27T06:14:51+00:00 | 0.2.582 | 5348 | prueba de shell | main | gráfica | Microsoft Basic Render Driver (Dx12): wgpu error: Validation Error Caused by: In Surface::configure Invalid surface | src/backend/wgpu_core.rs:3981
+2026-12-27T06:14:52+00:00 | 0.2.582 | 2588 | prueba de shell | ld-crash | gráfica | Microsoft Basic Render Driver (Dx12): Device is lost | 
+2026-12-27T06:14:54+00:00 | 0.2.582 | 7380 | prueba de shell | main | gráfica | Microsoft Basic Render Driver (Dx12): wgpu error: Validation Error Caused by: In Surface::configure Invalid surface | src/backend/wgpu_core.rs:3981
