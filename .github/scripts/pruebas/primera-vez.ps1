@@ -48,11 +48,12 @@ if ($button) {
 # «apagar» solo abre el menú, con esa fila lista. Aquí no se mantiene nada pulsado.
 OpenAt 'director'
 [System.Windows.Forms.SendKeys]::SendWait('apagar'); Start-Sleep -Seconds 4; Shot 'buscar-apagar'
-[System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-$row = Named 'Apagar: mant*' 10
+[System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); $clock = [Diagnostics.Stopwatch]::StartNew()
+# En una máquina lenta, con el Director entero a 1080p y sin gráfica, puede tardar más de diez segundos.
+$row = Named 'Apagar: mant*' 30; Dato 'tarda en abrir el menú (ms)' $clock.ElapsedMilliseconds
 Check 'apagar-abre-su-menu' ($null -ne $row -and (WaitFor { $row.Current.HasKeyboardFocus } 8))
 Shot 'menu-apagar'
-Check 'y-no-apaga-nada' (Get-Process LightDesktop -ErrorAction SilentlyContinue)
+Check 'y-no-apaga-nada' ([bool](Get-Process LightDesktop -ErrorAction SilentlyContinue))
 CloseLightDesktop
 
 # Instalarlo, abrir el instalado y quitarlo con la orden que usa Windows.

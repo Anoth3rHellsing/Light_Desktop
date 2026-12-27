@@ -166,7 +166,11 @@ Check 'dos guiones de PowerShell' ($one.name -eq 'Guion-uno' -and $two.name -eq 
 [void](WaitFor { (State).system.usage_today.top_apps | Where-Object { "$($_ | ConvertTo-Json -Compress)" -match 'Guion-uno' } } 12); $used = (State).system.usage_today.top_apps | ConvertTo-Json -Compress
 Check 'el uso, por su nombre' ($used -match 'Guion-uno') $used
 foreach ($msc in 'services.msc', 'eventvwr.msc') { Start-Process mmc.exe -ArgumentList "$env:WINDIR\System32\$msc" }
-[void](WaitFor { @([I]::Find('MMCMainFrame', '')).Count -ge 2 -and @(Buttons | Where-Object { $_.exe -eq 'mmc.exe' }).Count -ge 2 } 40); Start-Sleep -Seconds 2
+[void](WaitFor { @([I]::Find('MMCMainFrame', '')).Count -ge 2 -and @(Buttons | Where-Object { $_.exe -eq 'mmc.exe' }).Count -ge 2 } 40)
+# Mientras carga su consola no contesta, y a una ventana colgada se le pregunta más tarde.
+$clock = [Diagnostics.Stopwatch]::StartNew()
+[void](WaitFor { $script:consoles = @(Buttons | Where-Object { $_.exe -eq 'mmc.exe' }); $consoles.Count -ge 2 -and -not ($consoles | Where-Object name -eq 'Mmc') } 25)
+Dato 'mmc: hasta saber las dos (ms)' $clock.ElapsedMilliseconds; Start-Sleep -Seconds 2
 $consoles = @(Buttons | Where-Object { $_.exe -eq 'mmc.exe' })
 Check 'dos consolas de mmc' ($consoles.Count -eq 2 -and $consoles[0].key -ne $consoles[1].key -and $consoles[0].name -ne $consoles[1].name -and -not ($consoles | Where-Object name -eq 'Mmc')) (@($consoles | ForEach-Object { Show $_ }) -join ' | ')
 if (Get-Command pythonw.exe -ErrorAction SilentlyContinue) {
