@@ -208,6 +208,8 @@ pub fn drag_over(title: &str) -> Option<[i32; 2]> {
 }
 pub fn set_native_taskbar_hidden(_hidden: bool) {}
 pub fn restore_native_taskbar() {}
+pub fn reset_native_taskbar() {}
+pub fn restore_taskbar_when_back(_limit: std::time::Duration, _taken: impl Fn() -> bool) {}
 pub fn peek_native_taskbar(_show: bool) {}
 pub fn send_win_combo(_key: char) {}
 

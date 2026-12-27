@@ -34,6 +34,7 @@ function Fall([string]$what, [string]$name, [string]$cause, [string]$mode) {
 }
 function Mains() { @(Get-CimInstance Win32_Process -Filter "Name='LightDesktop.exe'" | Where-Object { $_.CommandLine -notmatch '--shell-guard|--update-guard' }).Count }
 function ShellLog() { Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'shell.log') -Raw -ErrorAction SilentlyContinue }
+$hides = [T]::AutoHide()
 try {
     # --- Encima de Explorer ---
     StartLightDesktop @{}
@@ -94,5 +95,10 @@ try {
     Check 'tras cuatro intentos, y todos se entienden como la gráfica' ($lines.Count -eq 4 -and @($lines -match '\| gráfica \|').Count -eq 4) ($lines -join ' · ')
     Dato 'shell.log' (ShellLog)
     Start-Sleep -Seconds 6; Shot '4-final'
+    # Ni cerrarlo a la fuerza ni caerse sin Explorer delante hace olvidar cómo estaba la barra de Windows.
+    $kept = Get-Content (Join-Path $env:LIGHTDESKTOP_DATA_DIR 'taskbar_state.json') -Raw -ErrorAction SilentlyContinue
+    Check 'recuerda cómo estaba la barra de Windows' ($kept -and ($kept | ConvertFrom-Json).autohide -eq $hides) "antes: $hides · apuntado: $kept"
+    CloseLightDesktop; & $Exe --restore | Out-Host
+    Check 'y la deja igual' ([T]::AutoHide() -eq $hides -and [T]::IsShown('Shell_TrayWnd')) "ocultar automáticamente: $([T]::AutoHide())"
 } catch { Broken $_ }
 Finish

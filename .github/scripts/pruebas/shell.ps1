@@ -250,4 +250,21 @@ Check 'caída en la prueba: LightDesktop encima como antes' (WaitFor { [T]::Seen
 Check 'caída en la prueba: el registro sigue igual' ((Get-ItemProperty $winlogon -ErrorAction SilentlyContinue).Shell -eq $before)
 Dato 'shell.log' (ShellLog)
 Shot '9-tras-caida'
+
+# --- De shell a Explorer sin LightDesktop encima: la barra de Windows, como estaba ---
+# Con LightDesktop cerrado a la fuerza, Explorer guarda al irse el «ocultar automáticamente» que le puso.
+CloseLightDesktop
+$stuck = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+[void][T]::LeaveExplorer()
+$gone = WaitFor { [S]::Shell() -eq '' } 20
+Check 'Explorer se va con su barra escondida' ($gone -and ((Get-ItemProperty $stuck).Settings[8] -band 1) -eq 1) "guardado: $((Get-ItemProperty $stuck).Settings[8])"
+Start-Process $Exe -ArgumentList '--shell'
+Check 'como shell, sin ser una prueba' (WaitFor { [S]::Shell() -eq 'LightDesktop' } 45) ([S]::Shell())
+Start-Sleep -Seconds 4
+[S]::Chord(0x11, 0x12, 0x10, 0x45)
+Check 'salida: Explorer de vuelta' (WaitFor { [S]::Shell() -eq 'explorer' } 30) ([S]::Shell())
+$clock = [Diagnostics.Stopwatch]::StartNew(); $file = Join-Path $env:LIGHTDESKTOP_DATA_DIR 'taskbar_state.json'
+$back = WaitFor { -not (Test-Path $file) } 35
+Check 'salida: la barra de Windows no se queda escondiéndose' ($back -and -not [T]::AutoHide() -and -not (Get-Process LightDesktop -ErrorAction SilentlyContinue | Where-Object { [T]::Seen('LightDesktop Bar') })) ("{0:n1} s · ocultar automáticamente: {1}" -f $clock.Elapsed.TotalSeconds, [T]::AutoHide())
+Start-Sleep -Seconds 2; Shot '10-explorer-solo'
 Finish

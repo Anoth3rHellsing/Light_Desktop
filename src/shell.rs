@@ -43,6 +43,8 @@ const EXPLORER_LEAVES: Duration = Duration::from_secs(12);
 const EXPLORER_LATE: Duration = Duration::from_secs(180);
 /// Lo que se le da a LightDesktop para ocupar el sitio antes de devolvérselo a Explorer.
 const TRIAL_STARTS: Duration = Duration::from_secs(45);
+/// Lo que se espera a la barra de un Explorer recién abierto para dejarla como la tenía el usuario.
+const TASKBAR_BACK: Duration = Duration::from_secs(30);
 
 const INTENT_EXPLORER: &str = "explorer";
 /// Otro proceso ya ha devuelto el mando a Explorer: al guardián no le queda nada por hacer.
@@ -197,6 +199,9 @@ pub fn run_try(pid: Option<u32>) -> i32 {
         log("prueba: LightDesktop sigue abierto; no se cambia nada");
         return 1;
     }
+    // Si a LightDesktop lo cerraron a la fuerza, la barra de Windows sigue escondida, y Explorer lo
+    // guardaría así al cerrarse.
+    platform::restore_native_taskbar();
     if platform::shell_window_exists() && !platform::close_explorer(EXPLORER_LEAVES) {
         log("prueba: Explorer no se ha cerrado; no se cambia nada");
         spawn_self(&[]);
@@ -336,6 +341,8 @@ fn fall_back(who: &str) {
     let removed = platform::shell_uninstall().unwrap_or(false);
     let started = !platform::shell_window_exists() && platform::start_explorer();
     log(&format!("{who}: {MAX_EARLY} arranques fallidos seguidos; quitado como shell: {removed}; Explorer arrancado: {started}"));
+    // Quien llama puede ser el propio LightDesktop que no arrancaba: aquí no hay otro que la quiera escondida.
+    platform::restore_taskbar_when_back(TASKBAR_BACK, || false);
     let mut message = String::from("LightDesktop se cerró dos veces seguidas nada más arrancar como shell, así que se ha abierto Explorer en su lugar.");
     if removed {
         message.push_str("\n\nTambién ha dejado de ser el shell de este usuario: el próximo inicio de sesión será con Explorer. Para volver a intentarlo: LightDesktop.exe --shell-install");
@@ -417,6 +424,8 @@ pub fn run_guard(pid: u32, trial: bool) -> i32 {
             log(&format!("guardián: salida voluntaria; Explorer arrancado: {started}"));
             if trial && started {
                 end_trial();
+            } else {
+                platform::restore_taskbar_when_back(TASKBAR_BACK, platform::instance_running);
             }
         }
         GuardAction::Leave => log("guardián: caída; ya se ha ocupado otro (Windows ha relanzado el shell)"),

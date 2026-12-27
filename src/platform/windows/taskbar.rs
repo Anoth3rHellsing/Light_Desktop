@@ -16,6 +16,12 @@ fn taskbar_state_file() -> PathBuf {
     data_dir().join("taskbar_state.json")
 }
 
+/// Cómo estaba «ocultar automáticamente» antes de tocarlo, según quedó apuntado.
+fn saved_autohide() -> Option<bool> {
+    let text = std::fs::read_to_string(taskbar_state_file()).ok()?;
+    serde_json::from_str::<serde_json::Value>(&text).ok()?.get("autohide")?.as_bool()
+}
+
 /// Ventanas de primer nivel de una clase que no son de este proceso.
 unsafe fn foreign_windows_of_class(class: PCWSTR) -> Vec<HWND> {
     let own = GetCurrentProcessId();
@@ -72,11 +78,7 @@ pub fn set_native_taskbar_hidden(hidden: bool) {
         if hidden {
             if native.original_autohide.is_none() {
                 // Si quedó un fichero de un cierre brusco, ese es el estado original de verdad.
-                let saved = std::fs::read_to_string(taskbar_state_file())
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                    .and_then(|v| v.get("autohide").and_then(|a| a.as_bool()));
-                let original = saved.unwrap_or_else(|| taskbar_autohide());
+                let original = saved_autohide().unwrap_or_else(|| taskbar_autohide());
                 native.original_autohide = Some(original);
                 let _ = crate::config::write_atomic(
                     &taskbar_state_file(),
@@ -129,26 +131,71 @@ unsafe fn hide_taskbar(hwnd: HWND) {
     let _ = if IsHungAppWindow(hwnd).as_bool() { ShowWindowAsync(hwnd, SW_HIDE) } else { ShowWindow(hwnd, SW_HIDE) };
 }
 
-/// Devuelve la barra de Windows a como estaba. También sirve de salida de emergencia (`--restore`).
+/// Devuelve la barra de Windows a como estaba.
 pub fn restore_native_taskbar() {
     unsafe {
         let mut native = NATIVE.lock();
-        let saved = std::fs::read_to_string(taskbar_state_file())
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .and_then(|v| v.get("autohide").and_then(|a| a.as_bool()));
-        let original = native.original_autohide.or(saved).unwrap_or(false);
-        set_taskbar_autohide(original);
-        for taskbar in native_taskbars() {
-            let _ = ShowWindow(taskbar, SW_SHOWNOACTIVATE);
+        // Sin Explorer (como shell) no hay a quién devolvérsela, y lo apuntado se queda: él guardó el modo
+        // «ocultar automáticamente» al cerrarse, y sin el apunte pasaría por ser el que tenía el usuario.
+        if explorer_has_taskbar() {
+            if let Some(original) = native.original_autohide.or_else(saved_autohide) {
+                set_taskbar_autohide(original);
+            }
+            for taskbar in native_taskbars() {
+                let _ = ShowWindow(taskbar, SW_SHOWNOACTIVATE);
+            }
+            // La bandeja propia manda la de Explorer al fondo de la pila; de fábrica va siempre encima.
+            tray::restore_explorer_tray_order();
+            let _ = std::fs::remove_file(taskbar_state_file());
         }
-        // La bandeja propia manda la de Explorer al fondo de la pila; de fábrica va siempre encima.
-        tray::restore_explorer_tray_order();
         native.original_autohide = None;
         native.hidden = false;
         native.peeking = false;
+    }
+}
+
+/// La salida de emergencia (`--restore`): si no se sabe cómo estaba, siempre a la vista.
+pub fn reset_native_taskbar() {
+    if saved_autohide().is_none() {
+        unsafe { set_taskbar_autohide(false) };
+    }
+    restore_native_taskbar();
+}
+
+/// Explorer vuelve y LightDesktop no se queda encima: si al cerrarse guardó el modo que le pusimos, se
+/// le quita. Recién abierto aún no hace caso, así que se insiste hasta que se mantiene.
+pub fn restore_taskbar_when_back(limit: Duration, taken: impl Fn() -> bool) {
+    let Some(original) = saved_autohide() else { return };
+    let started = Instant::now();
+    let mut held = 0;
+    while held < 8 && started.elapsed() < limit && !taken() {
+        std::thread::sleep(Duration::from_millis(250));
+        unsafe {
+            if !explorer_has_taskbar() {
+                continue;
+            }
+            if taskbar_autohide() == original {
+                held += 1;
+            } else {
+                held = 0;
+                set_taskbar_autohide(original);
+            }
+        }
+    }
+    if held == 8 {
         let _ = std::fs::remove_file(taskbar_state_file());
     }
+}
+
+/// Como shell, LightDesktop pone una ventana de la misma clase que la barra de Explorer: esa no cuenta.
+unsafe fn explorer_has_taskbar() -> bool {
+    let own = std::env::current_exe().ok().and_then(|exe| exe.file_name().map(|name| name.to_ascii_lowercase()));
+    foreign_windows_of_class(w!("Shell_TrayWnd")).into_iter().any(|taskbar| {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid_of(taskbar)) else { return true };
+        let image = others::image_of(process);
+        let _ = CloseHandle(process);
+        Path::new(&image).file_name().map(|name| name.to_ascii_lowercase()) != own
+    })
 }
 
 /// Muestra un momento la barra de Windows con el foco en la bandeja (iconos de segundo plano).

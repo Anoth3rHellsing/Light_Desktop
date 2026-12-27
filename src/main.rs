@@ -190,7 +190,7 @@ fn main() {
         } else if has("--bench") {
             selftest::bench()
         } else if has("--restore") {
-            platform::restore_native_taskbar();
+            platform::reset_native_taskbar();
             println!("Barra de tareas de Windows restaurada.");
             0
         } else if has("--shell-install") {
