@@ -685,6 +685,25 @@ pub fn hide_minimized_windows() -> bool {
 pub fn yield_to_game(on: bool) {
     preview_note("preview-actions.log", &format!("yield_to_game {on}"));
 }
+/// Aquí no se frena nada de verdad: no hay de quién preguntar.
+pub fn exe_path(_pid: u32, _born: i64) -> String {
+    String::new()
+}
+pub fn speed_of(_pid: u32, _born: i64) -> Option<crate::eco::Speed> {
+    None
+}
+pub fn set_speed(_pid: u32, _born: i64, _speed: crate::eco::Speed) -> bool {
+    false
+}
+pub fn sounding() -> Vec<u32> {
+    Vec::new()
+}
+pub fn windows_dir() -> String {
+    String::new()
+}
+pub fn own_session() -> (u32, u32) {
+    (std::process::id(), 0)
+}
 pub fn own_memory() -> (Option<u64>, u64) {
     (None, 0)
 }
@@ -1241,7 +1260,7 @@ pub fn processes() -> Vec<crate::system::memory::Process> {
     }
     let demo = [("Discord.exe", 6, 102, 160), ("Spotify.exe", 4, 97, 130), ("Navegador.exe", 15, 410, 545), ("Editor de fotos.exe", 1, 52, 70), ("LightDesktop.exe", 1, 70, 90)];
     let one_by_one = demo.iter().enumerate().flat_map(|(i, &(name, count, private, asked))| (0..count).map(move |n| (i as u32 * 100 + n + 1, name, private, asked)));
-    one_by_one.map(|(pid, name, private, asked)| crate::system::memory::Process { pid, name: name.into(), private: private << 20, asked: asked << 20 }).collect()
+    one_by_one.map(|(pid, name, private, asked)| crate::system::memory::Process { pid, name: name.into(), private: private << 20, asked: asked << 20, ..Default::default() }).collect()
 }
 
 /// El editor de la lectura de ejemplo dibuja con la gráfica que no es la de la pantalla.

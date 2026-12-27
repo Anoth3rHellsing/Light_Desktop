@@ -241,6 +241,28 @@ fn low_end_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, edit: &mut Config, 
     }
 }
 
+/// Lo de ceder a los programas de fondo, con lo que hizo la última vez: jugando no se ve esto.
+fn eco_settings(ui: &mut egui::Ui, shared: &Arc<Shared>, edit: &mut Config) {
+    ui.checkbox(&mut edit.performance.brake_background, "Frenar los programas de fondo mientras juegas");
+    note(ui, "Con el juego delante, los demás le dejan paso: menos prioridad y bajo consumo. El juego no se toca, ni lo que suena, lo que se ve en otra pantalla, los chats de voz o los antitrampas. Al salir o cambiar de ventana, todo vuelve a como estaba.");
+    let report = shared.eco_report.read();
+    if edit.performance.brake_background && report.processes > 0 {
+        let when = if report.now { "Ahora" } else { "La última vez" };
+        ui.label(egui::RichText::new(format!("{when}, con {}: {}.", report.game, braked(&report.programs))).font(theme::body(12.5)).color(theme::text_dim()));
+    }
+}
+
+/// «Navegador, Notas, Editor y 4 más».
+fn braked(programs: &[String]) -> String {
+    const SHOWN: usize = 6;
+    match programs {
+        [] => String::new(),
+        [one] => one.clone(),
+        few if few.len() <= SHOWN => format!("{} y {}", few[..few.len() - 1].join(", "), few[few.len() - 1]),
+        many => format!("{} y {} más", many[..SHOWN - 1].join(", "), many.len() - SHOWN + 1),
+    }
+}
+
 pub fn note(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(text).font(theme::body(12.5)).color(theme::text_faint()));
 }
@@ -407,6 +429,8 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
         }
         Section::Performance => {
             low_end_settings(ui, shared, edit, accent);
+            ui.add_space(8.0);
+            eco_settings(ui, shared, edit);
             let low = edit.performance.low_end;
             ui.add_space(8.0);
             if low {

@@ -2,6 +2,11 @@
 
 Lo que cambia en cada tanda, lo más nuevo arriba. La primera sección sale como notas de la versión.
 
+## El juego, primero · diciembre de 2026
+
+- **Frenar los programas de fondo mientras juegas** (Ajustes › Rendimiento, apagado de serie): con un juego delante, lo demás baja de prioridad y pasa a bajo consumo. No toca el juego, ni lo que suena, lo que se ve en otra pantalla, los chats de voz o los antitrampas. Al salir o cambiar de ventana, todo vuelve a como estaba.
+- **Se nota cuando el procesador va justo.** Si lo que limita al juego es la gráfica, no cambia nada, y no libera memoria.
+
 ## Quién se lleva la memoria · diciembre de 2026
 
 - **Optimizar dice mejor qué programa se lleva la memoria:** cuántos procesos tiene, lo que es solo suyo y lo que gasta a través de la gráfica. Avisa además cuando se ha pedido más memoria de la que hay y Windows ya tira del disco, aunque no parezca llena.

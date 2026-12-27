@@ -4,6 +4,7 @@ use crate::apps;
 use crate::apps::games::GameIndex;
 use crate::apps::identity;
 use crate::bell::Pace;
+use crate::eco;
 use crate::platform::{self, notice};
 use crate::state::{GameState, IconState, Shared, ShellSnapshot, WinInfo};
 use crate::system::usage;
@@ -94,6 +95,9 @@ const AT_ONCE: u32 = notice::ORDER | notice::SOUND | notice::NETWORK | notice::P
 /// lo siguiente. También devuelve la barra a su sitio, sin esperar a que la interfaz se repinte.
 fn shell_watcher(shared: Arc<Shared>) {
     platform::watch_windows();
+    if !shared.demo {
+        shared.eco.lock().recover(&eco::Windows);
+    }
     let start = Instant::now();
     let mut pace = Pace::new(start);
     let mut last = start; // el repaso anterior, para el uso
@@ -282,6 +286,14 @@ fn shell_watcher(shared: Arc<Shared>) {
         if yielded != (shared.low_end() && playing) {
             yielded = !yielded;
             platform::yield_to_game(yielded);
+        }
+        let scene = shared.eco_scene();
+        {
+            let mut eco = shared.eco.lock();
+            // Al cerrar se suelta todo desde `main`: que no se frene nada después.
+            if !shared.quitting() && eco.tick(&eco::Windows, scene, &|path| games.find(path).is_some(), Instant::now()) {
+                *shared.eco_report.write() = eco.report.clone();
+            }
         }
 
         // Algo ha pasado (o no avisa nadie), pero no con las ventanas: puede ser cosa de la barra.

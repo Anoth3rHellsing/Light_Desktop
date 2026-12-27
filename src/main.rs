@@ -13,6 +13,7 @@ mod clipboard;
 mod config;
 mod crash;
 mod drives;
+mod eco;
 mod mcp;
 mod news;
 mod optimize;
@@ -405,6 +406,8 @@ fn main() {
         platform::restore_native_taskbar();
     }
     shared.request_quit();
+    // Y los programas que cedían el paso a un juego, su velocidad.
+    shared.eco.lock().release(&eco::Windows);
     mcp::close(&shared);
     if let Err(err) = result {
         // Al volver de la suspensión la gráfica puede tardar en estar lista: se insiste un poco.

@@ -42,7 +42,7 @@ pub(super) unsafe fn exe_of(pid: u32) -> String {
     path
 }
 
-unsafe fn image_of(process: HANDLE) -> String {
+pub(super) unsafe fn image_of(process: HANDLE) -> String {
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
     let known = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();

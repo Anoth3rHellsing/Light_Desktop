@@ -158,12 +158,15 @@ pub fn processes() -> Vec<Process> {
         _threads: u32,
         private_in_ram: i64,
         _faults: [u32; 2],
-        _times: [i64; 4],
+        _cycles: u64,
+        born: i64,
+        _times: [i64; 2],
         name: UNICODE_STRING,
         _priority: i32,
         pid: usize,
-        _parent: usize,
-        _handles_and_session: [u32; 2],
+        parent: usize,
+        _handles: u32,
+        session: u32,
         _key: usize,
         _virtual: [usize; 2],
         _page_faults: u32,
@@ -190,7 +193,7 @@ pub fn processes() -> Vec<Process> {
         let entry = unsafe { &*(at as *const Entry) };
         let (text, len) = (entry.name.Buffer.0 as usize, entry.name.Length as usize);
         let name = if text >= start && text + len <= end { unsafe { String::from_utf16_lossy(std::slice::from_raw_parts(entry.name.Buffer.0, len / 2)) } } else { String::new() };
-        found.push(Process { pid: entry.pid as u32, name, private: entry.private_in_ram.max(0) as u64, asked: entry.asked as u64 });
+        found.push(Process { pid: entry.pid as u32, parent: entry.parent as u32, born: entry.born, session: entry.session, name, private: entry.private_in_ram.max(0) as u64, asked: entry.asked as u64 });
         if entry.next == 0 {
             break;
         }

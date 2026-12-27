@@ -340,11 +340,13 @@ pub struct PerformanceConfig {
     pub game_interval_secs: u32,
     /// Muestra el uso de la GPU junto a CPU y RAM.
     pub gpu: bool,
+    /// Con un juego delante, los programas de fondo ceden (ver `eco`).
+    pub brake_background: bool,
 }
 
 impl Default for PerformanceConfig {
     fn default() -> Self {
-        Self { low_end: false, game_mode: GameMode::Slow, game_interval_secs: 10, gpu: true }
+        Self { low_end: false, game_mode: GameMode::Slow, game_interval_secs: 10, gpu: true, brake_background: false }
     }
 }
 
