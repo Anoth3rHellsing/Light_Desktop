@@ -442,7 +442,10 @@ impl IconsUi {
 
     fn expect_more_than(&mut self, order: &[&str]) {
         // Puede haber aparecido ya: solo cuenta como nuevo lo que no estaba en el último dibujo.
-        let there = if self.spots.is_empty() { order.iter().map(|path| path.to_string()).collect() } else { KNOWN.lock().clone() };
+        let there = match &self.layout {
+            Some(previous) => previous.items.iter().map(|item| item.path.clone()).collect(),
+            None => order.iter().map(|path| path.to_string()).collect(),
+        };
         self.before = Some((there, Instant::now()));
     }
 
@@ -484,9 +487,6 @@ impl Layout {
     }
 }
 
-/// Las rutas del último dibujo.
-static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
-
 /// Dibuja los grupos en columnas desde la izquierda de `area` hasta `limit` y atiende el ratón y el
 /// teclado. `background` es la respuesta del fondo, que se declara antes para quedar debajo.
 #[allow(clippy::too_many_arguments)]
@@ -494,14 +494,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
     let ctx = ui.ctx().clone();
     let items = shared.desktop_items.read().clone();
     let columns = (((limit - area.left() + GAP) / (STACK_W + GAP)).floor() as usize).max(1);
-    if !state.layout.as_ref().is_some_and(|l| Arc::ptr_eq(&l.items, &items) && l.height == area.height() && l.columns == columns) {
-        state.layout = Some(Arc::new(Layout::new(items.clone(), area.height(), columns)));
-        *KNOWN.lock() = items.iter().map(|item| item.path.clone()).collect();
-    }
-    let layout = state.layout.as_ref().unwrap().clone();
+    let layout = state.layout.as_ref()
+        .filter(|l| Arc::ptr_eq(&l.items, &items) && l.height == area.height() && l.columns == columns)
+        .cloned()
+        .unwrap_or_else(|| Arc::new(Layout::new(items.clone(), area.height(), columns)));
     let groups = &layout.groups;
     let order: Vec<&str> = groups.iter().flat_map(|(_, members)| members).map(|&i| items[i].path.as_str()).collect();
+    // El aviso de soltar y los archivos nuevos pueden llegar en el mismo fotograma.
+    // Conservar el dibujo anterior hasta identificar qué se acaba de soltar.
     state.catch_up(shared, &items, groups, &order);
+    state.layout = Some(layout.clone());
 
     // En la vista previa de Linux no hay quien dé el teclado a la ventana.
     let focused = !cfg!(windows) || ui.input(|i| i.focused);
@@ -900,6 +902,24 @@ fn publish(state: &mut IconsUi, monitor: usize, origin: [i32; 2], scale: f32, it
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drop_uses_previous_frame_even_when_the_desktop_was_empty() {
+        let mut state = IconsUi::default();
+        state.layout = Some(Arc::new(Layout::new(Arc::new(Vec::new()), 600.0, 1)));
+        state.expect_more_than(&["nuevo.txt"]);
+        assert!(state.before.as_ref().unwrap().0.is_empty());
+
+        let old = DesktopItem {
+            name: "antes".into(), path: "antes".into(), is_dir: false,
+            group: DESKTOP_GROUPS[0], icon: String::new(),
+        };
+        state.layout = Some(Arc::new(Layout::new(Arc::new(vec![old]), 600.0, 1)));
+        state.expect_more_than(&["antes", "nuevo.txt"]);
+        let before = &state.before.as_ref().unwrap().0;
+        assert!(before.contains("antes"));
+        assert!(!before.contains("nuevo.txt"));
+    }
 
     #[test]
     fn layout_keeps_every_item_in_group_order() {
