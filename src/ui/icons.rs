@@ -184,9 +184,16 @@ fn columns_for(counts: &[usize], height: f32, rows: usize) -> usize {
 }
 
 /// El ancho que necesitan los iconos para que salgan todos los grupos.
-pub fn width_wanted(items: &[DesktopItem], height: f32) -> f32 {
+pub fn width_wanted(state: &mut IconsUi, items: &Arc<Vec<DesktopItem>>, height: f32) -> f32 {
+    if let Some((previous, h, width)) = &state.reserve {
+        if Arc::ptr_eq(previous, items) && *h == height {
+            return *width;
+        }
+    }
     let counts: Vec<usize> = DESKTOP_GROUPS.iter().map(|group| items.iter().filter(|item| item.group == *group).count()).filter(|count| *count > 0).collect();
-    if counts.is_empty() { 0.0 } else { columns_for(&counts, height, 1) as f32 * (STACK_W + GAP) - GAP }
+    let width = if counts.is_empty() { 0.0 } else { columns_for(&counts, height, 1) as f32 * (STACK_W + GAP) - GAP };
+    state.reserve = Some((items.clone(), height, width));
+    width
 }
 
 /// Los grupos que caben enteros. Si no caben todos ni con una fila, los últimos se juntan en uno: ahí
@@ -246,7 +253,9 @@ pub struct IconsUi {
     cut: Option<(Vec<String>, u32)>,
     /// Primera fila visible de cada grupo.
     scroll: BTreeMap<&'static str, usize>,
-    spots: Vec<(String, Rect)>,
+    spots: Arc<Vec<(String, Rect)>>,
+    layout: Option<Arc<Layout>>,
+    reserve: Option<(Arc<Vec<DesktopItem>>, f32, f32)>,
     /// Dónde empezaba el monitor y a qué escala, la última vez que se dijo dónde están.
     told: ([i32; 2], f32),
     want: Option<DeskWant>,
@@ -256,16 +265,36 @@ pub struct IconsUi {
 /// Lo que contestan las operaciones, que acaban en otros hilos.
 static DONE: Mutex<Vec<DeskDone>> = Mutex::new(Vec::new());
 /// Qué hay dibujado y dónde, para las pruebas (en `/api/state`).
-static STATS: Mutex<serde_json::Value> = Mutex::new(serde_json::Value::Null);
+static STATS: Mutex<Option<Arc<Drawn>>> = Mutex::new(None);
+
+struct Drawn {
+    items: Arc<Vec<DesktopItem>>,
+    spots: Arc<Vec<(String, Rect)>>,
+    origin: [i32; 2],
+    scale: f32,
+    chosen: BTreeSet<String>,
+    focused: bool,
+    renaming: Option<String>,
+    cut: usize,
+    carrying: bool,
+    seen: [i32; 3],
+}
 
 pub fn stats() -> serde_json::Value {
-    let mut stats = STATS.lock().clone();
-    if stats.is_object() {
-        stats["last"] = platform::desktop_last().into();
-        stats["over"] = platform::desktop_over().map(|path| file_name(&path).to_string()).into();
-        stats["can_undo"] = platform::desktop_can_undo().into();
-    }
-    stats
+    let Some(s) = STATS.lock().clone() else { return serde_json::Value::Null };
+    let pixels = |rect: &Rect| {
+        let ([l, t], [r, b]) = (to_screen(s.origin, rect.min, s.scale), to_screen(s.origin, rect.max, s.scale));
+        [l, t, r, b]
+    };
+    let name = |path: &str| s.items.iter().find(|item| item.path == path).map(|item| item.name.as_str()).unwrap_or_default();
+    serde_json::json!({
+        "icons": s.spots.iter().take(60).map(|(path, rect)| serde_json::json!({ "name": name(path), "rect": pixels(rect), "selected": s.chosen.contains(path) })).collect::<Vec<_>>(),
+        "selected": s.chosen.len(), "focused": s.focused, "renaming": s.renaming,
+        "cut": s.cut, "carrying": s.carrying, "seen": s.seen,
+        "bin": s.items.iter().find(|item| item.path == platform::BIN).map(|item| item.icon.rsplit('?').next().unwrap_or_default()),
+        "last": platform::desktop_last(), "over": platform::desktop_over().map(|path| file_name(&path).to_string()),
+        "can_undo": platform::desktop_can_undo(),
+    })
 }
 
 fn want(shared: &Shared) -> DeskWant {
@@ -280,8 +309,8 @@ pub fn watch(shared: &Arc<Shared>) {
         want: Box::new(move || DeskWant { busy: a.playing(), ..want(&a) }),
         items: Box::new(move |items| {
             let mut current = b.desktop_items.write();
-            if *current != items {
-                *current = items;
+            if **current != items {
+                *current = Arc::new(items);
                 drop(current);
                 b.repaint_desktop();
             }
@@ -372,7 +401,7 @@ impl IconsUi {
             if let Some(item) = items.iter().find(|item| item.path.eq_ignore_ascii_case(path)) {
                 self.christen = None;
                 self.start_rename(item);
-                self.show(groups, &item.path);
+                self.show(items, groups, &item.path);
             } else if since.elapsed() > PATIENCE {
                 self.christen = None;
             }
@@ -384,7 +413,7 @@ impl IconsUi {
                 self.selection.cursor = new.first().cloned();
                 self.selection.anchor = self.selection.cursor.clone();
                 if let Some(path) = self.selection.cursor.clone() {
-                    self.show(groups, &path);
+                    self.show(items, groups, &path);
                 }
                 self.selection.chosen = new;
             }
@@ -418,9 +447,9 @@ impl IconsUi {
     }
 
     /// Coloca el grupo de ese elemento de forma que se vea.
-    fn show(&mut self, groups: &Groups, path: &str) {
+    fn show(&mut self, items: &[DesktopItem], groups: &Groups, path: &str) {
         for (group, members) in groups {
-            if let Some(at) = members.iter().position(|item| item.path == path) {
+            if let Some(at) = members.iter().position(|&i| items[i].path == path) {
                 self.scroll.insert(group, at / COLS);
             }
         }
@@ -428,7 +457,32 @@ impl IconsUi {
 }
 
 /// Cada grupo con lo suyo, como se va a dibujar.
-type Groups<'a> = Vec<(&'static str, Vec<&'a DesktopItem>)>;
+type Groups = Vec<(&'static str, Vec<usize>)>;
+
+struct Layout {
+    items: Arc<Vec<DesktopItem>>,
+    height: f32,
+    columns: usize,
+    groups: Groups,
+    rows: usize,
+}
+
+impl Layout {
+    fn new(items: Arc<Vec<DesktopItem>>, height: f32, columns: usize) -> Self {
+        let mut groups: Groups = DESKTOP_GROUPS.iter().map(|group| {
+            let indices = items.iter().enumerate().filter_map(|(i, item)| (item.group == *group).then_some(i)).collect::<Vec<_>>();
+            (*group, indices)
+        }).filter(|(_, members)| !members.is_empty()).collect();
+        let counts = |groups: &Groups| groups.iter().map(|(_, members)| members.len()).collect::<Vec<_>>();
+        let keep = fit_groups(&counts(&groups), height, columns);
+        if keep < groups.len() {
+            let rest = groups.split_off(keep).into_iter().flat_map(|(_, members)| members).collect();
+            groups.push((if keep == 0 { "Escritorio" } else { "Lo demás" }, rest));
+        }
+        let rows = rows_that_fit(&counts(&groups), height, columns);
+        Self { items, height, columns, groups, rows }
+    }
+}
 
 /// Las rutas del último dibujo.
 static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -439,18 +493,15 @@ static KNOWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monitor: usize, origin: [i32; 2], area: Rect, limit: f32, background: &egui::Response, accent: Color32) {
     let ctx = ui.ctx().clone();
     let items = shared.desktop_items.read().clone();
-    let mut groups: Groups =
-        DESKTOP_GROUPS.iter().map(|group| (*group, items.iter().filter(|item| item.group == *group).collect::<Vec<_>>())).filter(|(_, members)| !members.is_empty()).collect();
     let columns = (((limit - area.left() + GAP) / (STACK_W + GAP)).floor() as usize).max(1);
-    let counts = |groups: &Groups| groups.iter().map(|(_, members)| members.len()).collect::<Vec<usize>>();
-    let keep = fit_groups(&counts(&groups), area.height(), columns);
-    if keep < groups.len() {
-        let rest = groups.split_off(keep).into_iter().flat_map(|(_, members)| members).collect();
-        groups.push((if keep == 0 { "Escritorio" } else { "Lo demás" }, rest));
+    if !state.layout.as_ref().is_some_and(|l| Arc::ptr_eq(&l.items, &items) && l.height == area.height() && l.columns == columns) {
+        state.layout = Some(Arc::new(Layout::new(items.clone(), area.height(), columns)));
+        *KNOWN.lock() = items.iter().map(|item| item.path.clone()).collect();
     }
-    let order: Vec<&str> = groups.iter().flat_map(|(_, members)| members.iter().map(|item| item.path.as_str())).collect();
-    state.catch_up(shared, &items, &groups, &order);
-    *KNOWN.lock() = order.iter().map(|path| path.to_string()).collect();
+    let layout = state.layout.as_ref().unwrap().clone();
+    let groups = &layout.groups;
+    let order: Vec<&str> = groups.iter().flat_map(|(_, members)| members).map(|&i| items[i].path.as_str()).collect();
+    state.catch_up(shared, &items, groups, &order);
 
     // En la vista previa de Linux no hay quien dé el teclado a la ventana.
     let focused = !cfg!(windows) || ui.input(|i| i.focused);
@@ -520,7 +571,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
     }
 
     // --- Los grupos --------------------------------------------------------------------------
-    let rows = rows_that_fit(&counts(&groups), area.height(), columns);
+    let rows = layout.rows;
     let over = platform::desktop_over();
     let tone = if focused { accent } else { theme::text_dim() };
     let p = ui.painter().clone();
@@ -529,7 +580,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
     let mut spots: Vec<(String, Rect)> = Vec::new();
     let (mut x, mut y) = (area.left(), area.top());
     let mut editor: Option<Rect> = None;
-    for (group, members) in &groups {
+    for (group, members) in groups {
         let height = stack_height(members.len(), rows);
         if y + height > area.bottom() && y > area.top() {
             x += STACK_W + GAP;
@@ -562,7 +613,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, monito
             }
         }
 
-        for (i, item) in shown.iter().enumerate() {
+        for (i, &index) in shown.iter().enumerate() {
+            let item = &items[index];
             let at = pos2(rect.left() + 8.0 + (i % COLS) as f32 * CELL, rect.top() + 44.0 + (i / COLS) as f32 * CELL);
             let cell = Rect::from_min_size(at, vec2(CELL, CELL)).shrink(3.0);
             // Sin foco de egui: aquí las flechas y el tabulador los lleva la selección.
@@ -816,33 +868,55 @@ fn keyboard(ui: &egui::Ui, shared: &Arc<Shared>, state: &mut IconsUi, items: &[D
 }
 
 /// Le dice a Windows (y a las pruebas) dónde ha quedado cada icono, si algo ha cambiado.
-fn publish(state: &mut IconsUi, monitor: usize, origin: [i32; 2], scale: f32, items: &[DesktopItem], spots: Vec<(String, Rect)>, focused: bool) {
+fn publish(state: &mut IconsUi, monitor: usize, origin: [i32; 2], scale: f32, items: &Arc<Vec<DesktopItem>>, spots: Vec<(String, Rect)>, focused: bool) {
     let pixels = |rect: &Rect| {
         let ([l, t], [r, b]) = (to_screen(origin, rect.min, scale), to_screen(origin, rect.max, scale));
         [l, t, r, b]
     };
     // Con otra escala u otro tamaño de texto pueden ser los mismos puntos y otros píxeles.
-    if state.spots != spots || state.told != (origin, scale) {
+    if *state.spots != spots || state.told != (origin, scale) {
         state.told = (origin, scale);
         platform::desktop_spots(monitor, spots.iter().map(|(path, rect)| (path.clone(), pixels(rect))).collect());
-        state.spots = spots;
+        state.spots = Arc::new(spots);
     }
-    let name = |path: &str| items.iter().find(|item| item.path == path).map(|item| item.name.as_str()).unwrap_or_default();
-    *STATS.lock() = serde_json::json!({
-        "icons": state.spots.iter().take(60).map(|(path, rect)| serde_json::json!({ "name": name(path), "rect": pixels(rect), "selected": state.selection.has(path) })).collect::<Vec<_>>(),
-        "selected": state.selection.chosen.len(),
-        "focused": focused,
-        "renaming": state.rename.as_ref().map(|rename| rename.text.as_str()),
-        "cut": state.cut.as_ref().map_or(0, |(paths, _)| paths.len()),
-        "carrying": state.carrying,
-        "seen": state.seen,
-        "bin": items.iter().find(|item| item.path == platform::BIN).map(|item| item.icon.rsplit('?').next().unwrap_or_default()),
-    });
+    let mut stats = STATS.lock();
+    let renaming = state.rename.as_ref().map(|r| r.text.as_str());
+    let cut = state.cut.as_ref().map_or(0, |(paths, _)| paths.len());
+    if stats.as_ref().is_some_and(|s| {
+        Arc::ptr_eq(items, &s.items) && Arc::ptr_eq(&state.spots, &s.spots)
+            && s.origin == origin && s.scale == scale && s.focused == focused
+            && s.seen == state.seen && s.carrying == state.carrying && s.cut == cut
+            && s.renaming.as_deref() == renaming && s.chosen == state.selection.chosen
+    }) {
+        return;
+    }
+    *stats = Some(Arc::new(Drawn {
+        items: items.clone(), spots: state.spots.clone(), origin, scale, focused,
+        chosen: state.selection.chosen.clone(), renaming: renaming.map(str::to_owned),
+        cut, carrying: state.carrying, seen: state.seen,
+    }));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_keeps_every_item_in_group_order() {
+        let item = |i: usize| DesktopItem {
+            name: i.to_string(), path: i.to_string(), is_dir: false,
+            group: DESKTOP_GROUPS[i % 2], icon: String::new(),
+        };
+        let items = Arc::new((0..12).map(item).collect::<Vec<_>>());
+        let small = Layout::new(items.clone(), 160.0, 1);
+        let large = Layout::new(items, 1200.0, 3);
+        assert_eq!(small.groups.len(), 1);
+        assert_eq!(large.groups.len(), 2);
+        for layout in [small, large] {
+            let indices: Vec<_> = layout.groups.iter().flat_map(|(_, group)| group.iter().copied()).collect();
+            assert_eq!(indices, vec![0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9, 11]);
+        }
+    }
 
     const ORDER: [&str; 5] = ["a", "b", "c", "d", "e"];
 

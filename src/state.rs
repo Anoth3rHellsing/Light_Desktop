@@ -326,13 +326,14 @@ pub struct Bells {
 
 pub struct Shared {
     pub config: RwLock<Config>,
+    effective: RwLock<Arc<Config>>,
     pub catalog: RwLock<Catalog>,
     pub metrics: RwLock<Metrics>,
     pub probe: RwLock<Probe>,
     pub usage: Mutex<UsageStore>,
     pub widgets: RwLock<WidgetStore>,
     pub shell: RwLock<ShellSnapshot>,
-    pub desktop_items: RwLock<Vec<DesktopItem>>,
+    pub desktop_items: RwLock<Arc<Vec<DesktopItem>>>,
     /// Lo mantiene el hilo de ventanas comparando las ventanas abiertas con el catálogo.
     pub game: RwLock<Option<GameState>>,
     /// Los programas de fondo que ceden mientras se juega. Lo lleva el hilo de ventanas.
@@ -515,6 +516,7 @@ impl Shared {
         let monitors = crate::platform::monitors();
         let monitor_count = monitors.len().max(1);
         Self {
+            effective: RwLock::new(Arc::new(config.effective())),
             config: RwLock::new(config),
             catalog: RwLock::new(Catalog::default()),
             metrics: RwLock::new(Metrics::default()),
@@ -522,7 +524,7 @@ impl Shared {
             usage: Mutex::new(UsageStore::load()),
             widgets: RwLock::new(WidgetStore::default()),
             shell: RwLock::new(ShellSnapshot { covered: vec![false; monitors.len()], monitors, ..Default::default() }),
-            desktop_items: RwLock::new(Vec::new()),
+            desktop_items: RwLock::new(Arc::default()),
             game: RwLock::new(None),
             eco: Mutex::new(crate::eco::Eco::new(crate::config::data_dir().join("eco.json"))),
             eco_report: RwLock::default(),
@@ -745,8 +747,14 @@ impl Shared {
     }
 
     /// La configuración que se aplica, con lo que LowEnd simplifica (ver `Config::effective`).
-    pub fn view_config(&self) -> Config {
-        self.config.read().effective()
+    pub fn view_config(&self) -> Arc<Config> {
+        self.effective.read().clone()
+    }
+
+    fn note_launch(&self, id: &str) {
+        let mut cfg = self.config.write();
+        cfg.note_launch(id);
+        *self.effective.write() = Arc::new(cfg.effective());
     }
 
     pub fn low_end(&self) -> bool {
@@ -861,6 +869,7 @@ impl Shared {
             let mut cfg = self.config.write();
             change(&mut cfg);
             cfg.sanitize();
+            *self.effective.write() = Arc::new(cfg.effective());
         }
         self.config_rev.fetch_add(1, Ordering::Relaxed);
         self.wake_workers();
@@ -1183,7 +1192,7 @@ impl Shared {
         };
         if launch == Launch::Toolkit {
             self.open_toolkit();
-            self.config.write().note_launch(id);
+            self.note_launch(id);
             self.save_config();
             return Some(name);
         }
@@ -1202,7 +1211,7 @@ impl Shared {
                 shared.toast("No se pudo abrir", &title, crate::widgets::ToastLevel::Error, 5, None);
                 return;
             }
-            shared.config.write().note_launch(&id);
+            shared.note_launch(&id);
             shared.save_config();
             // Windows dice que la ha abierto aunque su ventana no vaya a verse nunca: se mira, y si
             // no sale nada se cuenta el motivo.

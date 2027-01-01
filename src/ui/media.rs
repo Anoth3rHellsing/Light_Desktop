@@ -387,8 +387,9 @@ const PAD: f32 = 18.0;
 const SIDE: f32 = 78.0;
 
 /// El fondo del widget y su cabecera; lo que se pulsa va aparte, en `desktop_card`.
-pub fn w_media(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
+pub fn w_media(p: &Painter, shared: &Shared, place: &mut dyn FnMut(f32) -> Option<Pos2>, accent: Color32, _t: f64) -> f32 {
     let height = 42.0 + card_height(SIDE) + 16.0;
+    let Some(o) = place(height) else { return height };
     let Some(now) = shared.media.fresh() else { return height };
     let rect = Rect::from_min_size(o, vec2(super::desktop::WIDGET_W, height));
     components::panel(p, rect, 0.62);

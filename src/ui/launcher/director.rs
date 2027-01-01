@@ -139,22 +139,20 @@ pub(super) fn tab_director(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut 
     }
     section_title(&p, pos2(left, wy + 8.0), "Ahora", accent);
     wy += 28.0;
-    let widgets: [(desktop_fn, Tab, &str); 4] = [
+    let widgets: [(desktop::WidgetFn, Tab, &str); 4] = [
         (desktop::w_agents, Tab::Agents, "Agentes"),
         (desktop::w_health, Tab::Device, "Salud del equipo"),
         (desktop::w_system, Tab::Device, "Sistema"),
         (desktop::w_usage, Tab::Device, "Uso de hoy"),
     ];
-    let ghost = p.with_clip_rect(Rect::NOTHING);
     let mut columns = vec![wy; across];
     for (i, (draw_widget, tab, name)) in widgets.into_iter().enumerate().skip(!desktop::has_agents(shared) as usize) {
-        let h = draw_widget(&ghost, shared, pos2(0.0, 0.0), accent, state.time);
         let col = (0..across).min_by(|a, b| columns[*a].total_cmp(&columns[*b])).unwrap_or(0);
         let at = pos2(left + col as f32 * (desktop::WIDGET_W + 14.0), columns[col]);
+        let h = draw_widget(&p, shared, &mut |height| (at.y + height <= content.bottom()).then_some(at), accent, state.time);
         if at.y + h > content.bottom() {
             break;
         }
-        draw_widget(&p, shared, at, accent, state.time);
         let rect = Rect::from_min_size(at, vec2(desktop::WIDGET_W, h));
         let resp = ui.interact(rect, ui.scope_id().with(("now", i)), Sense::click());
         named(&resp, Role::Button, format!("{name}: ver más"));
@@ -168,5 +166,3 @@ pub(super) fn tab_director(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut 
     }
 }
 
-#[allow(non_camel_case_types)]
-type desktop_fn = fn(&Painter, &Shared, Pos2, Color32, f64) -> f32;
