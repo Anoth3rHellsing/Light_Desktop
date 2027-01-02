@@ -19,6 +19,7 @@ const PAD: f32 = 18.0;
 pub struct DesktopUi {
     last_place: Instant,
     last_frame: Instant,
+    last_input: Instant,
     /// Tiempo de animación acumulado: se detiene cuando el fondo está en pausa.
     pub time: f64,
     energy: f32,
@@ -28,7 +29,7 @@ pub struct DesktopUi {
 impl Default for DesktopUi {
     fn default() -> Self {
         let now = Instant::now();
-        Self { last_place: crate::state::ago(Duration::from_secs(10)), last_frame: now, time: 0.0, energy: 0.0, icons: Default::default() }
+        Self { last_place: crate::state::ago(Duration::from_secs(10)), last_frame: now, last_input: now, time: 0.0, energy: 0.0, icons: Default::default() }
     }
 }
 
@@ -124,10 +125,12 @@ pub fn reactive_energy(shared: &Shared) -> f32 {
 // Widgets: cada uno dibuja desde `o` y devuelve su alto (incluido el panel).
 // ---------------------------------------------------------------------------
 
-type WidgetFn = fn(&Painter, &Shared, Pos2, Color32, f64) -> f32;
+// Cada widget prepara sus datos una vez y consulta su posición antes de pintar.
+pub type WidgetFn = fn(&Painter, &Shared, &mut dyn FnMut(f32) -> Option<Pos2>, Color32, f64) -> f32;
 
-pub fn w_clock(p: &Painter, _shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
+pub fn w_clock(p: &Painter, _shared: &Shared, place: &mut dyn FnMut(f32) -> Option<Pos2>, accent: Color32, _t: f64) -> f32 {
     let h = 128.0;
+    let Some(o) = place(h) else { return h };
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
     components::panel(p, rect, theme::over_wallpaper(0.62));
     let now = chrono::Local::now();
@@ -141,12 +144,13 @@ pub fn w_clock(p: &Painter, _shared: &Shared, o: Pos2, accent: Color32, _t: f64)
     h
 }
 
-pub fn w_system(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
+pub fn w_system(p: &Painter, shared: &Shared, place: &mut dyn FnMut(f32) -> Option<Pos2>, accent: Color32, _t: f64) -> f32 {
     let h = 156.0;
+    let Some(o) = place(h) else { return h };
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
     components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Sistema", accent);
-    let m = shared.metrics.read().clone();
+    let m = shared.metrics.read();
 
     let mut gauges = vec![("CPU", m.cpu / 100.0, format!("{:.0}", m.cpu))];
     if let Some(gpu) = &m.gpu {
@@ -197,10 +201,11 @@ pub fn w_system(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64)
     h
 }
 
-pub fn w_storage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
+pub fn w_storage(p: &Painter, shared: &Shared, place: &mut dyn FnMut(f32) -> Option<Pos2>, accent: Color32, _t: f64) -> f32 {
     let disks = shared.metrics.read().disks.clone();
     let shown = disks.iter().take(5).count().max(1);
     let h = 52.0 + shown as f32 * 40.0;
+    let Some(o) = place(h) else { return h };
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
     components::panel(p, rect, theme::over_wallpaper(0.62));
     let mut y = components::section_header(p, rect, "Espacio", accent);
@@ -237,11 +242,12 @@ pub fn level_color(level: health::Level) -> Color32 {
     }
 }
 
-pub fn w_health(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
+pub fn w_health(p: &Painter, shared: &Shared, place: &mut dyn FnMut(f32) -> Option<Pos2>, accent: Color32, _t: f64) -> f32 {
     let report = health::evaluate(&shared.metrics.read(), &shared.probe.read());
     // Solo lo que pide atención; si todo va bien, una línea.
     let issues: Vec<&health::Check> = report.checks.iter().filter(|c| matches!(c.level, health::Level::Warn | health::Level::Bad)).take(3).collect();
     let h = 112.0 + issues.len() as f32 * 22.0;
+    let Some(o) = place(h) else { return h };
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
     components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Salud del equipo", accent);
@@ -264,26 +270,25 @@ pub fn w_health(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64)
     h
 }
 
-pub fn w_agents(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, t: f64) -> f32 {
+pub fn w_agents(p: &Painter, shared: &Shared, place: &mut dyn FnMut(f32) -> Option<Pos2>, accent: Color32, t: f64) -> f32 {
     let store = shared.widgets.read();
     let inner = WIDGET_W - PAD * 2.0;
-    let mut y = o.y + 40.0;
     let sessions: Vec<_> = store.sessions.iter().filter(|s| s.status != AgentStatus::Ended).take(3).collect();
 
-    // El panel va debajo del contenido, así que primero medimos con un pintor recortado.
-    let ghost = p.with_clip_rect(Rect::NOTHING);
     let mut body = 0.0;
     for s in &sessions {
-        body += cards::session(&ghost, s, pos2(0.0, 0.0), inner, 3, accent, t) + 14.0;
+        body += cards::compact_session_height(s) + 14.0;
     }
     for w in store.widgets.iter().take(4) {
-        body += cards::widget(&ghost, w, pos2(0.0, 0.0), inner, 3, accent) + 14.0;
+        body += cards::compact_widget_height(p, w, inner) + 14.0;
     }
     let h = 40.0 + body + 6.0;
+    let Some(o) = place(h) else { return h };
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
     components::panel(p, rect, theme::over_wallpaper(0.62));
     components::section_header(p, rect, "Agentes", accent);
 
+    let mut y = o.y + 40.0;
     let mut first = true;
     for s in &sessions {
         if !first {
@@ -302,15 +307,11 @@ pub fn w_agents(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, t: f64) 
     h
 }
 
-pub fn w_usage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) -> f32 {
+pub fn w_usage(p: &Painter, shared: &Shared, place: &mut dyn FnMut(f32) -> Option<Pos2>, accent: Color32, _t: f64) -> f32 {
     let today = system::usage::today_key();
-    let (active, top) = {
-        let usage = shared.usage.lock();
-        (usage.day(&today).active_secs, usage.top_apps(&today, 4))
-    };
-    // Recién instalado: «0 min» y una barra llena no dicen nada.
-    let top: Vec<_> = top.into_iter().filter(|(_, secs)| *secs >= 60.0).collect();
+    let (active, top) = shared.usage.lock().summary(&today);
     let h = 84.0 + top.len() as f32 * 24.0;
+    let Some(o) = place(h) else { return h };
     let rect = Rect::from_min_size(o, vec2(WIDGET_W, h));
     components::panel(p, rect, theme::over_wallpaper(0.62));
     let y = components::section_header(p, rect, "Uso de hoy", accent);
@@ -319,7 +320,7 @@ pub fn w_usage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) 
 
     let max = top.first().map(|(_, s)| *s).unwrap_or(1.0).max(1.0);
     let mut iy = y + 46.0;
-    for (name, secs) in &top {
+    for (name, secs) in top.iter() {
         components::text_fit(p, pos2(o.x + PAD, iy), Align2::LEFT_CENTER, 104.0, name, theme::body(12.0), theme::text_dim());
         let time = p.text(pos2(o.x + WIDGET_W - PAD, iy), Align2::RIGHT_CENTER, system::fmt_duration(*secs as u64), theme::body(11.5), theme::text_faint());
         let bar = Rect::from_min_max(pos2(o.x + PAD + 112.0, iy - 2.0), pos2(time.left() - 10.0, iy + 2.0));
@@ -330,6 +331,17 @@ pub fn w_usage(p: &Painter, shared: &Shared, o: Pos2, accent: Color32, _t: f64) 
 }
 
 // ---------------------------------------------------------------------------
+
+// Sólo espaciar las solicitudes del fondo. Los eventos siguen despertando a egui
+// de inmediato y el tiempo de la escena sigue avanzando según el reloj real.
+fn background_fps(limit: u32, idle: Duration) -> u32 {
+    let cap = match idle.as_secs() {
+        0..=14 => limit,
+        15..=59 => 15,
+        _ => 8,
+    };
+    limit.min(cap).max(1)
+}
 
 fn animating(cfg: &Config, shared: &Shared, monitor: usize) -> bool {
     if !wallpaper::is_animated(cfg.desktop.wallpaper) {
@@ -389,6 +401,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
 
     // --- Fondo ---------------------------------------------------------------------------
     let moving = animating(&cfg, shared, monitor);
+    if ui.input(|i| i.pointer.any_down() || !i.events.is_empty()) {
+        state.last_input = Instant::now();
+    }
     let dt = state.last_frame.elapsed().as_secs_f64().min(0.25);
     state.last_frame = Instant::now();
     if moving {
@@ -496,24 +511,28 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
         .map(|(_, name, f, tab)| (name, f, tab))
         .collect();
 
-        let ghost = p.with_clip_rect(Rect::NOTHING);
         let mut column_x = area.right() - WIDGET_W;
         let mut y = area.top();
         let mut leftmost = area.right();
         // En pantallas estrechas los widgets ceden el sitio a los iconos: siguen en el Director.
-        let icons_reserve = if cfg.desktop.show_icons { icons::width_wanted(&shared.desktop_items.read(), area.height()) + GAP * 2.0 } else { 0.0 };
+        let icons_reserve = if cfg.desktop.show_icons { icons::width_wanted(&mut state.icons, &shared.desktop_items.read(), area.height()) + GAP * 2.0 } else { 0.0 };
         for (name, draw_widget, tab) in widgets {
-            let height = draw_widget(&ghost, shared, pos2(0.0, 0.0), accent, state.time);
-            let mut origin = pos2(column_x, y);
-            if y + height > area.bottom() && y > area.top() {
-                origin = pos2(column_x - WIDGET_W - GAP, area.top());
-            }
-            let first_column = origin.x >= area.right() - WIDGET_W;
-            if origin.x < area.left() || (!first_column && origin.x < area.left() + icons_reserve) {
-                continue; // pantalla pequeña: lo que no cabe no se dibuja a medias; quizá sí el siguiente
-            }
+            let mut chosen = None;
+            let mut place = |height: f32| {
+                let mut origin = pos2(column_x, y);
+                if y + height > area.bottom() && y > area.top() {
+                    origin = pos2(column_x - WIDGET_W - GAP, area.top());
+                }
+                let first_column = origin.x >= area.right() - WIDGET_W;
+                if origin.x < area.left() || (!first_column && origin.x < area.left() + icons_reserve) {
+                    return None;
+                }
+                chosen = Some(origin);
+                chosen
+            };
+            let height = draw_widget(&p, shared, &mut place, accent, ui.input(|i| i.time));
+            let Some(origin) = chosen else { continue };
             (column_x, y) = (origin.x, origin.y);
-            draw_widget(&p, shared, origin, accent, ui.input(|i| i.time));
             leftmost = leftmost.min(column_x);
             if name == "media" {
                 super::media::desktop_card(ui, shared, origin, accent);
@@ -541,7 +560,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     // --- Cuándo repintar -------------------------------------------------------------------
     let covered = shared.shell.read().is_covered(monitor);
     let wait = if moving {
-        Duration::from_secs_f32(1.0 / cfg.desktop.fps.max(1) as f32)
+        Duration::from_secs_f32(1.0 / background_fps(cfg.desktop.fps, state.last_input.elapsed()) as f32)
     } else if covered {
         // Nadie lo ve, ni siquiera la hora: ni una vez por minuto, que sin gráfica cada dibujo a
         // pantalla completa cuesta más de un segundo de procesador. Al destaparse lo despierta el hilo de ventanas.
@@ -567,6 +586,16 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
 #[cfg(test)]
 mod tests {
     use super::stored_size;
+
+    #[test]
+    fn idle_caps_only_the_background() {
+        let fps = |limit, secs| super::background_fps(limit, std::time::Duration::from_secs(secs));
+        assert_eq!(fps(60, 14), 60);
+        assert_eq!(fps(30, 15), 15);
+        assert_eq!(fps(30, 60), 8);
+        assert_eq!(fps(5, 60), 5);
+        assert_eq!(fps(0, 0), 1);
+    }
 
     #[test]
     fn a_picture_takes_what_the_biggest_screen_needs() {

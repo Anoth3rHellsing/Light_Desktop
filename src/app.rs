@@ -111,7 +111,7 @@ impl LightDesktopApp {
         self.maintained = now;
         self.last_maintenance = Instant::now();
         theme::set_high_contrast(platform::high_contrast());
-        let bar_cfg = self.shared.view_config().bar;
+        let bar_cfg = &self.shared.view_config().bar;
 
         let bars = if !bar_cfg.enabled {
             0

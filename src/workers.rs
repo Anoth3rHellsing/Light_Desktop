@@ -38,7 +38,9 @@ fn app_scanner(shared: Arc<Shared>) {
             continue;
         }
         shared.catalog.write().scanning = true;
-        shared.repaint_all();
+        if shared.ui.lock().launcher_open {
+            shared.repaint_of(crate::state::launcher_viewport());
+        }
         let started = Instant::now();
         let mut raw = if shared.demo { apps::demo_apps() } else { platform::scan_apps() };
         raw.push(apps::built_in());
@@ -53,7 +55,13 @@ fn app_scanner(shared: Arc<Shared>) {
         last = Some(Instant::now());
         // Puede que lo que está abierto sea un juego y hasta ahora no se supiera.
         platform::notice(notice::WINDOWS);
-        shared.repaint_all();
+        shared.repaint_bar();
+        if shared.ui.lock().launcher_open {
+            shared.repaint_of(crate::state::launcher_viewport());
+        }
+        if shared.view_config().desktop.wallpaper == crate::config::WallpaperStyle::Planets {
+            shared.repaint_desktop();
+        }
     }
 }
 

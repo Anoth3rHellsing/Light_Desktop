@@ -17,6 +17,8 @@ pub struct UsageStore {
     pub days: BTreeMap<String, DayUsage>,
     #[serde(skip)]
     dirty: bool,
+    #[serde(skip)]
+    summary: Option<(String, f64, std::sync::Arc<Vec<(String, f64)>>)>,
 }
 
 pub fn today_key() -> String {
@@ -73,11 +75,27 @@ impl UsageStore {
         if !name.is_empty() {
             *entry.apps.entry(name).or_insert(0.0) += dt;
         }
+        self.summary = None;
         self.dirty = true;
         while self.days.len() > KEEP_DAYS {
             let Some(first) = self.days.keys().next().cloned() else { break };
             self.days.remove(&first);
         }
+    }
+
+    /// Compartido por el Director y el escritorio hasta el siguiente registro o cambio de día.
+    pub fn summary(&mut self, day: &str) -> (f64, std::sync::Arc<Vec<(String, f64)>>) {
+        if let Some((key, active, top)) = &self.summary {
+            if key == day {
+                return (*active, top.clone());
+            }
+        }
+        let active = self.days.get(day).map_or(0.0, |d| d.active_secs);
+        let mut top = self.top_apps(day, 4);
+        top.retain(|(_, seconds)| *seconds >= 60.0);
+        let top = std::sync::Arc::new(top);
+        self.summary = Some((day.to_owned(), active, top.clone()));
+        (active, top)
     }
 
     pub fn day(&self, day: &str) -> DayUsage {
@@ -109,6 +127,21 @@ impl UsageStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_tracks_records_and_midnight() {
+        let mut usage = UsageStore::default();
+        let day = "2026-01-01";
+        usage.record(day, "demo.exe", 30.0);
+        let (_, first) = usage.summary(day);
+        assert!(first.is_empty());
+        assert!(std::sync::Arc::ptr_eq(&first, &usage.summary(day).1));
+        usage.record(day, "demo.exe", 30.0);
+        let (active, top) = usage.summary(day);
+        assert_eq!(active, 60.0);
+        assert_eq!(top.len(), 1);
+        assert!(usage.summary("2026-01-02").1.is_empty());
+    }
 
     #[test]
     fn time_away_is_not_counted() {

@@ -68,6 +68,34 @@ fn tasks_progress(painter: &Painter, origin: Pos2, width: f32, tasks: &[TaskItem
     18.0
 }
 
+// Alturas de las tarjetas compactas (tres tareas). No ordenar tareas ni
+// construir las formas de la tarjeta para decidir en qué columna cabe.
+fn compact_tasks(n: usize) -> f32 {
+    if n == 0 { return 0.0; }
+    18.0 + n.min(3) as f32 * 20.0 + if n > 3 { 18.0 } else { 0.0 }
+}
+
+pub fn compact_session_height(s: &AgentSession) -> f32 {
+    let activity = if s.activity.is_empty() { 0.0 } else { 20.0 };
+    let tasks = if s.tasks.is_empty() { 0.0 } else { 4.0 + compact_tasks(s.tasks.len()) };
+    24.0 + 18.0 + activity + tasks
+}
+
+pub fn compact_widget_height(p: &Painter, w: &Widget, width: f32) -> f32 {
+    let body = match w.kind {
+        WidgetKind::Tasks => compact_tasks(w.tasks.len()),
+        WidgetKind::Progress => 20.0,
+        WidgetKind::Metric => if w.progress.is_some() { 48.0 } else { 36.0 },
+        WidgetKind::Text => 0.0,
+    };
+    let text = if w.text.is_empty() {
+        0.0
+    } else {
+        components::block_layout(p, width, 2, &w.text, theme::body(12.5), theme::text_dim(), Align::Min).size().y + 4.0
+    };
+    24.0 + body + text
+}
+
 /// Sesión de un agente (Claude Code): proyecto, estado, actividad y plan.
 pub fn session(painter: &Painter, s: &AgentSession, origin: Pos2, width: f32, max_tasks: usize, accent: Color32, time: f64) -> f32 {
     let color = status_color(s.status, accent);

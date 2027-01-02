@@ -36,11 +36,7 @@ pub fn text_block(
     color: Color32,
     halign: egui::Align,
 ) -> f32 {
-    let mut job = LayoutJob::simple(text.to_owned(), font, color, width.max(8.0));
-    job.wrap.max_rows = max_rows;
-    job.wrap.overflow_character = Some('…');
-    job.halign = halign;
-    let galley = painter.layout_job(job);
+    let galley = block_layout(painter, width, max_rows, text, font, color, halign);
     let height = galley.size().y;
     let x = match halign {
         egui::Align::Center => top_left.x + width / 2.0,
@@ -49,6 +45,14 @@ pub fn text_block(
     };
     painter.galley(pos2(x, top_left.y), galley, color);
     height
+}
+
+pub fn block_layout(painter: &Painter, width: f32, max_rows: usize, text: &str, font: FontId, color: Color32, halign: egui::Align) -> std::sync::Arc<egui::Galley> {
+    let mut job = LayoutJob::simple(text.to_owned(), font, color, width.max(8.0));
+    job.wrap.max_rows = max_rows;
+    job.wrap.overflow_character = Some('…');
+    job.halign = halign;
+    painter.layout_job(job)
 }
 
 /// Etiqueta en mayúsculas con las letras separadas: la voz de los encabezados.

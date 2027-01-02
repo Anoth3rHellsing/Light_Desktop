@@ -404,7 +404,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
 
     // Métricas (clic: pestaña Dispositivo).
     if cfg.bar.show_metrics && primary {
-        let metrics = shared.metrics.read().clone();
+        let metrics = shared.metrics.read();
         let mut items: Vec<(&str, String, f32)> = Vec::new();
         if let Some(b) = metrics.battery {
             items.push((if b.charging { "CARGA" } else { "BAT" }, format!("{} %", b.percent), 1.0 - b.percent as f32 / 100.0));
@@ -415,7 +415,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         }
         items.push(("CPU", format!("{:.0} %", metrics.cpu), metrics.cpu / 100.0));
         // En pausa no hay dato que enseñar: mejor un guion que un número viejo.
-        let paused = metrics.sampling == Sampling::Paused;
+        let sampling = metrics.sampling;
+        drop(metrics);
+        let paused = sampling == Sampling::Paused;
 
         let w = 52.0;
         let total = w * items.len() as f32;
@@ -440,8 +442,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         right = area.left() - 6.0;
 
         // Modo juego: avisa de que las cifras de al lado ya no van en tiempo real.
-        if metrics.sampling.for_game() {
-            let detail = match metrics.sampling {
+        if sampling.for_game() {
+            let detail = match sampling {
                 Sampling::Slow(secs) => format!("cada {secs} s"),
                 _ => "en pausa".to_string(),
             };
