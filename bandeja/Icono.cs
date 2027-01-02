@@ -1,0 +1,1 @@
+using System.Windows.Forms; using System.Drawing; static class P { [System.STAThread] static void Main(string[] a) { var i = new NotifyIcon { Icon = SystemIcons.Shield, Text = a[0], Visible = true }; Application.Run(); } }

@@ -1,0 +1,22 @@
+{
+  "performance": {
+    "low_end": true
+  },
+  "desktop": {
+    "widgets": {
+      "usage": false,
+      "agents": false,
+      "system": false,
+      "storage": false,
+      "clock": false,
+      "health": false
+    },
+    "show_icons": false,
+    "wallpaper": "static"
+  },
+  "bar": {
+    "own_panel": false,
+    "show_metrics": false
+  },
+  "first_run_done": true
+}

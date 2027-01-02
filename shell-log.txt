@@ -1,0 +1,16 @@
+1798866529 [5576] arranque: intento 1
+1798866529 [5576] inicio: no se lanza nada (AlreadyRun, ya lanzados por Some("explorer"))
+1798866843 [5576] reinicio para usar la versión recién instalada
+1798866844 [2320] arranque: intento 1
+1798866844 [2320] inicio: no se lanza nada (AlreadyRun, ya lanzados por Some("explorer"))
+1798866847 [2616] guardián: caída; ya se ha ocupado otro (Windows ha relanzado el shell)
+1798866852 [5224] guardián: salida voluntaria; Explorer arrancado: true
+1798866861 [7604] arranque: intento 1
+1798866864 [7604] inicio: 4 lanzados, 1 desactivados
+1798866870 [6344] guardián: caída; ya se ha ocupado otro (Windows ha relanzado el shell)
+1798866898 [7212] arranque: intento 1
+1798866898 [7212] inicio: no se lanza nada (AlreadyRun, ya lanzados por Some("lightdesktop"))
+1798866907 [1196] guardián: caída; relanzado: true
+1798866907 [8556] arranque: intento 2
+1798866907 [8556] inicio: no se lanza nada (AlreadyRun, ya lanzados por Some("lightdesktop"))
+1798866916 [5292] guardián: 2 arranques fallidos seguidos; quitado como shell: true; Explorer arrancado: true

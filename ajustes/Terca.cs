@@ -1,0 +1,1 @@
+using System.Windows.Forms; static class P { [System.STAThread] static void Main() { var f = new Form { Text = "Terca", Width = 500, Height = 300 }; f.FormClosing += (s, e) => e.Cancel = true; Application.Run(f); } }

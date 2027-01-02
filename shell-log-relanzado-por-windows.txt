@@ -1,0 +1,4 @@
+1798866867 [8560] la versión nueva no arrancaba: vuelve la anterior
+1798866867 [4360] arranque: intento 1
+1798866867 [4360] inicio: no se lanza nada (AlreadyRun, ya lanzados por Some("lightdesktop"))
+1798866872 [2704] guardián: salida voluntaria; Explorer arrancado: true

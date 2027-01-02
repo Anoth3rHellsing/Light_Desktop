@@ -1,0 +1,39 @@
+{
+  "already_run_by": "explorer",
+  "entries": [
+    {
+      "args": "",
+      "command": "%windir%\\AzureArcSetup\\Systray\\AzureArcSysTray.exe",
+      "disabled": false,
+      "file": "%windir%\\AzureArcSetup\\Systray\\AzureArcSysTray.exe",
+      "machine": true,
+      "name": "AzureArcSetup",
+      "origin": "Run",
+      "would_launch": true,
+      "wow64": false
+    },
+    {
+      "args": "",
+      "command": "%windir%\\system32\\SecurityHealthSystray.exe",
+      "disabled": false,
+      "file": "%windir%\\system32\\SecurityHealthSystray.exe",
+      "machine": true,
+      "name": "SecurityHealth",
+      "origin": "Run",
+      "would_launch": true,
+      "wow64": false
+    },
+    {
+      "args": "",
+      "command": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Service Fabric Local Cluster Manager.lnk",
+      "disabled": false,
+      "file": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Service Fabric Local Cluster Manager.lnk",
+      "machine": true,
+      "name": "Service Fabric Local Cluster Manager.lnk",
+      "origin": "Carpeta Inicio",
+      "would_launch": true,
+      "wow64": false
+    }
+  ],
+  "would_launch": 3
+}

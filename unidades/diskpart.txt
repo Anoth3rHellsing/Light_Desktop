@@ -1,0 +1,2 @@
+select vdisk file="D:\a\Light_Desktop\Light_Desktop\ci-out\unidades\disco.vhd"
+detach vdisk

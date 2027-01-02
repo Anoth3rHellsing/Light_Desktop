@@ -1,0 +1,17 @@
+{
+  "desktop": {
+    "widgets": {
+      "system": false
+    }
+  },
+  "performance": {
+    "low_end": false
+  },
+  "bar": {
+    "position": "top",
+    "own_panel": true,
+    "show_metrics": false,
+    "tray": true
+  },
+  "first_run_done": true
+}
