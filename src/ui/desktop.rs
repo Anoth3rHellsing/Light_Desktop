@@ -344,7 +344,7 @@ fn background_fps(limit: u32, idle: Duration) -> u32 {
 }
 
 fn animating(cfg: &Config, shared: &Shared, monitor: usize) -> bool {
-    if !wallpaper::is_animated(cfg.desktop.wallpaper) {
+    if !wallpaper::is_animated(cfg.desktop.wallpaper) || (cfg.desktop.wallpaper == WallpaperStyle::Astra && (!cfg.motion || !theme::motion() || theme::high_contrast())) {
         return false;
     }
     // Sin tarjeta gráfica cada fotograma lo pinta la CPU: el fondo se queda quieto.
@@ -415,6 +415,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
     theme::set_wallpaper(cfg.desktop.wallpaper);
     let image = wallpaper_image(&ctx, shared, &cfg);
     wallpaper::paint_unzoomed(&p, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: state.energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
+    super::audio_light::paint(&p, full, shared, &cfg, moving, state.time);
     wallpaper::set_shown(state.time, state.energy);
 
     // --- Menú contextual del fondo (se declara antes que los elementos para quedar debajo) ---
@@ -448,16 +449,17 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
             shared.open_launcher(Some(Tab::Director));
             ui.close();
         }
-        if !cfg.performance.low_end {
-            ui.menu_button("Fondo", |ui| {
-                for style in WallpaperStyle::ALL {
-                    if ui.radio(cfg.desktop.wallpaper == style, style.label()).clicked() {
-                        shared.update_config(|c| c.desktop.wallpaper = style);
-                        ui.close();
-                    }
+        ui.menu_button("Fondo", |ui| {
+            for style in WallpaperStyle::ALL {
+                if cfg.performance.low_end && !matches!(style, WallpaperStyle::Astra | WallpaperStyle::Static) {
+                    continue;
                 }
-            });
-        }
+                if ui.radio(cfg.desktop.wallpaper == style, style.label()).clicked() {
+                    shared.update_config(|c| c.desktop.wallpaper = style);
+                    ui.close();
+                }
+            }
+        });
         if ui.button("Dispositivo").clicked() {
             shared.open_launcher(Some(Tab::Device));
             ui.close();
@@ -475,6 +477,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut DesktopUi, moni
 
     // --- Área útil: la barra tapa una franja ---------------------------------------------
     let mut area = full.shrink(MARGIN);
+    if cfg.bar.enabled && cfg.bar.dock && cfg.bar.island_enabled && cfg.performance.low_end && monitor == 0 {
+        area.min.y += 48.0 * place.as_ref().map_or(1.0, access::bar_zoom) / access::zoom_of(ctx.viewport_id());
+    }
     let has_bar = cfg.bar.enabled && (monitor == 0 || cfg.bar.all_monitors);
     if has_bar && crate::platform::DESKTOP_UNDER_BAR {
         // En los puntos de aquí: la barra no se amplía lo mismo.

@@ -340,9 +340,10 @@ fn main() {
     platform::set_file_manager(&cfg.shell.file_manager);
     // El tamaño de texto de Windows agranda la barra.
     ui::access::refresh();
-    let bar_height = cfg.bar.height * platform::monitors().first().map_or(1.0, ui::access::bar_zoom);
-    let bar_bottom = cfg.bar.position == config::BarPosition::Bottom;
     let shared = Arc::new(state::Shared::new(cfg, demo));
+    let bar = &shared.view_config().bar;
+    let bar_height = bar.height * platform::monitors().first().map_or(1.0, ui::access::bar_zoom);
+    let bar_bottom = bar.position == config::BarPosition::Bottom;
     if demo {
         workers::seed_demo(&shared);
     }

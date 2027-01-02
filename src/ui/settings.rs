@@ -2,7 +2,7 @@
 
 use super::launcher::LauncherUi;
 use super::{components, keys, thumb};
-use crate::config::{Accent, BarPosition, Config, FullscreenBar, GameMode, SameApp, UiStyle, WallpaperStyle};
+use crate::config::{IslandPosition, Accent, BarPosition, Config, FullscreenBar, GameMode, SameApp, UiStyle, WallpaperStyle};
 use crate::state::{Shared, Tab};
 use crate::theme;
 use eframe::egui::accesskit::Role;
@@ -352,6 +352,10 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
     let low = edit.performance.low_end;
     match state.settings {
         Section::Look => {
+            ui.checkbox(&mut edit.bar.dock, "Dynamic Glass · dock flotante e isla");
+            if edit.bar.dock {
+                note(ui, "Cada aplicación tiñe una pieza del vitral. En Barra puedes elegir el tinte y configurar la isla. LowEnd conserva el diseño compacto de Vidrio vivo.");
+            }
             ui.label("Estilo");
             ui.horizontal_wrapped(|ui| {
                 for style in UiStyle::ALL {
@@ -397,11 +401,11 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             ui.add_space(6.0);
             ui.label("Fondo dinámico");
             if low {
-                low_end_note(ui, "el fondo es un degradado quieto y nada se mueve. Se apaga en Rendimiento.");
+                low_end_note(ui, "Astra se queda quieto y los demás fondos usan un degradado. Puedes desactivar LowEnd en Rendimiento.");
             }
-            ui.add_enabled_ui(!low, |ui| {
+            ui.vertical(|ui| {
                 note(ui, edit.desktop.wallpaper.about());
-                if edit.desktop.wallpaper == WallpaperStyle::Image {
+                if !low && edit.desktop.wallpaper == WallpaperStyle::Image {
                     ui.horizontal(|ui| {
                         if ui.button("Elegir imagen…").clicked() {
                             pick_image(shared);
@@ -414,6 +418,7 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 }
                 ui.horizontal_wrapped(|ui| {
                     for style in WallpaperStyle::ALL {
+                        if low && !matches!(style, WallpaperStyle::Static | WallpaperStyle::Astra) { continue; }
                         if wallpaper_card(ui, style, edit.desktop.wallpaper == style, accent, &edit.desktop.image_path) {
                             edit.desktop.wallpaper = style;
                             if style == WallpaperStyle::Image && edit.desktop.image_path.trim().is_empty() {
@@ -423,7 +428,14 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                     }
                 });
                 ui.add_space(6.0);
-                ui.checkbox(&mut edit.motion, "Movimiento y giros en 3D");
+                if !low && edit.desktop.wallpaper == WallpaperStyle::Aurora {
+                    ui.checkbox(&mut edit.desktop.music_light, "Aurora al ritmo de la música");
+                    note(ui, "Los destellos siguen la intensidad de la salida de audio de Windows durante la reproducción. Otros sonidos del equipo también pueden influir.");
+                }
+                if edit.desktop.wallpaper == WallpaperStyle::Astra {
+                    note(ui, "En Escritorio puedes variar las órbitas de Astra. Al elegir otro fondo desaparecen.");
+                }
+                ui.add_enabled(!low, egui::Checkbox::new(&mut edit.motion, "Movimiento y giros en 3D"));
             });
             note(ui, "Sin marcar, los sólidos del Director se quedan quietos. También se paran solos si Windows tiene las animaciones apagadas o si el equipo no llega a dibujarlos con soltura.");
         }
@@ -501,12 +513,43 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             note(ui, "Cuenta como juego todo lo que esté en la categoría Juegos de la Biblioteca. Con el juego delante también se paran el fondo animado y el repaso de aplicaciones.");
         }
         Section::Bar => {
-            ui.horizontal(|ui| {
-                ui.label("Posición");
-                ui.selectable_value(&mut edit.bar.position, BarPosition::Top, "Arriba");
-                ui.selectable_value(&mut edit.bar.position, BarPosition::Bottom, "Abajo");
-            });
-            slider(ui, "Alto", egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0));
+            ui.checkbox(&mut edit.bar.dock, if low { "Dock flotante e isla compacta" } else { "Dynamic Glass · Dock flotante e isla" });
+            if edit.bar.dock {
+                let mut custom = edit.bar.tint.is_some();
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut custom, "Tinte personalizado");
+                    if custom {
+                        let mut rgb = edit.bar.tint.unwrap_or_else(|| edit.accent.rgb());
+                        ui.color_edit_button_srgb(&mut rgb);
+                        edit.bar.tint = Some(rgb);
+                    } else {
+                        edit.bar.tint = None;
+                    }
+                });
+                slider(ui, "Opacidad", egui::Slider::new(&mut edit.bar.frost, 72..=98).suffix(" %"));
+                ui.checkbox(&mut edit.bar.island_enabled, "Isla de actividad");
+                if edit.bar.island_enabled {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Borde superior");
+                        for (position, label) in [(IslandPosition::Left,"Izquierda"), (IslandPosition::Center,"Centro"), (IslandPosition::Right,"Derecha")] {
+                            ui.selectable_value(&mut edit.bar.island_position, position, label);
+                        }
+                    });
+                    note(ui, if low { "En LowEnd la cápsula permanece visible sin animación." } else { "Acerca el puntero a la pestaña negra del borde para desplegar las burbujas." });
+                    ui.checkbox(&mut edit.bar.island_media, "Reproductor y controles multimedia");
+                    ui.checkbox(&mut edit.bar.discord_controls, "Micrófono y colgar en Discord (experimental)");
+                    if edit.bar.discord_controls {
+                        note(ui, "Requiere los botones accesibles de Discord para Windows en español o inglés. Pulsa Colgar y confirma en tres segundos.");
+                    }
+                }
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label("Posición");
+                    ui.selectable_value(&mut edit.bar.position, BarPosition::Top, "Arriba");
+                    ui.selectable_value(&mut edit.bar.position, BarPosition::Bottom, "Abajo");
+                });
+                slider(ui, "Alto", egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0));
+            }
             ui.label("Con una aplicación a pantalla completa").on_hover_text("Qué hace la barra cuando un juego, un vídeo u otra aplicación ocupa toda la pantalla.");
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!low, |ui| ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::Reveal, "Aparece con el ratón"))
@@ -549,9 +592,9 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
                 ui.selectable_value(&mut edit.bar.same_app, SameApp::Always, "Siempre un botón");
                 ui.selectable_value(&mut edit.bar.same_app, SameApp::Never, "Un botón por ventana");
             });
-            ui.checkbox(&mut edit.bar.show_media, "Mostrar lo que suena, si queda sitio");
-            ui.checkbox(&mut edit.bar.show_metrics, "Mostrar CPU, GPU, RAM y batería");
-            if low && edit.bar.show_metrics {
+            if !edit.bar.dock { ui.checkbox(&mut edit.bar.show_media, "Mostrar lo que suena, si queda sitio"); }
+            if !edit.bar.dock { ui.checkbox(&mut edit.bar.show_metrics, "Mostrar CPU, GPU, RAM y batería"); }
+            if !edit.bar.dock && low && edit.bar.show_metrics {
                 low_end_note(ui, &format!("sin GPU, y las cifras cambian cada {} s.", crate::state::LOW_END_SECS));
             }
             if monitor_count > 1 {
@@ -560,6 +603,14 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             }
         }
         Section::Desktop => {
+            if edit.desktop.wallpaper == WallpaperStyle::Astra {
+                ui.label("Astra · órbitas de agentes");
+                slider(ui, "Órbitas", egui::Slider::new(&mut edit.desktop.orbit_count, 2..=10));
+                if ui.button("Variar composición").clicked() {
+                    edit.desktop.orbit_seed = edit.desktop.orbit_seed.wrapping_add(1);
+                }
+                note(ui, "La luz avanza con las tareas, cambia a ámbar si se necesita tu atención y se puede configurar por MCP.");
+            }
             ui.checkbox(&mut edit.desktop.enabled, "Escritorio de LightDesktop: fondo, iconos y widgets");
             ui.checkbox(&mut edit.desktop.show_icons, "Iconos del Escritorio agrupados por tipo");
             ui.indent("iconos-del-sistema", |ui| {

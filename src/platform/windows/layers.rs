@@ -288,3 +288,119 @@ pub fn show_previews(host: &'static str, items: &[(isize, [i32; 4])]) {
 pub fn preview_count() -> usize {
     PREVIEWS.lock().len()
 }
+
+/// La región recorta tanto el dibujo como los clics. Windows toma posesión al instalarla.
+pub type GlassMask = Option<(isize, [i32; 4], u8)>;
+
+pub fn shape_glass(title: &str, position: Option<[i32; 4]>, bounds: [i32; 4], alpha: u8, cache: &mut GlassMask) {
+    shape_window(title, position, bounds, alpha, cache, false);
+}
+
+pub fn shape_notch(at: [i32; 4], bounds: [i32; 4], cache: &mut GlassMask) {
+    shape_window(crate::ui::glass::TITLE, Some(at), bounds, 255, cache, true);
+}
+
+// La región también recorta el área de clic. La ventana conserva el tamaño máximo
+// para no recrear la superficie gráfica a cada paso del despliegue.
+fn notch_points([l, _, r, b]: [i32; 4]) -> [POINT; 36] {
+    let mut path = [POINT::default(); 36];
+    let lip = l.min(b / 4).max(1);
+    let radius = (b - lip).min((r - l) / 13).max(1);
+    for i in 0..=8 {
+        let (s, c) = (i as f32 * std::f32::consts::FRAC_PI_2 / 8.0).sin_cos();
+        path[i] = POINT { x: l - lip + (s * lip as f32).round() as i32, y: lip - (c * lip as f32).round() as i32 };
+        path[i+9] = POINT { x: l + radius - (c * radius as f32).round() as i32, y: b - radius + (s * radius as f32).round() as i32 };
+    }
+    for i in 0..18 {
+        path[35-i] = POINT { x: l + r - path[i].x, y: path[i].y };
+    }
+    path
+}
+
+fn shape_window(title: &str, position: Option<[i32; 4]>, bounds: [i32; 4], alpha: u8, cache: &mut GlassMask, notch: bool) {
+    unsafe {
+        let Some(hwnd) = own_window(title) else { return };
+        if bounds == [0; 4] {
+            let _ = SetWindowRgn(hwnd, None, true);
+            let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (ex_style(hwnd) & !WS_EX_LAYERED).0 as isize);
+            *cache = None;
+            return;
+        }
+        let wanted = (id_of(hwnd), bounds, alpha);
+        if let Some(at) = position {
+            let r = window_rect(hwnd);
+            if cache.is_none() || [r.left,r.top,r.right,r.bottom] != at || !IsWindowVisible(hwnd).as_bool() {
+                put(hwnd, HWND_TOPMOST, at, SWP_SHOWWINDOW | SWP_NOACTIVATE);
+            }
+        }
+        if *cache == Some(wanted) && ex_style(hwnd).contains(WS_EX_LAYERED) { return; }
+        ensure_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED);
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
+        let [l,t,r,b] = bounds;
+        let d = (b-t).max(1);
+        let region = if notch {
+            CreatePolygonRgn(&notch_points(bounds), WINDING)
+        } else {
+            CreateRoundRectRgn(l, t, r+1, b+1, d, d)
+        };
+        if region.0.is_null() { return; }
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+        } else {
+            *cache = Some(wanted);
+        }
+    }
+}
+
+/// Una acción explícita por clic, sin atajos globales, lectura de mensajes ni tokens.
+pub fn discord_press(shared: std::sync::Arc<crate::state::Shared>, id: isize, leave: bool) {
+    use std::sync::atomic::AtomicBool;
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) { return; }
+    if std::thread::Builder::new().name("ld-voice".into()).spawn(move || {
+        let ok = unsafe {
+            if CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() {
+                let result = invoke_discord(hwnd_of(id), leave).unwrap_or(false);
+                CoUninitialize();
+                result
+            } else { false }
+        };
+        BUSY.store(false, Ordering::Release);
+        if !ok {
+            shared.toast("Discord", "No identifiqué los controles de voz. Abre Discord y comprueba la llamada.", crate::widgets::ToastLevel::Warning, 5, None);
+        }
+    }).is_err() { BUSY.store(false, Ordering::Release); }
+}
+
+unsafe fn invoke_discord(hwnd: HWND, leave: bool) -> windows::core::Result<bool> {
+    use windows::Win32::UI::Accessibility::*;
+    use windows::Win32::System::Variant::VARIANT;
+    let pid = pid_of(hwnd);
+    if pid == 0 || !crate::ui::glass::discord_name(&others::exe_of(pid)) { return Ok(false); }
+    let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+    let root = automation.ElementFromHandle(hwnd)?;
+    let buttons = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ButtonControlTypeId.0))?;
+    let matches = root.FindAll(TreeScope_Descendants, &buttons)?;
+    let mut mic = None;
+    let mut disconnect = None;
+    let count = matches.Length()?;
+    if count > 600 { return Ok(false); }
+    for i in 0..count {
+        let el = matches.GetElement(i)?;
+        if !el.CurrentIsEnabled()?.as_bool() || el.CurrentIsOffscreen()?.as_bool() { continue; }
+        let name = el.CurrentName()?.to_string().trim().to_lowercase();
+        let slot = match name.as_str() {
+            "mute" | "unmute" | "silenciar" | "activar micrófono" | "silenciar micrófono" | "dejar de silenciar" | "quitar silencio" => &mut mic,
+            "disconnect" | "disconnect from voice" | "desconectar" | "desconectarse" | "colgar" | "leave call" | "salir de la llamada" => &mut disconnect,
+            _ => continue,
+        };
+        if slot.replace(el).is_some() { return Ok(false); }
+    }
+    // Si falta uno de los dos botones o hay varios, no adivinar.
+    let (Some(mic), Some(hang)) = (mic, disconnect) else { return Ok(false) };
+    if pid_of(hwnd) != pid { return Ok(false); }
+    let target = if leave { hang } else { mic };
+    let action: IUIAutomationInvokePattern = target.GetCurrentPatternAs(UIA_InvokePatternId)?;
+    action.Invoke()?;
+    Ok(true)
+}

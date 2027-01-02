@@ -1,6 +1,10 @@
 //! Interfaz: barra, capa de escritorio y Director (lanzador a pantalla completa).
 
 pub mod access;
+pub mod astra;
+pub mod audio_light;
+pub mod vitral;
+mod island;
 pub mod bar;
 pub mod bar_menu;
 pub mod cards;
@@ -8,6 +12,7 @@ pub mod clipboard;
 pub mod components;
 pub mod desktop;
 pub mod icons;
+pub mod glass;
 pub mod jump;
 pub mod keys;
 pub mod launcher;

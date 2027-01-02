@@ -17,6 +17,7 @@ pub struct LightDesktopApp {
     shared: Arc<Shared>,
     /// Estado de cada barra y de cada capa de escritorio, por índice de monitor.
     bars: Vec<Arc<Mutex<bar::BarUi>>>,
+    island: Arc<Mutex<crate::ui::glass::Island>>,
     desktops: Vec<Arc<Mutex<desktop::DesktopUi>>>,
     launcher: Arc<Mutex<launcher::LauncherUi>>,
     switcher: Arc<Mutex<switcher::SwitcherUi>>,
@@ -65,6 +66,7 @@ impl LightDesktopApp {
         Self {
             shared,
             bars: Vec::new(),
+            island: Default::default(),
             desktops: Vec::new(),
             launcher: Arc::new(Mutex::new(launcher::LauncherUi::default())),
             switcher: Default::default(),
@@ -256,6 +258,7 @@ impl eframe::App for LightDesktopApp {
         let cfg = self.shared.view_config();
         let look = (cfg.accent, cfg.style, cfg.performance.low_end, theme::high_contrast());
         theme::set_style(look.1);
+        crate::ui::glass::set_tint(&cfg);
         theme::set_low_end(look.2);
         if self.styled != Some(look) {
             theme::install_style(&ctx, theme::accent(look.0));
@@ -284,6 +287,27 @@ impl eframe::App for LightDesktopApp {
         let bar_top = cfg.bar.position == crate::config::BarPosition::Top;
 
         let mut viewports = Vec::new();
+        if cfg.bar.enabled && cfg.bar.dock && cfg.bar.island_enabled && !self.shared.shell.read().is_fullscreen(0)
+            && !self.shared.ui.lock().launcher_open && !self.shared.playing() {
+            use crate::ui::glass;
+            let m = &monitors[0];
+            let zoom = access::bar_zoom(m);
+            let scale = zoom * m.scale;
+            let at = glass::placement(m, scale, &cfg, &self.shared);
+            let rect = egui::Rect::from_min_max(egui::pos2(at[0] as f32, at[1] as f32) / scale, egui::pos2(at[2] as f32, at[3] as f32) / scale);
+            let id = glass::island_id();
+            viewports.push(id);
+            access::set_zoom(&ctx, id, zoom);
+            born_at(glass::TITLE, rect, scale);
+            let shared = self.shared.clone();
+            let state = self.island.clone();
+            ctx.show_viewport_deferred(id, put(egui::ViewportBuilder::default()
+                .with_title(glass::TITLE).with_decorations(false).with_taskbar(false)
+                .with_resizable(false).with_active(false).with_always_on_top(), rect, zoom),
+                move |ui, _| glass::island(ui, &shared, &mut state.lock(), at));
+        } else {
+            *self.island.lock() = Default::default();
+        }
 
         // Barras de los demás monitores.
         if cfg.bar.enabled && cfg.bar.all_monitors {

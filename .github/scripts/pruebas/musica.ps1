@@ -187,6 +187,27 @@ foreach ($i in 1..5) {
 }
 Check 'musica-se-va-siempre' ($stuck -eq 0) "$stuck de 5 se quedan"
 
+# --- Solo la isla pide la sesión multimedia, sin el widget ni el botón de la barra ---
+StartLightDesktop @{
+    style = 'glass'
+    bar = @{ dock = $true; island_enabled = $true; island_position = 'left'; island_media = $true; show_media = $false; discord_controls = $false }
+    desktop = @{ wallpaper = 'static'; show_icons = $false; widgets = @{ media = $false } }
+}
+StartPlayer
+Check 'isla-musica-se-oye' (WaitFor { Sounding } 20) 'la isla detecta al reproductor'
+[T]::Move(216, 1)
+$island = 'LightDesktop Isla'
+$opened = WaitFor { [T]::Seen($island) -and [T]::MaskHeight($island) -gt 110 } 15
+Check 'isla-musica-se-abre' $opened "ventana $([P]::Rect([T]::ByTitle($island)) -join ',')"
+if ($opened) {
+    Start-Sleep -Seconds 1
+    Shot 'isla-musica'
+    Check 'isla-musica-siguiente' (Press 371 97 'boton Next') 'el reproductor recibió la orden de la isla'
+}
+[T]::Move(800, 450)
+Stop-Process -Id $song.Id -Force -ErrorAction SilentlyContinue
+[void](WaitFor { -not (Sounding) } 30)
+
 # --- Como shell, con LowEnd, y el reproductor abierto de antes ---
 StartPlayer
 $config.performance = @{ low_end = $true }; $config.bar.own_panel = $false

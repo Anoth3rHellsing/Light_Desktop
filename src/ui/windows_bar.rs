@@ -2,7 +2,7 @@
 //! cómo se arrastran y qué enseñan. Lo que se decide aquí no depende de cómo se dibuja.
 
 use super::bar_menu::Target;
-use super::components;
+use super::{components, vitral};
 use super::switcher::Peek;
 use crate::apps::identity::AppRef;
 use crate::config::{Config, SameApp};
@@ -496,7 +496,7 @@ fn paint_progress(ui: &egui::Ui, r: Rect, progress: Progress, accent: Color32, p
 
 /// Dibuja los botones entre `x` y `right`.
 #[allow(clippy::too_many_arguments)]
-pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, monitor: usize, bar: Rect, left: f32, right: f32, cfg: &Config, playing: bool) {
+pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, monitor: usize, bar: Rect, left: f32, right: f32, cfg: &Config, playing: bool, mut light: Option<&mut vitral::Light>) {
     let accent = theme::accent(cfg.accent);
     let top_bar = cfg.bar.position == crate::config::BarPosition::Top;
     let now = Instant::now();
@@ -512,8 +512,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     state.badges.retain(|hwnd, _| shell.windows.iter().any(|w| w.hwnd == *hwnd && w.badge != 0));
     let groups: Vec<Vec<isize>> = group(&order, windows).iter().map(|g| g.iter().map(|w| w.hwnd).collect()).collect();
     let available = (right - left).max(0.0);
-    let row = if available > 40.0 { arrange(&groups, available, cfg.bar.same_app) } else { Row { buttons: Vec::new(), width: NARROW, shown: 0 } };
+    // El dock solo muestra iconos. Evitar que se agrupen por falta de sitio para títulos.
     let total = groups.iter().map(Vec::len).sum::<usize>();
+    let all_fit = total as f32 * vitral::PITCH <= available + GAP;
+    let mode = if light.is_some() && all_fit && cfg.bar.same_app == SameApp::WhenFull { SameApp::Never } else { cfg.bar.same_app };
+    let mut row = if available > 40.0 { arrange(&groups, available, mode) } else { Row { buttons: Vec::new(), width: NARROW, shown: 0 } };
+    if cfg.bar.dock { row.width = row.width.min(if light.is_some() { vitral::PITCH - GAP } else { 46.0 }); }
     let visible = row.buttons.iter().take(row.shown).map(|b| b.windows.len()).sum::<usize>();
     let compact = row.width < TITLED;
     let step = row.width + GAP;
@@ -613,7 +617,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
             painter.rect(r, radius, theme::mix(theme::panel(), Color32::WHITE, 0.10), Stroke::new(1.0, theme::line_hi()), StrokeKind::Inside);
         }
         let hot = resp.hovered() && moving.is_none() || carried_over.as_ref().is_some_and(|b| b.key() == key);
-        if active && !lifted {
+        if active && !lifted && light.is_none() {
             painter.rect_filled(r, radius, theme::white(0.09));
         } else if attention {
             // Pide atención: un latido ámbar, como el botón que parpadea en la barra de Windows.
@@ -623,7 +627,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
             if !still {
                 ui.ctx().request_repaint_after(super::rest(Duration::from_millis(50), Duration::MAX));
             }
-        } else {
+        } else if light.is_none() {
             super::bar::hover_fill(ui, r, hot, resp.is_pointer_button_down_on());
         }
         if carried_over.as_ref().is_some_and(|b| b.key() == key) {
@@ -634,9 +638,18 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         }
 
         let cy = r.center().y;
-        let icon_rect = Rect::from_center_size(if compact { r.center() } else { pos2(r.left() + 17.0, cy) }, vec2(18.0, 18.0));
+        let icon = first.app.icon(&first.exe);
+        let mut hue = accent;
+        let icon_rect = if let Some(lens) = light.as_deref_mut() {
+            hue = shared.icons.hue(icon).unwrap_or(accent);
+            lens.tile(ui, r, hue, active, resp.is_pointer_button_down_on() && !lifted)
+        } else {
+            let lift = if cfg.bar.dock { super::glass::lift(ui, resp.id, hot) } else { 0.0 };
+            let size = if cfg.bar.dock { 26.0 + lift * 6.0 } else { 18.0 };
+            Rect::from_center_size(if compact { r.center() - vec2(0.0, lift * 4.0) } else { pos2(r.left() + 17.0, cy) }, vec2(size, size))
+        };
         let tint = if minimized { theme::text_faint() } else { theme::text_dim() };
-        components::app_icon(&painter, shared, first.app.icon(&first.exe), &first.app.label(&first.exe), icon_rect, tint);
+        components::app_icon(&painter, shared, icon, &first.app.label(&first.exe), icon_rect, tint);
         if let Some(win) = wins.iter().find(|w| w.badge != 0) {
             if let Some(texture) = badge_texture(ui, state, win.hwnd, win.badge) {
                 let at = Rect::from_center_size(icon_rect.right_bottom() - vec2(1.0, 2.0), vec2(12.0, 12.0));
@@ -659,12 +672,12 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
             components::text_fit(&painter, pos2(r.left() + 32.0, cy), Align2::LEFT_CENTER, text_right - r.left() - 32.0, &title, theme::body(12.5), color);
         }
         // Marca en el borde que toca la pantalla: activa = línea de acento; abierta = punto (dos si son varias).
-        let mark_y = if top_bar { bar.bottom() - 1.5 } else { bar.top() + 1.5 };
+        let mark_y = if light.is_some() { bar.bottom() - 5.0 } else if top_bar { bar.bottom() - 1.5 } else { bar.top() + 1.5 };
         let mark = |dx: f32, w: f32, color: Color32| {
             painter.rect_filled(Rect::from_center_size(pos2(r.center().x + dx, mark_y), vec2(w, 2.5)), 1.0, color);
         };
         if active {
-            mark(0.0, 22.0, accent);
+            mark(0.0, 22.0, hue);
         } else if attention {
             mark(0.0, 22.0, theme::WARN);
         } else if merged && !minimized {

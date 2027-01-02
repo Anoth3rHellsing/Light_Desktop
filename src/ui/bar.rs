@@ -2,7 +2,7 @@
 
 use super::bar_menu::Target;
 use super::components::{self, Icon};
-use super::wallpaper;
+use super::{vitral, wallpaper};
 use crate::config::UiStyle;
 use crate::platform::{self, TrayButton};
 use crate::state::{Shared, Tab};
@@ -16,7 +16,10 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct BarUi {
+    #[cfg(windows)]
+    shape: Option<(isize, [i32; 4], u8)>,
     windows: super::windows_bar::WindowsUi,
+    light: vitral::Light,
     /// Imágenes de los iconos de la bandeja ya subidas a la GPU, con su versión.
     tray_textures: HashMap<u64, (u64, egui::TextureHandle)>,
     tray_expanded: bool,
@@ -180,7 +183,7 @@ pub fn exe_label(exe: &str) -> String {
 /// y los accesos a lo que sigue viviendo en la barra de Windows.
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor: usize) {
     let primary = monitor == 0;
-    let rect = ui.max_rect();
+    let full = ui.max_rect();
     let cfg = shared.view_config();
     let accent = theme::accent(cfg.accent);
     let painter = ui.painter().clone();
@@ -189,6 +192,42 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     // En Cristal la barra es un vidrio sobre el fondo dinámico: se pinta el trozo que le toca,
     // como si la ventana fuese transparente (lo que hay debajo es siempre el escritorio).
     let playing = shared.playing();
+    let dock = cfg.bar.dock && full.width() >= 480.0;
+    let rich = dock && !cfg.performance.low_end && !theme::high_contrast();
+    let mut backdrop = None;
+    let open = if dock {
+        let shell = shared.shell.read();
+        let per_monitor = cfg.bar.windows_per_monitor && cfg.bar.all_monitors && shell.monitors.len() > 1;
+        let windows = shell.windows.iter().filter(|w| !per_monitor || w.monitor == monitor);
+        if rich && cfg.bar.same_app == crate::config::SameApp::Always {
+            let mut apps = std::collections::HashSet::new();
+            windows.filter(|w| w.app.key.is_empty() || apps.insert(&w.app.key)).count()
+        } else { windows.count() }
+    } else { 0 };
+    let rect = if dock {
+        let extra = if primary && platform::tray_active() { 190.0 } else { 0.0 };
+        let count = open + cfg.apps.pinned.len();
+        let rect = if rich { vitral::bounds(full, count, extra, primary) } else { super::glass::dock_rect(full, count, extra) };
+        #[cfg(windows)]
+        {
+            let pixels = [rect.left(), rect.top(), rect.right(), rect.bottom()].map(|x| (x * ui.ctx().pixels_per_point()).round() as i32);
+            platform::shape_glass(&platform::bar_title(monitor), None, pixels, super::glass::opacity(cfg.bar.frost), &mut state.shape);
+        }
+        super::glass::surface(ui, rect, accent);
+        if rich {
+            state.light.begin(ui, rect, cfg.motion && !playing);
+            // Reservar la capa ahora; al final del dibujo conoceremos todos los iconos y sus posiciones.
+            backdrop = Some((painter.add(egui::Shape::Noop), rect));
+        }
+        rect.shrink2(vec2(if rich { 14.0 } else { 8.0 }, 0.0))
+    } else {
+        #[cfg(windows)]
+        if state.shape.is_some() {
+            platform::shape_glass(&platform::bar_title(monitor), None, [0;4], 255, &mut state.shape);
+        }
+        full
+    };
+    if !dock {
     let image = if theme::style() == UiStyle::Glass { super::desktop::wallpaper_image(ui.ctx(), shared, &cfg) } else { None };
     components::bar_surface(&painter, rect, top_bar, |clipped| {
         let screen_h = shared.shell.read().monitors.get(monitor).map_or(rect.height(), |m| m.logical_size()[1] / super::access::bar_zoom(m)).max(rect.height());
@@ -198,6 +237,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         let (time, energy) = wallpaper::shown();
         wallpaper::paint_unzoomed(clipped, screen, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time, energy, dim: 0.0, image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
     });
+    }
 
     if ui.input(|i| i.pointer.any_pressed()) {
         shared.press_on_bar();
@@ -209,14 +249,19 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     let mut x = rect.left() + 6.0;
     let launcher_open = shared.ui.lock().launcher_open;
     {
-        let r = cell(x, 44.0);
+        let r = cell(x, if rich { 51.0 } else { 44.0 });
         let resp = ui.interact(r, ui.scope_id().with("director"), Sense::click());
-        if launcher_open {
-            painter.rect_filled(r, theme::radius(6.0), theme::alpha(accent, 0.16));
+        let logo = if rich {
+            state.light.tile(ui, r, accent, launcher_open, resp.is_pointer_button_down_on()).shrink(3.0)
         } else {
-            hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
-        }
-        components::icon(&painter, Icon::Logo, Rect::from_center_size(r.center(), vec2(18.0, 18.0)), accent);
+            if launcher_open {
+                painter.rect_filled(r, theme::radius(6.0), theme::alpha(accent, 0.16));
+            } else {
+                hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
+            }
+            Rect::from_center_size(r.center(), vec2(18.0, 18.0))
+        };
+        components::icon(&painter, Icon::Logo, logo, accent);
         if resp.clicked() {
             shared.toggle_launcher();
         }
@@ -234,7 +279,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     };
     // Lo que ocupan; se dibujan al final, cuando se sabe dónde empieza la derecha.
     let pins = x;
-    let width_of = |count: usize| if count == 0 { 0.0 } else { count as f32 * PIN + 6.0 };
+    let pin = if rich { vitral::PITCH } else { PIN };
+    let width_of = |count: usize| if count == 0 { 0.0 } else { count as f32 * pin + 6.0 };
     x += width_of(pinned.len()) + 8.0;
 
     // --- Derecha: se calcula de fuera hacia dentro ------------------------------------
@@ -263,7 +309,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         painter.text(pos2(r.center().x, cy - 7.0), Align2::CENTER_CENTER, now.format("%H:%M").to_string(), theme::display(15.0), theme::text());
         painter.text(pos2(r.center().x, cy + 9.0), Align2::CENTER_CENTER, super::short_date(&now), theme::body(10.5), theme::text_dim());
         if resp.clicked() {
-            if platform::is_shell() || cfg.bar.own_panel {
+            if dock || platform::is_shell() || cfg.bar.own_panel {
                 shared.toggle_panel(monitor);
             } else {
                 platform::send_win_combo('N');
@@ -273,7 +319,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     }
 
     // Como shell, el volumen y la red van aquí: los ajustes rápidos de Windows son de Explorer.
-    if primary && platform::is_shell() {
+    if primary && platform::is_shell() && !dock {
         let quick = *shared.quick.read();
         if let Some(volume) = quick.volume {
             let w = 58.0;
@@ -337,7 +383,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     }
 
     // El idioma del teclado, si hay más de uno.
-    let language = if primary { shared.language.read().clone() } else { None };
+    let language = if primary && !dock { shared.language.read().clone() } else { None };
     if let Some(language) = language {
         let w = if language.variant.is_empty() { 40.0 } else { 44.0 };
         let r = cell(right - w, w);
@@ -403,7 +449,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     right -= 8.0;
 
     // Métricas (clic: pestaña Dispositivo).
-    if cfg.bar.show_metrics && primary {
+    if cfg.bar.show_metrics && primary && !dock {
         let metrics = shared.metrics.read();
         let mut items: Vec<(&str, String, f32)> = Vec::new();
         if let Some(b) = metrics.battery {
@@ -475,7 +521,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         (summary, headline, store.widgets.len())
     };
     let mut working = false;
-    if summary.sessions > 0 || widgets_count > 0 {
+    if !dock && (summary.sessions > 0 || widgets_count > 0) {
         let (text, color) = match &headline {
             Some((project, activity, status)) if summary.sessions == 1 => {
                 let who = if project.is_empty() { "Agente" } else { project.as_str() };
@@ -512,22 +558,33 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     }
 
     // Lo que suena, si las ventanas dejan sitio.
-    if cfg.bar.show_media && primary {
+    if primary && (cfg.bar.show_media || (dock && cfg.bar.island_enabled && cfg.bar.island_media)) {
         shared.media.listen(shared);
-        let own = cfg.bar.all_monitors && cfg.bar.windows_per_monitor;
-        let windows = shared.shell.read().windows.iter().filter(|win| !own || win.monitor == monitor).count();
-        right = super::media::bar_cell(ui, shared, rect, x, right, windows, accent);
+        if !dock {
+            let own = cfg.bar.all_monitors && cfg.bar.windows_per_monitor;
+            let windows = shared.shell.read().windows.iter().filter(|win| !own || win.monitor == monitor).count();
+            right = super::media::bar_cell(ui, shared, rect, x, right, windows, accent);
+        }
     }
 
     // --- Fijadas: las que quepan sin dejar a las ventanas sin sitio. Todas siguen en el Director. ---
-    let space = right - pins - 8.0 - WINDOWS_ROOM;
+    let reserve = if rich && open == 0 { 0.0 } else { WINDOWS_ROOM };
+    let space = right - pins - 8.0 - reserve;
     let fit = (0..=pinned.len()).rev().find(|count| width_of(*count) <= space).unwrap_or(0);
     x = pins;
     for (id, name, icon_key, color) in pinned.iter().take(fit) {
-        let r = cell(x, PIN - 2.0);
+        let r = cell(x, pin - 2.0);
         let resp = ui.interact(r, ui.scope_id().with(("pin", id)), Sense::click());
-        hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
-        components::app_icon(&painter, shared, icon_key, name, Rect::from_center_size(r.center(), vec2(22.0, 22.0)), theme::rgb(*color));
+        let icon = if rich {
+            let hue = shared.icons.hue(icon_key).unwrap_or_else(|| theme::rgb(*color));
+            state.light.tile(ui, r, hue, false, resp.is_pointer_button_down_on())
+        } else {
+            hover_fill(ui, r, resp.hovered(), resp.is_pointer_button_down_on());
+            let lift = if dock { super::glass::lift(ui, resp.id, resp.hovered()) } else { 0.0 };
+            let size = if dock { 27.0 + lift * 5.0 } else { 22.0 };
+            Rect::from_center_size(r.center() - vec2(0.0, lift * 4.0), vec2(size, size))
+        };
+        components::app_icon(&painter, shared, icon_key, name, icon, theme::rgb(*color));
         let target = Target::Pinned(id.clone());
         if resp.contains_pointer() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
             shared.expect_menu(&target, &Default::default(), "");
@@ -539,14 +596,18 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
         } else if resp.secondary_clicked() {
             shared.open_menu(monitor, r.center().x, target, &Default::default(), "");
         }
-        x += PIN;
+        x += pin;
     }
     x = pins + width_of(fit);
     separator(ui, x, rect);
     x += 8.0;
 
     // --- Centro: ventanas abiertas ------------------------------------------------------
-    super::windows_bar::draw(ui, shared, &mut state.windows, monitor, rect, x, right, &cfg, playing);
+    super::windows_bar::draw(ui, shared, &mut state.windows, monitor, rect, x, right, &cfg, playing, rich.then_some(&mut state.light));
+    if let Some((index, bounds)) = backdrop {
+        let tint = cfg.bar.tint.map(theme::rgb).unwrap_or(accent);
+        painter.set(index, state.light.mesh(bounds, tint));
+    }
 
     // --- Clic derecho en un hueco -------------------------------------------------------
     // Se mira qué ha recibido el clic en vez de poner algo detrás de todo: eso se quedaría los que
@@ -562,7 +623,7 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut BarUi, monitor:
     // El latido del agente necesita repintar. Lo demás la despierta al cambiar (ventanas, avisos,
     // cifras, o que se la haya movido de su sitio: ver `shell_watcher` y `spawn_sampler`), así que
     // sola únicamente da la hora.
-    let glass = theme::style() == UiStyle::Glass && theme::motion();
+    let glass = !dock && theme::style() == UiStyle::Glass && theme::motion();
     let wait = match (playing, working, glass) {
         (false, true, _) => Duration::from_millis(80),
         (false, _, true) => Duration::from_secs(1),

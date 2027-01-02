@@ -79,9 +79,20 @@ pub enum BarPosition {
     Bottom,
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum IslandPosition {
+    Left,
+    Right,
+    #[default]
+    #[serde(other)]
+    Center,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WallpaperStyle {
     Aurora,
+    Astra,
     Constellation,
     Waves,
     Grid,
@@ -95,8 +106,9 @@ pub enum WallpaperStyle {
 }
 
 impl WallpaperStyle {
-    pub const ALL: [WallpaperStyle; 11] = [
+    pub const ALL: [WallpaperStyle; 12] = [
         WallpaperStyle::Aurora,
+        WallpaperStyle::Astra,
         WallpaperStyle::Constellation,
         WallpaperStyle::Waves,
         WallpaperStyle::Grid,
@@ -112,6 +124,7 @@ impl WallpaperStyle {
     pub fn label(self) -> &'static str {
         match self {
             WallpaperStyle::Aurora => "Aurora",
+            WallpaperStyle::Astra => "Astra",
             WallpaperStyle::Constellation => "Constelación",
             WallpaperStyle::Waves => "Mareas",
             WallpaperStyle::Grid => "Retícula",
@@ -128,6 +141,7 @@ impl WallpaperStyle {
     pub fn id(self) -> &'static str {
         match self {
             WallpaperStyle::Aurora => "aurora",
+            WallpaperStyle::Astra => "astra",
             WallpaperStyle::Constellation => "constellation",
             WallpaperStyle::Waves => "waves",
             WallpaperStyle::Grid => "grid",
@@ -145,6 +159,7 @@ impl WallpaperStyle {
     pub fn about(self) -> &'static str {
         match self {
             WallpaperStyle::Aurora => "Tres luces que derivan despacio.",
+            WallpaperStyle::Astra => "Un cielo de estrellas y órbitas. El arco interior sigue el avance de tus agentes y se vuelve ámbar si te necesitan.",
             WallpaperStyle::Constellation => "Puntos que se unen al pasar cerca.",
             WallpaperStyle::Waves => "Olas lentas, una detrás de otra.",
             WallpaperStyle::Grid => "Una trama de puntos que ondula.",
@@ -179,6 +194,9 @@ mod wallpaper_format {
     #[serde(default)]
     struct Stored {
         wallpaper: serde_json::Value,
+        // El viejo ajuste se consume al leer. Al cambiar de fondo no vuelve a aparecer.
+        #[serde(skip_serializing)]
+        agent_orbits: bool,
         #[serde(skip_serializing_if = "serde_json::Value::is_null")]
         wallpaper_new: serde_json::Value,
     }
@@ -189,11 +207,14 @@ mod wallpaper_format {
     pub fn serialize<S: Serializer>(style: &WallpaperStyle, to: S) -> Result<S::Ok, S::Error> {
         let old = style.known_since_the_start();
         let wallpaper = if old { *style } else { STAND_IN };
-        Stored { wallpaper: wallpaper.id().into(), wallpaper_new: if old { Default::default() } else { style.id().into() } }.serialize(to)
+        Stored { agent_orbits: false, wallpaper: wallpaper.id().into(), wallpaper_new: if old { Default::default() } else { style.id().into() } }.serialize(to)
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<WallpaperStyle, D::Error> {
         let stored = Stored::deserialize(from)?;
+        if stored.agent_orbits {
+            return Ok(WallpaperStyle::Astra);
+        }
         let read = |v: &serde_json::Value| v.as_str().and_then(WallpaperStyle::from_id);
         let base = read(&stored.wallpaper);
         // Si alguien ha cambiado después `wallpaper` a mano, manda eso.
@@ -253,6 +274,14 @@ impl Accent {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct BarConfig {
+    /// Dock recortado y cápsula de actividad. Las instalaciones existentes conservan su barra.
+    pub dock: bool,
+    pub discord_controls: bool,
+    pub island_enabled: bool,
+    pub island_media: bool,
+    pub island_position: IslandPosition,
+    pub frost: u8,
+    pub tint: Option<[u8; 3]>,
     pub enabled: bool,
     pub position: BarPosition,
     /// Alto en puntos lógicos (se escala con el DPI).
@@ -307,7 +336,7 @@ pub enum FullscreenBar {
 
 impl Default for BarConfig {
     fn default() -> Self {
-        Self { enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, show_media: true, own_panel: false, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
+        Self { dock: false, discord_controls: false, island_enabled: true, island_media: true, island_position: IslandPosition::Center, frost: 86, tint: None, enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, show_media: true, own_panel: false, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
     }
 }
 
@@ -415,6 +444,9 @@ impl Default for WidgetToggles {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct DesktopConfig {
+    pub music_light: bool,
+    pub orbit_seed: u32,
+    pub orbit_count: u8,
     pub enabled: bool,
     #[serde(flatten, with = "wallpaper_format")]
     pub wallpaper: WallpaperStyle,
@@ -442,6 +474,9 @@ impl Default for DesktopConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            music_light: true,
+            orbit_seed: 47,
+            orbit_count: 5,
             wallpaper: WallpaperStyle::Aurora,
             image_path: String::new(),
             fps: 30,
@@ -583,6 +618,10 @@ impl Config {
     /// lee esta; lo que guarda (Ajustes), la original.
     pub fn effective(&self) -> Config {
         let mut cfg = self.clone();
+        if cfg.bar.dock {
+            cfg.bar.height = cfg.bar.height.max(if cfg.performance.low_end { 64.0 } else { 82.0 });
+            cfg.bar.position = BarPosition::Bottom;
+        }
         if !cfg.performance.low_end {
             return cfg;
         }
@@ -590,7 +629,10 @@ impl Config {
         if cfg.style == UiStyle::Glass {
             cfg.style = UiStyle::Lumen;
         }
-        cfg.desktop.wallpaper = WallpaperStyle::Static;
+        if cfg.desktop.wallpaper != WallpaperStyle::Astra {
+            cfg.desktop.wallpaper = WallpaperStyle::Static;
+        }
+        cfg.desktop.music_light = false;
         cfg.desktop.reactive = false;
         // Uno vive de medir a cada segundo y el otro, de una consulta larga a Windows.
         cfg.desktop.widgets.system = false;
@@ -703,6 +745,8 @@ impl Config {
     }
 
     pub fn sanitize(&mut self) {
+        self.bar.frost = self.bar.frost.clamp(72, 98);
+        self.desktop.orbit_count = self.desktop.orbit_count.clamp(2, 10);
         self.bar.height = self.bar.height.clamp(32.0, 72.0);
         self.bar.reveal_delay_ms = self.bar.reveal_delay_ms.min(2000);
         // Quien desmarcó el antiguo "siempre encima" pidió que la barra se apartara.
@@ -856,6 +900,26 @@ mod tests {
         cfg.bar.on_fullscreen = FullscreenBar::OnTop;
         assert_eq!(cfg.effective().bar.on_fullscreen, FullscreenBar::OnTop);
         assert!(!serde_json::from_str::<Config>(r#"{"performance":{"gpu":false}}"#).unwrap().performance.low_end);
+    }
+
+    #[test]
+    fn legacy_orbits_migrate_once_and_do_not_cover_other_wallpapers() {
+        let mut cfg: Config = serde_json::from_str(r#"{"desktop":{"wallpaper":"aurora","agent_orbits":true,"orbit_seed":13}}"#).unwrap();
+        assert_eq!(cfg.desktop.wallpaper, WallpaperStyle::Astra);
+        assert_eq!(cfg.desktop.orbit_seed, 13);
+        assert!(cfg.desktop.music_light && cfg.bar.island_enabled && cfg.bar.island_media);
+        assert_eq!(cfg.bar.island_position, IslandPosition::Center);
+        cfg.bar.dock = true;
+        assert_eq!(cfg.effective().bar.height, 82.0);
+        cfg.performance.low_end = true;
+        let low = cfg.effective();
+        assert_eq!(low.bar.height, 64.0);
+        assert!(!low.motion && !low.desktop.music_light);
+        assert_eq!(low.desktop.wallpaper, WallpaperStyle::Astra);
+        cfg.desktop.wallpaper = WallpaperStyle::Waves;
+        let json = serde_json::to_value(cfg).unwrap();
+        assert!(json["desktop"].get("agent_orbits").is_none());
+        assert_eq!(serde_json::from_value::<Config>(json).unwrap().desktop.wallpaper, WallpaperStyle::Waves);
     }
 
     #[test]

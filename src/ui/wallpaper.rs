@@ -31,6 +31,9 @@ pub struct Facts {
     /// Agentes trabajando y agentes que esperan algo del usuario.
     pub working: u8,
     pub waiting: u8,
+    pub orbit_seed: u32,
+    pub orbit_count: u8,
+    pub progress: f32,
     /// Por categoría de aplicaciones: 0..1 según lo que se ha usado hoy, y si hay algo abierto.
     pub usage: [f32; BODIES],
     pub open: [bool; BODIES],
@@ -42,6 +45,9 @@ impl Facts {
         hour: 10.4,
         working: 1,
         waiting: 0,
+        orbit_seed: 47,
+        orbit_count: 5,
+        progress: 0.65,
         usage: [0.50, 0.15, 0.35, 1.0, 0.10, 0.25, 0.75, 0.10, 0.05],
         open: [false, false, false, true, false, false, true, false, false],
     };
@@ -51,6 +57,18 @@ impl Facts {
 pub fn facts(shared: &Shared, cfg: &Config) -> Facts {
     static LAST: parking_lot::Mutex<Option<(Instant, WallpaperStyle, Facts)>> = parking_lot::Mutex::new(None);
     let style = cfg.desktop.wallpaper;
+    // En reposo los avisos de agentes pueden ser el único dibujo. No perderlos
+    // por el caché de dos segundos del reloj y del historial de programas.
+    if style == WallpaperStyle::Astra {
+        let mut sky = Facts { orbit_seed: cfg.desktop.orbit_seed, orbit_count: cfg.desktop.orbit_count, progress: 0.0, working: 0, waiting: 0, ..Facts::SAMPLE };
+        let store = shared.widgets.read();
+        let summary = store.summary();
+        sky.progress = store.widgets.iter().filter_map(|w| w.progress.map(|v| (w.updated, v))).max_by_key(|item| item.0)
+            .map_or_else(|| summary.tasks_done as f32 / summary.tasks_total.max(1) as f32, |(_, value)| value.clamp(0.0, 1.0));
+        sky.working = summary.working.min(255) as u8;
+        sky.waiting = summary.attention.min(255) as u8;
+        return sky;
+    }
     let mut last = LAST.lock();
     if let Some((at, of, facts)) = *last {
         if of == style && at.elapsed() < Duration::from_secs(2) {
@@ -58,7 +76,7 @@ pub fn facts(shared: &Shared, cfg: &Config) -> Facts {
         }
     }
     let now = chrono::Local::now();
-    let mut facts = Facts { hour: super::day_fraction(&now) * 24.0, working: 0, waiting: 0, usage: [0.0; BODIES], open: [false; BODIES] };
+    let mut facts = Facts { hour: super::day_fraction(&now) * 24.0, working: 0, waiting: 0, usage: [0.0; BODIES], open: [false; BODIES], ..Facts::SAMPLE };
     if style == WallpaperStyle::City && cfg.desktop.reactive {
         let store = shared.widgets.read();
         let count = |status: AgentStatus| store.sessions.iter().filter(|s| s.status == status).count().min(3) as u8;
@@ -406,6 +424,7 @@ pub fn paint(painter: &Painter, rect: Rect, scene: &Scene) {
     let scene = if theme::style() == crate::config::UiStyle::Graphite { &neutral } else { scene };
     match scene.style {
         WallpaperStyle::Aurora => aurora(painter, rect, scene),
+        WallpaperStyle::Astra => super::astra::paint(painter, rect, scene),
         WallpaperStyle::Constellation => constellation(painter, rect, scene),
         WallpaperStyle::Waves => waves(painter, rect, scene),
         WallpaperStyle::Grid => grid(painter, rect, scene),
@@ -479,7 +498,7 @@ mod tests {
         Scene { style, accent: theme::accent(crate::config::Accent::Lumen), time, energy, dim: 0.0, image: None, facts: Facts { waiting: 1, working: 2, ..Facts::SAMPLE } }
     }
 
-    const NEW: [WallpaperStyle; 5] = [WallpaperStyle::Solstice, WallpaperStyle::Planets, WallpaperStyle::City, WallpaperStyle::Fold, WallpaperStyle::Static];
+    const NEW: [WallpaperStyle; 6] = [WallpaperStyle::Astra, WallpaperStyle::Solstice, WallpaperStyle::Planets, WallpaperStyle::City, WallpaperStyle::Fold, WallpaperStyle::Static];
 
     /// Los widgets y los iconos van sobre un panel que deja ver el fondo: por debajo de su texto,
     /// ningún momento de la animación puede tener un brillo que lo borre.

@@ -18,6 +18,20 @@ public static class T {
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    // La región de la isla puede ser mucho menor que la ventana que la contiene.
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int L, T, R, B; }
+    [DllImport("gdi32.dll")] static extern IntPtr CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] static extern int GetRgnBox(IntPtr region, out Box box);
+    [DllImport("user32.dll")] static extern int GetWindowRgn(IntPtr window, IntPtr region);
+    public static int MaskHeight(string title) {
+        var r = CreateRectRgn(0, 0, 0, 0);
+        try {
+            Box box;
+            if (GetWindowRgn(ByTitle(title), r) == 0 || GetRgnBox(r, out box) == 0) return -1;
+            return box.B - box.T;
+        } finally { DeleteObject(r); }
+    }
     public static IntPtr ByTitle(string t) { return FindWindowW(null, t); }
     public static IntPtr ByClass(string c) { return FindWindowW(c, null); }
     public static bool Seen(string t) { IntPtr h = FindWindowW(null, t); return h != IntPtr.Zero && IsWindowVisible(h); }
