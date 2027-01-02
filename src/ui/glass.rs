@@ -1,10 +1,12 @@
-//! Vidrio vivo. La textura es pequeña, compartida y estática. Sólo el reflejo sigue al puntero.
+//! Dynamic Glass y su variante compacta. El relieve se calcula una vez por contexto.
 use super::{components, media};
 use crate::{state::{Shared, Tab}, theme};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind, Ui};
 use std::{sync::Arc, time::{Duration, Instant}};
 
 pub const TITLE: &str = "LightDesktop Isla";
+
+pub use super::island::placement;
 
 pub fn island_id() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("ld-activity")
@@ -24,16 +26,25 @@ pub fn lift(ui: &Ui, id: egui::Id, hot: bool) -> f32 {
     if theme::motion() && !theme::still() { ui.ctx().animate_bool_with_time(id.with("lift"), hot, 0.16) } else { 0.0 }
 }
 
-fn grain(ctx: &egui::Context) -> egui::TextureHandle {
+pub(super) fn grain(ctx: &egui::Context) -> egui::TextureHandle {
     let key = egui::Id::unique("vidrio-relieve");
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) { return t; }
     let mut seed = 1789u32;
     let mut rgba = Vec::with_capacity(128 * 128 * 4);
-    for _ in 0..128 * 128 {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        let value = (seed >> 24) as u8;
-        let v = if value > 128 { 255 } else { 0 };
-        rgba.extend_from_slice(&[v, v, v, value.abs_diff(128) / 4]);
+    // Relieve periódico. Combina la rugosidad fina con pequeñas crestas de vidrio
+    // prensado. Las ondas cierran en ambos ejes para que no se note la repetición.
+    for y in 0..128 {
+        let v = y as f32 * std::f32::consts::TAU / 128.0;
+        for x in 0..128 {
+            let u = x as f32 * std::f32::consts::TAU / 128.0;
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = (seed >> 24) as f32 / 127.5 - 1.0;
+            let ridge = (15.0*u + 9.0*v + 2.0*(7.0*v - 4.0*u).sin()).sin();
+            let cross = (17.0*v - 6.0*u + 2.5*(6.0*u + 3.0*v).cos()).cos();
+            let value = 28.0 * noise + 9.0 * ridge + 8.0 * cross;
+            let c = if value > 0.0 { 255 } else { 0 };
+            rgba.extend_from_slice(&[c, c, c, value.abs().round() as u8]);
+        }
     }
     let image = egui::ColorImage::from_rgba_unmultiplied([128, 128], &rgba);
     let mut options = egui::TextureOptions::LINEAR;
@@ -52,7 +63,7 @@ pub fn set_tint(cfg: &crate::config::Config) {
     TINT.store(u32::from_le_bytes(rgba), std::sync::atomic::Ordering::Relaxed);
 }
 
-fn tint() -> Option<Color32> {
+pub(super) fn tint() -> Option<Color32> {
     let [r,g,b,on] = TINT.load(std::sync::atomic::Ordering::Relaxed).to_le_bytes();
     (on != 0 && !theme::high_contrast() && !theme::low_end()).then(|| Color32::from_rgb(r,g,b))
 }
@@ -92,12 +103,13 @@ pub fn surface(ui: &Ui, rect: Rect, accent: Color32) {
 
 #[derive(Default)]
 pub struct Island {
+    edge: super::island::Edge,
     confirm: Option<(isize, Instant)>,
     #[cfg(windows)]
     shape: Option<(isize, [i32; 4], u8)>,
 }
 
-fn control(ui: &Ui, rect: Rect, name: &str, color: Color32) -> bool {
+pub(super) fn control(ui: &Ui, rect: Rect, name: &str, color: Color32) -> bool {
     let resp = ui.interact(rect, ui.scope_id().with(name), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     ui.painter().rect_filled(rect, 14.0, theme::alpha(color, if resp.hovered() { 0.29 } else { 0.12 }));
@@ -116,6 +128,13 @@ pub fn opacity(frost: u8) -> u8 {
 pub fn island(ui: &mut Ui, shared: &Arc<Shared>, state: &mut Island, at: [i32; 4]) {
     let cfg = shared.view_config();
     let accent = theme::accent(cfg.accent);
+    if !cfg.performance.low_end {
+        #[cfg(windows)]
+        { state.shape = None; }
+        super::island::draw(ui, shared, &mut state.edge, at);
+        return;
+    }
+    state.edge = Default::default();
     let r = ui.max_rect();
     #[cfg(windows)]
     crate::platform::shape_glass(TITLE, Some(at), [0,0,at[2]-at[0],at[3]-at[1]], opacity(cfg.bar.frost), &mut state.shape);
@@ -142,7 +161,7 @@ pub fn island(ui: &mut Ui, shared: &Arc<Shared>, state: &mut Island, at: [i32; 4
         }
         right -= 164.0;
     } else { state.confirm = None; }
-    let playing = cfg.bar.show_media.then(|| shared.media.fresh()).flatten();
+    let playing = cfg.bar.island_media.then(|| shared.media.fresh()).flatten();
     if let Some(now) = &playing {
         media::island_controls(ui, shared, now, pos2(right - 94.0, cy), accent);
         right -= 104.0;
@@ -182,46 +201,6 @@ pub fn island(ui: &mut Ui, shared: &Arc<Shared>, state: &mut Island, at: [i32; 4
     components::text_fit(p, pos2(x, cy-7.5), Align2::LEFT_CENTER, (right-x).max(8.0), &title, theme::bold(13.0), Color32::WHITE);
     components::text_fit(p, pos2(x, cy+8.0), Align2::LEFT_CENTER, (right-x).max(8.0), &line, theme::body(11.0), theme::white(0.82));
     if ui.interact(slot, ui.scope_id().with("agents"), Sense::click()).clicked() { shared.open_launcher(Some(Tab::Agents)); }
-}
-
-/// Composición reproducible que un cliente MCP puede diseñar sin enviar código.
-pub fn orbits(p: &egui::Painter, rect: Rect, cfg: &crate::config::DesktopConfig, shared: &Shared, time: f32, accent: Color32) {
-    let (progress, attention, busy) = {
-        let store = shared.widgets.read();
-        let summary = store.summary();
-        let progress = store.widgets.iter().filter_map(|w| w.progress.map(|v| (w.updated,v))).max_by_key(|v| v.0)
-            .map(|(_,v)| v.clamp(0.0,1.0)).unwrap_or_else(|| summary.tasks_done as f32 / summary.tasks_total.max(1) as f32);
-        (progress, summary.attention > 0, summary.working > 0)
-    };
-    let tint = if attention { theme::WARN } else { accent };
-    let mut seed = cfg.orbit_seed.wrapping_mul(0x9E37_79B9);
-    let mut random = || {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        (seed >> 8) as f32 / 16777216.0
-    };
-    let size = rect.height().min(rect.width());
-    let center = rect.center() + vec2((random()-0.5)*0.24, (random()-0.5)*0.16) * size;
-    let tau = std::f32::consts::TAU;
-    let rings = cfg.orbit_count.clamp(2,10);
-    let tilt = (random()-0.5)*1.4;
-    let speed = if busy { 0.13 } else { 0.038 };
-    for i in 0..rings {
-        let k = (i+1) as f32 / rings as f32;
-        let angle = tilt + k*0.65 + 0.065*(time*0.14 + k*2.0).sin();
-        let axis = vec2(angle.cos(),angle.sin()) * size * (0.10+0.42*k);
-        let minor = vec2(-axis.y,axis.x)*(0.24 + 0.12*random());
-        let point = |a: f32| center + axis*a.cos() + minor*a.sin();
-        let pts = (0..96).map(|j| point(tau*j as f32/96.0)).collect();
-        p.add(egui::Shape::closed_line(pts, Stroke::new(1.1, theme::alpha(tint,0.21))));
-        let phase = if i==0 { tau * progress - tau/4.0 } else { random()*tau + time*speed/(0.6+k) };
-        if i == 0 && progress > 0.0 {
-            let pts = (0..=64).map(|j| point(tau*(progress*j as f32/64.0-0.25))).collect();
-            p.add(egui::Shape::line(pts, Stroke::new(2.3, theme::alpha(tint,0.8))));
-        }
-        let at = point(phase);
-        for j in (1..=6).rev() { p.circle_filled(at, 4.0*j as f32, theme::alpha(tint,0.055)); }
-        p.circle_filled(at, if i==0 { 5.0 } else { 2.8 }, theme::mix(tint,Color32::WHITE,0.50));
-    }
 }
 
 #[cfg(test)]

@@ -170,12 +170,12 @@ pub fn tool_definitions() -> Value {
         {
             "name": "wallpaper_set",
             "title": "Cambiar el fondo",
-            "description": "Cambia el estilo del fondo dinámico y/o el color de acento. 'solstice' es un reloj de sol con la hora, 'planets' un planetario con lo que más se usa hoy, 'city' una ciudad que se enciende con la carga y los agentes, 'fold' papel plegado y 'terrain' un relieve. Con 'orbits' superpone un diseño reproducible según 'seed' y 'rings'. El arco interior sigue el último progreso de widget_set o las tareas de los agentes.",
+            "description": "Cambia el estilo del fondo dinámico y/o el color de acento. 'solstice' es un reloj de sol con la hora, 'planets' un planetario con lo que más se usa hoy, 'city' una ciudad que se enciende con la carga y los agentes, 'fold' papel plegado y 'terrain' un relieve. Elige 'astra' para un cielo orbital reproducible según 'seed' y 'rings'. El arco interior sigue el último progreso de widget_set o las tareas de los agentes.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "style": { "type": "string", "enum": WallpaperStyle::ALL.map(WallpaperStyle::id) },
-                    "orbits": { "type": "boolean" },
+                    "orbits": { "type": "boolean", "description": "Compatibilidad con clientes anteriores. true elige Astra y false vuelve a Aurora si Astra estaba activo." },
                     "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
                     "rings": { "type": "integer", "minimum": 2, "maximum": 10 },
                     "accent": { "type": "string", "enum": ["lumen", "amber", "violet", "coral", "ice"] }
@@ -430,11 +430,14 @@ fn call_tool(shared: &Arc<Shared>, name: &str, args: &Value) -> Result<String, S
                 Some(Accent::from_id(accent).ok_or_else(|| format!("Acento desconocido: {accent}"))?)
             };
             shared.update_config(|cfg| {
-                if let Some(enabled) = orbits { cfg.desktop.agent_orbits = enabled; }
                 if let Some(n) = seed { cfg.desktop.orbit_seed = n; }
                 if let Some(n) = rings { cfg.desktop.orbit_count = n as u8; }
-                if let Some(s) = style {
+                if orbits == Some(true) {
+                    cfg.desktop.wallpaper = WallpaperStyle::Astra;
+                } else if let Some(s) = style {
                     cfg.desktop.wallpaper = s;
+                } else if orbits == Some(false) && cfg.desktop.wallpaper == WallpaperStyle::Astra {
+                    cfg.desktop.wallpaper = WallpaperStyle::Aurora;
                 }
                 if let Some(a) = accent {
                     cfg.accent = a;
@@ -832,7 +835,12 @@ mod tests {
         assert_eq!(call(&s, "wallpaper_set", json!({ "style": "plasma" }))["isError"], true);
         assert_eq!(call(&s, "wallpaper_set", json!({}))["isError"], true);
         assert_eq!(call(&s, "wallpaper_set", json!({"orbits":true,"seed":17,"rings":7}))["isError"], false);
-        assert!(s.view_config().desktop.agent_orbits);
+        assert_eq!(s.view_config().desktop.wallpaper, WallpaperStyle::Astra);
+        assert_eq!(call(&s, "wallpaper_set", json!({"style":"waves"}))["isError"], false);
+        assert_eq!(s.view_config().desktop.wallpaper, WallpaperStyle::Waves);
+        assert_eq!(call(&s, "wallpaper_set", json!({"style":"astra"}))["isError"], false);
+        assert_eq!(call(&s, "wallpaper_set", json!({"orbits":false}))["isError"], false);
+        assert_eq!(s.view_config().desktop.wallpaper, WallpaperStyle::Aurora);
         assert_eq!(s.view_config().desktop.orbit_count, 7);
         assert_eq!(call(&s, "wallpaper_set", json!({"seed":8,"rings":11}))["isError"], true);
         assert_eq!(s.view_config().desktop.orbit_seed, 17);

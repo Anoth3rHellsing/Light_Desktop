@@ -287,20 +287,14 @@ impl eframe::App for LightDesktopApp {
         let bar_top = cfg.bar.position == crate::config::BarPosition::Top;
 
         let mut viewports = Vec::new();
-        if cfg.bar.enabled && cfg.bar.dock && !self.shared.shell.read().is_fullscreen(0)
+        if cfg.bar.enabled && cfg.bar.dock && cfg.bar.island_enabled && !self.shared.shell.read().is_fullscreen(0)
             && !self.shared.ui.lock().launcher_open && !self.shared.playing() {
             use crate::ui::glass;
             let m = &monitors[0];
             let zoom = access::bar_zoom(m);
             let scale = zoom * m.scale;
-            let music = cfg.bar.show_media && self.shared.media.fresh().is_some();
-            let voice = cfg.bar.discord_controls && glass::discord(&self.shared).is_some();
-            let width: f32 = 244.0 + if music { 104.0 } else { 0.0 } + if voice { 164.0 } else { 0.0 };
-            let w = ((width * scale).round() as i32).min((m.width - 16).max(1));
-            let x = m.x + (m.width - w) / 2;
-            let y = m.y + (10.0 * scale).round() as i32;
-            let at = [x, y, x+w, y+(48.0 * scale).round() as i32];
-            let rect = egui::Rect::from_min_max(egui::pos2(x as f32, y as f32) / scale, egui::pos2(at[2] as f32, at[3] as f32) / scale);
+            let at = glass::placement(m, scale, &cfg, &self.shared);
+            let rect = egui::Rect::from_min_max(egui::pos2(at[0] as f32, at[1] as f32) / scale, egui::pos2(at[2] as f32, at[3] as f32) / scale);
             let id = glass::island_id();
             viewports.push(id);
             access::set_zoom(&ctx, id, zoom);

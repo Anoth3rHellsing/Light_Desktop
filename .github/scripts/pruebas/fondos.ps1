@@ -70,7 +70,7 @@ StartLightDesktop @{ desktop = $bare }
 [T]::Move(900, 1000)
 $tool = (Mcp 'tools/list' @{}).tools | Where-Object name -eq 'wallpaper_set'
 $styles = @($tool.inputSchema.properties.style.enum)
-Check 'la herramienta anuncia los nuevos' (@('solstice', 'planets', 'city', 'fold') | Where-Object { $_ -notin $styles }).Count.Equals(0) ($styles -join ', ')
+Check 'la herramienta anuncia los nuevos' (@('solstice', 'planets', 'city', 'fold', 'astra') | Where-Object { $_ -notin $styles }).Count.Equals(0) ($styles -join ', ')
 Dato 'dibujo por software' "$((State).ui.software_drawing)"
 $old = @('aurora', 'constellation', 'waves', 'grid', 'terrain', 'static', 'image'); $looks = @{}; $cost = @{}; $last = ''
 foreach ($style in $styles | Where-Object { $_ -ne 'image' }) {
@@ -92,7 +92,7 @@ foreach ($style in $styles | Where-Object { $_ -ne 'image' }) {
     $cost[$style] = $p.TotalProcessorTime.TotalMilliseconds - $cpu
     Dato "$style en reposo, 6 s" "$([math]::Round($cost[$style])) ms de CPU, $((State).ui.desktop_frames - $frames) dibujos"
 }
-foreach ($style in 'solstice', 'planets', 'city', 'fold') {
+foreach ($style in 'solstice', 'planets', 'city', 'fold', 'astra') {
     $near = $looks.Keys | Where-Object { $_ -ne $style } | ForEach-Object { [pscustomobject]@{ n = $_; d = Apart $looks[$style] $looks[$_] } } | Sort-Object d | Select-Object -First 1
     Check "$style no se parece a otro" ($near.d -gt 2) "el más cercano, $($near.n), a $([math]::Round($near.d, 1))"
 }
@@ -134,13 +134,53 @@ Check 'LightDesktop no abre ventanas de más' (-not ($script:strangers -match '^
 # El nuevo modo es optativo. Verificar tanto la capa de actividad como la composición MCP.
 $glass = @{ show_icons = $false; widgets = @{ clock = $true; agents = $true; system = $false; health = $false; storage = $false; usage = $false } }
 StartLightDesktop @{ accent = 'violet'; style = 'glass'; bar = @{ dock = $true; frost = 86; tint = @(151,126,235) }; desktop = $glass }
-$orbits = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = 'aurora'; orbits = $true; seed = 17; rings = 6 } }
+$orbits = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = 'astra'; seed = 17; rings = 6 } }
 $null = Mcp 'tools/call' @{ name = 'widget_set'; arguments = @{ id = 'ci-orbit'; title = 'Preparando el escritorio'; kind = 'progress'; progress = 0.65 } }
 $seen = WaitFor { [T]::Seen('LightDesktop Isla') -and [T]::Seen('LightDesktop Bar') } 30
 Check 'dock e isla visibles' $seen
-Check 'composición de agente' (-not $orbits.isError -and (Saved).desktop.orbit_seed -eq 17 -and (Saved).desktop.orbit_count -eq 6)
-Start-Sleep -Seconds 5
-Shot 'vidrio-vivo'
+Check 'composición de agente' (-not $orbits.isError -and (WaitFor { $d = (Saved).desktop; $d.wallpaper_new -eq 'astra' -and $d.orbit_seed -eq 17 -and $d.orbit_count -eq 6 } 10))
+$null = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = 'waves' } }
+Check 'se puede salir de Astra' (WaitFor { $d = (Saved).desktop; $d.wallpaper -eq 'waves' -and -not $d.agent_orbits -and -not $d.wallpaper_new } 10)
+$null = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = 'astra' } }
+# Cuatro iconos diferentes para ver el vitral en una máquina recién instalada.
+$example = @'
+using System.Windows.Forms;
+class Example {
+    [System.STAThread] static void Main() {
+        var f = new Form { Text = Application.ProductName, WindowState = FormWindowState.Minimized };
+        Application.Run(f);
+    }
+}
+'@
+$tiles = @()
+try {
+    foreach ($ink in 'MediumSpringGreen','White','DeepSkyBlue','Coral') {
+        $file = Join-Path $Out "$ink.ico"
+        $bmp = [Drawing.Bitmap]::new(48,48)
+        $g = [Drawing.Graphics]::FromImage($bmp)
+        $g.SmoothingMode = 'AntiAlias'
+        $g.FillEllipse([Drawing.Brushes]::$ink, 1,1,46,46)
+        $g.DrawString($ink.Substring(0,1), [Drawing.Font]::new('Segoe UI',19,[Drawing.FontStyle]::Bold), [Drawing.Brushes]::MidnightBlue, 9,6)
+        $ico = [Drawing.Icon]::FromHandle($bmp.GetHicon())
+        $stream = [IO.File]::Create($file)
+        try { $ico.Save($stream) } finally { $stream.Dispose(); $ico.Dispose(); $g.Dispose(); $bmp.Dispose() }
+        $demo = BuildApp $ink $example @("/win32icon:$file")
+        $tiles += Start-Process $demo -PassThru
+    }
+    [T]::Move(910,1040)
+    Start-Sleep -Seconds 4
+    $island = 'LightDesktop Isla'
+    Check 'sólo la pestaña recibe clics' (WaitFor { $h = [T]::MaskHeight($island); $h -gt 0 -and $h -lt 25 } 12)
+    Shot 'vidrio-vivo'
+    [T]::Move(960,1)
+    Check 'la isla se despliega desde el marco' (WaitFor { [T]::MaskHeight($island) -gt 54 } 12)
+    [T]::Move(960,38)
+    Start-Sleep -Seconds 2
+    Check 'permanece abierta sobre la burbuja' ([T]::MaskHeight($island) -gt 54)
+    Shot 'vitral-abierto'
+    [T]::Move(960,390)
+    Check 'la isla devuelve el espacio al salir' (WaitFor { $h = [T]::MaskHeight($island); $h -gt 0 -and $h -lt 25 } 12)
+} finally { $tiles | Stop-Process -Force -ErrorAction SilentlyContinue }
 $null = Post '/api/open' @{ tab = 'agentes' }
 $quiet = WaitFor { [T]::Seen('LightDesktop Director') -and -not [T]::Seen('LightDesktop Isla') } 30
 Check 'la isla cede ante el Director' $quiet

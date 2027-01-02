@@ -358,7 +358,8 @@ fn icon_loader(shared: Arc<Shared>, rx: std::sync::mpsc::Receiver<String>) {
         let state = match crate::platform::extract_icon(&key, 64) {
             Some(icon) if icon.rgba.len() == (icon.width * icon.height * 4) as usize => {
                 let image = egui::ColorImage::from_rgba_premultiplied([icon.width as usize, icon.height as usize], &icon.rgba);
-                IconState::Ready(ctx.load_texture(format!("icon:{key}"), image, egui::TextureOptions::LINEAR))
+                let hue = crate::ui::vitral::dominant(&icon.rgba);
+                IconState::Ready(ctx.load_texture(format!("icon:{key}"), image, egui::TextureOptions::LINEAR), hue)
             }
             _ => IconState::Missing,
         };

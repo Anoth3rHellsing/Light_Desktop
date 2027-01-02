@@ -1,27 +1,40 @@
-# Vidrio vivo
+# Dynamic Glass
 
-En **Ajustes → Apariencia** activa *Vidrio vivo*. El dock aparece abajo y la zona de actividad, en el centro superior de la pantalla principal. Desmarca la opción para recuperar la posición y altura anteriores. El dock conserva la reserva de espacio de la barra para que una ventana maximizada no lo tape.
+Activa **Ajustes → Apariencia → Dynamic Glass**. Si ya usabas Vidrio vivo, se conserva tu elección. Desactivar el dock recupera la barra anterior con su alto y su posición.
 
-En **Barra** puedes ajustar la opacidad del 72 al 98 % y elegir un tinte RGB independiente del acento. La transparencia usa la composición de Windows con una textura de grano reutilizable. No se capturan las ventanas de otras aplicaciones. En LowEnd y alto contraste se usa una superficie opaca. El reloj abre el panel rápido. El dock concentra las aplicaciones y deja las cifras de rendimiento en el escritorio y en Dispositivo.
+El dock reserva 82 puntos de alto y deja aire por encima y por debajo. El color se calcula al cargar cada icono. La luz se mezcla con el tinte que elijas y se extiende a los vecinos al mover el puntero. El dibujo de los iconos crece sin mover las zonas de clic. La textura del vidrio se genera una vez y la transparencia la compone Windows. No se hacen capturas de otras aplicaciones.
 
-## Actividad y voz
+En **Ajustes → Barra** elige el tinte y la opacidad del 72 al 98 %. El reloj abre el panel rápido. LowEnd conserva la cápsula visible y el dock compacto de 64 puntos. LowEnd y alto contraste usan un acabado opaco.
 
-La cápsula muestra avisos, tareas y reproducción. Pulsa el texto para abrir Agentes. Los botones multimedia dependen del reproductor activo en Windows. La cápsula se oculta al abrir el Director, al jugar y a pantalla completa en el monitor principal.
+## Isla de actividad
 
-Los controles de voz se habilitan por separado en **Barra**. Aparecen si LightDesktop encuentra una ventana del cliente de Discord. No indican por sí mismos que haya una llamada. *Micrófono* alterna el silencio. *Colgar* requiere pulsar *Confirmar* en tres segundos. En cada acción se buscan botones accesibles visibles en español o inglés. Si Discord está minimizado, no expone los botones, cambia sus etiquetas o hay varios candidatos, la orden puede fallar. No se usan credenciales ni combinaciones globales.
+Acerca el ratón a la pestaña negra del borde superior de la pantalla principal. Se despliega al entrar y se recoge al salir. Solo su silueta ocupa espacio de clic. Pulsa la actividad para abrir Agentes o el icono de controles para abrir el panel rápido. La isla se oculta al abrir el Director, al jugar y a pantalla completa en ese monitor.
 
-## Una composición para un agente
+En **Barra** puedes apagar la isla, colocarla a la izquierda, en el centro o a la derecha, y elegir qué controles aparecen.
 
-En **Escritorio** activa *Órbitas de agentes* para superponer la animación sobre cualquier fondo. También puedes pedirle a un cliente MCP que llame a `wallpaper_set` con estos argumentos.
+- **Reproductor** muestra la carátula, el título, el progreso y los botones que ofrezca la sesión multimedia de Windows.
+- **Discord** es experimental y viene apagado. La burbuja indica que se detectó el cliente de escritorio. Para alternar el silencio pulsa *Micrófono*. Para desconectar pulsa *Colgar* y luego *Confirmar* en tres segundos. Se buscan botones accesibles visibles en español o inglés. Si están ocultos, faltan o hay varios candidatos, la acción puede fallar. No se usan credenciales ni atajos globales.
+
+## Astra
+
+Elige **Ajustes → Apariencia → Astra** para ver una nebulosa con eclipse, polvo estelar y órbitas. Al seleccionar otro fondo, Astra desaparece. Si ya tenías activadas las órbitas de agentes, se elige Astra al migrar tus ajustes. LowEnd conserva una escena estática simplificada.
+
+En **Escritorio** puedes variar las órbitas. Un agente conectado puede llamar a `wallpaper_set` con una semilla de 0 a 4294967295 y de 2 a 10 órbitas.
 
 ```json
-{"style":"aurora","accent":"violet","orbits":true,"seed":17,"rings":6}
+{"style":"astra","accent":"violet","seed":17,"rings":6}
 ```
 
-La semilla acepta enteros de 0 a 4294967295 y se admiten de 2 a 10 órbitas. Los ajustes de composición se conservan entre sesiones. Para actualizar el arco interior llama a `widget_set` con el mismo identificador y un avance entre 0 y 1.
+Para actualizar el arco interior llama a `widget_set` con el mismo identificador y un avance entre 0 y 1.
 
 ```json
 {"id":"build","title":"Compilando","kind":"progress","progress":0.65,"ttl_seconds":120}
 ```
 
-El arco sigue el indicador de progreso más reciente. En su ausencia usa la fracción de tareas terminadas. El ámbar indica una petición de atención. Para quitar la capa, llama a `wallpaper_set` con `{"orbits":false}`. La capa se dibuja con formas generadas localmente y comparte el reloj y las pausas del escritorio.
+Sin un indicador reciente, el arco sigue la fracción de tareas terminadas. El ámbar indica una petición de atención. Para cambiar, por ejemplo, a Ondas, envía `{"style":"waves"}`. Se mantiene la compatibilidad con la opción anterior `orbits`.
+
+## Aurora
+
+En **Ajustes → Apariencia → Aurora** puedes activar o desactivar *Aurora al ritmo de la música*. Los cambios rápidos de intensidad encienden destellos de colores. El nivel sostenido ilumina el cielo.
+
+Durante la reproducción multimedia se muestrea el indicador de nivel de la salida predeterminada de Windows. Otros sonidos simultáneos también pueden influir. No se graba audio ni se usa el micrófono. Si el fondo está detenido, no se solicita la medición. La luz comparte la cadencia del fondo y se desactiva con LowEnd, dibujo por software, alto contraste o movimiento deshabilitado.

@@ -16,7 +16,7 @@ thread_local! {
     static SPARE: RefCell<Vec<Arc<Mesh>>> = const { RefCell::new(Vec::new()) };
 }
 
-fn sheet(p: &Painter, draw: impl FnOnce(&mut Mesh)) {
+pub(super) fn sheet(p: &Painter, draw: impl FnOnce(&mut Mesh)) {
     let free = SPARE.with_borrow_mut(|all| all.iter().position(|m| Arc::strong_count(m) == 1).map(|i| all.swap_remove(i)));
     let mut mesh = free.unwrap_or_default();
     if let Some(mesh) = Arc::get_mut(&mut mesh) {

@@ -227,7 +227,7 @@ pub const DESKTOP_GROUPS: [&str; 8] =
 pub enum IconState {
     Pending,
     Missing,
-    Ready(egui::TextureHandle),
+    Ready(egui::TextureHandle, Option<egui::Color32>),
 }
 
 #[derive(Default)]
@@ -248,7 +248,7 @@ impl IconCache {
         }
         let mut map = self.map.lock();
         match map.get(key) {
-            Some(IconState::Ready(tex)) => Some(tex.clone()),
+            Some(IconState::Ready(tex, _)) => Some(tex.clone()),
             Some(_) => None,
             None => {
                 map.insert(key.to_string(), IconState::Pending);
@@ -265,9 +265,17 @@ impl IconCache {
         self.map.lock().insert(key.to_string(), state);
     }
 
+    /// El color se descarta junto con la textura, incluso al cambiar el icono de una ventana.
+    pub fn hue(&self, key: &str) -> Option<egui::Color32> {
+        match self.map.lock().get(key) {
+            Some(IconState::Ready(_, hue)) => *hue,
+            _ => None,
+        }
+    }
+
     /// ¿Se ha podido sacar? (Para las pruebas; no lo pide.)
     pub fn is_ready(&self, key: &str) -> bool {
-        matches!(self.map.lock().get(key), Some(IconState::Ready(_)))
+        matches!(self.map.lock().get(key), Some(IconState::Ready(..)))
     }
 
     /// Suelta los iconos de ventanas que ya no están.

@@ -263,6 +263,10 @@ fn button(ui: &Ui, center: Pos2, side: f32, what: Glyph, name: &str, enabled: bo
     resp.clicked()
 }
 
+pub(super) fn island_progress(now: &Now) -> Option<f32> {
+    now.playing.timeline.as_ref().map(|line| line.fraction(now.playing.on, Instant::now()))
+}
+
 pub fn island_title(now: &Now) -> (String, String) {
     let song = &now.playing;
     (song.title.clone(), if song.artist.is_empty() { song.player.name.clone() } else { song.artist.clone() })

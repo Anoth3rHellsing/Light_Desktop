@@ -290,7 +290,34 @@ pub fn preview_count() -> usize {
 }
 
 /// La región recorta tanto el dibujo como los clics. Windows toma posesión al instalarla.
-pub fn shape_glass(title: &str, position: Option<[i32; 4]>, bounds: [i32; 4], alpha: u8, cache: &mut Option<(isize, [i32; 4], u8)>) {
+pub type GlassMask = Option<(isize, [i32; 4], u8)>;
+
+pub fn shape_glass(title: &str, position: Option<[i32; 4]>, bounds: [i32; 4], alpha: u8, cache: &mut GlassMask) {
+    shape_window(title, position, bounds, alpha, cache, false);
+}
+
+pub fn shape_notch(at: [i32; 4], bounds: [i32; 4], cache: &mut GlassMask) {
+    shape_window(crate::ui::glass::TITLE, Some(at), bounds, 255, cache, true);
+}
+
+// La región también recorta el área de clic. La ventana conserva el tamaño máximo
+// para no recrear la superficie gráfica a cada paso del despliegue.
+fn notch_points([l, _, r, b]: [i32; 4]) -> [POINT; 36] {
+    let mut path = [POINT::default(); 36];
+    let lip = l.min(b / 4).max(1);
+    let radius = (b - lip).min((r - l) / 13).max(1);
+    for i in 0..=8 {
+        let (s, c) = (i as f32 * std::f32::consts::FRAC_PI_2 / 8.0).sin_cos();
+        path[i] = POINT { x: l - lip + (s * lip as f32).round() as i32, y: lip - (c * lip as f32).round() as i32 };
+        path[i+9] = POINT { x: l + radius - (c * radius as f32).round() as i32, y: b - radius + (s * radius as f32).round() as i32 };
+    }
+    for i in 0..18 {
+        path[35-i] = POINT { x: l + r - path[i].x, y: path[i].y };
+    }
+    path
+}
+
+fn shape_window(title: &str, position: Option<[i32; 4]>, bounds: [i32; 4], alpha: u8, cache: &mut GlassMask, notch: bool) {
     unsafe {
         let Some(hwnd) = own_window(title) else { return };
         if bounds == [0; 4] {
@@ -311,7 +338,11 @@ pub fn shape_glass(title: &str, position: Option<[i32; 4]>, bounds: [i32; 4], al
         let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
         let [l,t,r,b] = bounds;
         let d = (b-t).max(1);
-        let region = CreateRoundRectRgn(l, t, r+1, b+1, d, d);
+        let region = if notch {
+            CreatePolygonRgn(&notch_points(bounds), WINDING)
+        } else {
+            CreateRoundRectRgn(l, t, r+1, b+1, d, d)
+        };
         if region.0.is_null() { return; }
         if SetWindowRgn(hwnd, Some(region), true) == 0 {
             let _ = DeleteObject(region.into());
