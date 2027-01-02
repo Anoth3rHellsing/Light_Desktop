@@ -258,6 +258,7 @@ impl eframe::App for LightDesktopApp {
         let cfg = self.shared.view_config();
         let look = (cfg.accent, cfg.style, cfg.performance.low_end, theme::high_contrast());
         theme::set_style(look.1);
+        crate::ui::glass::set_tint(&cfg);
         theme::set_low_end(look.2);
         if self.styled != Some(look) {
             theme::install_style(&ctx, theme::accent(look.0));

@@ -472,16 +472,27 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
         Section::Bar => {
             ui.checkbox(&mut edit.bar.dock, "Dock flotante y zona superior");
             if edit.bar.dock {
+                let mut custom = edit.bar.tint.is_some();
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut custom, "Tinte personalizado");
+                    if custom {
+                        let mut rgb = edit.bar.tint.unwrap_or_else(|| edit.accent.rgb());
+                        ui.color_edit_button_srgb(&mut rgb);
+                        edit.bar.tint = Some(rgb);
+                    } else {
+                        edit.bar.tint = None;
+                    }
+                });
                 slider(ui, "Opacidad", egui::Slider::new(&mut edit.bar.frost, 72..=98).suffix(" %"));
                 ui.checkbox(&mut edit.bar.discord_controls, "Controles de Discord (experimental)");
-                note(ui, "Usa los botones accesibles de Discord para Windows en español o inglés. Para colgar, pulsa dos veces.");
+                note(ui, "Usa los botones accesibles de Discord para Windows en español o inglés. Pulsa Colgar y confirma en tres segundos. El reloj abre el panel rápido.");
             } else {
-            ui.horizontal(|ui| {
-                ui.label("Posición");
-                ui.selectable_value(&mut edit.bar.position, BarPosition::Top, "Arriba");
-                ui.selectable_value(&mut edit.bar.position, BarPosition::Bottom, "Abajo");
-            });
-            slider(ui, "Alto", egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0));
+                ui.horizontal(|ui| {
+                    ui.label("Posición");
+                    ui.selectable_value(&mut edit.bar.position, BarPosition::Top, "Arriba");
+                    ui.selectable_value(&mut edit.bar.position, BarPosition::Bottom, "Abajo");
+                });
+                slider(ui, "Alto", egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0));
             }
             ui.label("Con una aplicación a pantalla completa").on_hover_text("Qué hace la barra cuando un juego, un vídeo u otra aplicación ocupa toda la pantalla.");
             ui.horizontal_wrapped(|ui| {

@@ -285,7 +285,7 @@ fn toggle(ui: &Ui, center: Pos2, on: bool, enabled: bool, accent: Color32) -> bo
     button(ui, center, 30.0, if on { Glyph::Pause } else { Glyph::Play }, if on { "Pausar" } else { "Reproducir" }, enabled, true, accent)
 }
 
-fn cover(p: &Painter, shared: &Shared, now: &Now, rect: Rect, badge: bool) {
+pub(super) fn cover(p: &Painter, shared: &Shared, now: &Now, rect: Rect, badge: bool) {
     let radius = theme::radius(8.0);
     let icon = player_icon(shared, &now.playing.player);
     match &now.cover {

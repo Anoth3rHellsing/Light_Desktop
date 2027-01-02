@@ -73,6 +73,7 @@ pub fn caps(painter: &Painter, pos: Pos2, anchor: Align2, text: &str, size: f32,
 
 /// Panel translúcido con filete.
 pub fn panel(painter: &Painter, rect: Rect, opacity: f32) {
+    if super::glass::panel(painter, rect, opacity) { return; }
     shadow(painter, rect, 10.0);
     painter.rect(rect, theme::radius(10.0), theme::alpha(theme::panel(), theme::panel_opacity(opacity)), Stroke::new(1.0, theme::line()), StrokeKind::Inside);
     gloss(painter, rect, 10.0, 1.0);

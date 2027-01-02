@@ -25,7 +25,7 @@ pub fn lift(ui: &Ui, id: egui::Id, hot: bool) -> f32 {
 }
 
 fn grain(ctx: &egui::Context) -> egui::TextureHandle {
-    let key = egui::Id::new("vidrio-relieve");
+    let key = egui::Id::unique("vidrio-relieve");
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) { return t; }
     let mut seed = 1789u32;
     let mut rgba = Vec::with_capacity(128 * 128 * 4);
@@ -43,10 +43,37 @@ fn grain(ctx: &egui::Context) -> egui::TextureHandle {
     t
 }
 
+// Compartir el tinte entre ventanas sin tomar el bloqueo de configuración por cada tarjeta.
+static TINT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_tint(cfg: &crate::config::Config) {
+    let [r,g,b] = cfg.bar.tint.unwrap_or_else(|| cfg.accent.rgb());
+    let rgba = [r,g,b,(cfg.bar.enabled && cfg.bar.dock) as u8];
+    TINT.store(u32::from_le_bytes(rgba), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn tint() -> Option<Color32> {
+    let [r,g,b,on] = TINT.load(std::sync::atomic::Ordering::Relaxed).to_le_bytes();
+    (on != 0 && !theme::high_contrast() && !theme::low_end()).then(|| Color32::from_rgb(r,g,b))
+}
+
+pub fn panel(p: &egui::Painter, rect: Rect, opacity: f32) -> bool {
+    let Some(color) = tint() else { return false };
+    if rect.height() < 32.0 || rect.width() < 32.0 || !p.clip_rect().intersects(rect) { return false; }
+    let base = theme::mix(theme::panel(), color, 0.14);
+    super::components::shadow(p, rect, 16.0);
+    p.rect_filled(rect, 16.0, theme::alpha(base, opacity.clamp(0.70, 0.94)));
+    let t = grain(p.ctx());
+    let uv = Rect::from_min_size(pos2(0.0,0.0), rect.size()/128.0);
+    p.add(egui::epaint::RectShape::filled(rect, 16.0, theme::white(0.38)).with_texture(t.id(), uv));
+    p.rect_stroke(rect, 16.0, Stroke::new(1.0, theme::white(0.22)), StrokeKind::Inside);
+    true
+}
+
 pub fn surface(ui: &Ui, rect: Rect, accent: Color32) {
     let p = ui.painter();
     let radius = rect.height() * 0.48;
-    let base = theme::mix(Color32::from_rgb(12, 17, 29), accent, 0.26);
+    let base = theme::mix(Color32::from_rgb(12, 17, 29), tint().unwrap_or(accent), 0.32);
     p.rect_filled(rect, radius, if theme::high_contrast() { theme::bg0() } else { base });
     if !theme::high_contrast() && !theme::low_end() {
         let t = grain(ui.ctx());
@@ -121,6 +148,7 @@ pub fn island(ui: &mut Ui, shared: &Arc<Shared>, state: &mut Island, at: [i32; 4
         right -= 104.0;
     }
     let slot = Rect::from_min_max(pos2(r.left()+12.0, r.top()+4.0), pos2(right, r.bottom()-4.0));
+    let mut artwork = false;
     let (title, line, color) = {
         let data = shared.widgets.read();
         let a = data.summary();
@@ -128,11 +156,12 @@ pub fn island(ui: &mut Ui, shared: &Arc<Shared>, state: &mut Island, at: [i32; 4
         if let Some(msg) = data.toasts.last() {
             (msg.title.clone(), msg.message.clone(), accent)
         } else if a.attention > 0 {
-            ("Necesito tu atención".to_owned(), tasks, theme::WARN)
+            ("Agente en espera".to_owned(), tasks, theme::WARN)
         } else if let Some(now) = &playing {
+            artwork = true;
             let (title, artist) = media::island_title(now);
             (title, if a.working > 0 { format!("{artist}  ·  {tasks}") } else { artist }, accent)
-        } else if let Some(w) = data.widgets.first() {
+        } else if let Some(w) = data.widgets.iter().max_by_key(|w| w.updated) {
             (w.title.clone(), w.progress.map_or_else(|| w.source.clone(), |v| format!("{:.0} %", v * 100.0)), accent)
         } else if a.sessions > 0 {
             (format!("Agentes · {} activos", a.working), tasks, accent)
@@ -142,9 +171,13 @@ pub fn island(ui: &mut Ui, shared: &Arc<Shared>, state: &mut Island, at: [i32; 4
     };
     let p = ui.painter();
     let center = pos2(slot.left()+13.0, cy);
-    p.circle_filled(center, 10.0, theme::alpha(color, 0.17));
-    p.circle_stroke(center, 7.0, Stroke::new(1.0, color));
-    p.circle_filled(center, 3.0, color);
+    if let Some(track) = playing.as_ref().filter(|_| artwork) {
+        media::cover(p, shared, track, Rect::from_center_size(center, vec2(28.0,28.0)), false);
+    } else {
+        p.circle_filled(center, 10.0, theme::alpha(color, 0.17));
+        p.circle_stroke(center, 7.0, Stroke::new(1.0, color));
+        p.circle_filled(center, 3.0, color);
+    }
     let x = slot.left()+32.0;
     components::text_fit(p, pos2(x, cy-7.5), Align2::LEFT_CENTER, (right-x).max(8.0), &title, theme::bold(13.0), Color32::WHITE);
     components::text_fit(p, pos2(x, cy+8.0), Align2::LEFT_CENTER, (right-x).max(8.0), &line, theme::body(11.0), theme::white(0.82));
@@ -161,7 +194,7 @@ pub fn orbits(p: &egui::Painter, rect: Rect, cfg: &crate::config::DesktopConfig,
         (progress, summary.attention > 0, summary.working > 0)
     };
     let tint = if attention { theme::WARN } else { accent };
-    let mut seed = cfg.orbit_seed;
+    let mut seed = cfg.orbit_seed.wrapping_mul(0x9E37_79B9);
     let mut random = || {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         (seed >> 8) as f32 / 16777216.0

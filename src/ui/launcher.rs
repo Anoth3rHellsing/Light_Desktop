@@ -530,6 +530,11 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi) {
     let image = desktop::wallpaper_image(&ctx, shared, &cfg);
     wallpaper::paint(&bg, full, &wallpaper::Scene { style: cfg.desktop.wallpaper, accent, time: state.time, energy: 0.0, dim: theme::backdrop_dim(cfg.desktop.wallpaper), image: image.as_ref(), facts: wallpaper::facts(shared, &cfg) });
 
+    if cfg.desktop.agent_orbits && !theme::high_contrast() {
+        let t = if theme::motion() && !theme::still() && !shared.playing() { state.time as f32 } else { 0.0 };
+        super::glass::orbits(&bg, full, &cfg.desktop, shared, t, theme::mix(accent,theme::bg0(),0.45));
+    }
+
     // Entrada: fundido y un pequeño ascenso.
     let appear = ctx.animate_value_with_time(ui.scope_id().with(("appear", opened)), 1.0, theme::secs(0.16));
     ui.multiply_opacity(appear.max(0.05));

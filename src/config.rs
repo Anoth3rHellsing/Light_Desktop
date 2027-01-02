@@ -257,6 +257,7 @@ pub struct BarConfig {
     pub dock: bool,
     pub discord_controls: bool,
     pub frost: u8,
+    pub tint: Option<[u8; 3]>,
     pub enabled: bool,
     pub position: BarPosition,
     /// Alto en puntos lógicos (se escala con el DPI).
@@ -311,7 +312,7 @@ pub enum FullscreenBar {
 
 impl Default for BarConfig {
     fn default() -> Self {
-        Self { dock: false, discord_controls: false, frost: 86, enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, show_media: true, own_panel: false, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
+        Self { dock: false, discord_controls: false, frost: 86, tint: None, enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, show_media: true, own_panel: false, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
     }
 }
 
