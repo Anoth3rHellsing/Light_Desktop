@@ -194,6 +194,8 @@ Con Explorer debajo, `Win+1…9`, `Win+Espacio`, `Win+V` y `Win+Mayús+S` siguen
 
 ## Rendimiento y modo juego
 
+**[Ultra Low end · Experimental](docs/ultra-low-end.md)** permite probar LiteDesk desde Ajustes → Rendimiento y elegirlo como escritorio para el próximo inicio de sesión. El módulo Win32 está integrado en LightDesktop. Para compilarlo en Windows se necesita el componente de desarrollo de escritorio con C++ y el SDK de Windows.
+
 La medición duerme casi todo el tiempo y Windows avisa cuando algo cambia. Lo que de verdad gasta es el fondo animado: se detiene cuando algo lo tapa, con un juego delante, con batería o sin tarjeta gráfica. Si quieres ahorrar, baja sus imágenes por segundo o usa uno estático.
 
 Los números, y la comparación con Explorer, están en [docs/rendimiento.md](docs/rendimiento.md).

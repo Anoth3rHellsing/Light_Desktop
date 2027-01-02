@@ -458,7 +458,7 @@ fn on_hotkey(shared: &Arc<Shared>, hotkey: crate::platform::Hotkey) {
 
 /// Modo shell: lanza los programas apuntados para arrancar con Windows, que es cosa del shell.
 /// Solo una vez por sesión, y poco a poco para no competir con el propio arranque.
-fn startup_runner(shared: Arc<Shared>) {
+pub(crate) fn startup_runner(shared: Arc<Shared>) {
     use crate::startup::{self, Launched, Verdict};
     // Solo para pruebas: `force` los lanza aunque ya se hayan lanzado; `off` no los lanza.
     let test = std::env::var("LIGHTDESKTOP_STARTUP").unwrap_or_default();

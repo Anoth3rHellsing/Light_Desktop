@@ -139,8 +139,15 @@ pub fn shell_command() -> Option<String> {
 /// Apunta LightDesktop como shell de este usuario (solo de este; no pide administrador).
 /// Surte efecto en el siguiente inicio de sesión. Devuelve la orden apuntada.
 pub fn shell_install() -> Result<String, String> {
+    install_shell_variant(false)
+}
+
+pub fn install_shell_variant(ultra: bool) -> Result<String, String> {
     let exe = install_self()?;
-    let command = format!("\"{exe}\" --shell");
+    let mut command = format!("\"{exe}\" --shell");
+    if ultra {
+        command.push_str(" --ultra-low-end");
+    }
     if let Some(previous) = shell_command().filter(|c| !crate::shell::is_ours(c)) {
         let _ = std::fs::create_dir_all(data_dir());
         std::fs::write(previous_shell_file(), previous).map_err(|e| format!("no se pudo guardar el shell anterior: {e}"))?;

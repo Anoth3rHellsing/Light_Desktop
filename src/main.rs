@@ -21,6 +21,8 @@ mod platform;
 mod search;
 mod selftest;
 mod shell;
+#[cfg(windows)]
+mod litedesk;
 mod startup;
 mod state;
 mod system;
@@ -46,6 +48,7 @@ Uso: LightDesktop.exe [opción]
   --no-shell       No oculta la barra de Windows ni reserva espacio en pantalla
   --shell          Arranca como shell de Windows, en lugar de Explorer (experimental).
                    Solo tiene efecto si Explorer no está en marcha en la sesión
+  --litedesk-preview  Prueba Ultra Low end sin cambiar el shell ni el inicio de sesión
   --shell-install  Apunta LightDesktop como shell de este usuario (próximo inicio de sesión)
   --shell-uninstall  Deja de ser el shell de este usuario: vuelve Explorer
   --restore        Devuelve la barra de tareas de Windows a su estado original
@@ -91,6 +94,11 @@ fn main() {
         Some(crash::AFTER) => std::process::exit(crash::run_after(&args[1..])),
         Some(trial::GUARD) => std::process::exit(trial::run_guard(&args[1..])),
         _ => {}
+    }
+
+    #[cfg(windows)]
+    if has("--litedesk-preview") {
+        std::process::exit(litedesk::preview());
     }
 
     // Antes de nada: tras una actualización el fichero en marcha cambia de nombre.
@@ -303,6 +311,10 @@ fn main() {
         std::process::exit(shell::EXIT_CODE);
     }
     if shell_mode {
+        #[cfg(windows)]
+        if !trial && (has("--ultra-low-end") || litedesk::selected(platform::shell_command().as_deref())) {
+            litedesk::run();
+        }
         platform::hide_minimized_windows();
     } else if on_trial == trial::Start::Trying {
         trial::spawn_guard(&exe, &args);

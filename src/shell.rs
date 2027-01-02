@@ -147,7 +147,17 @@ pub fn begin(trial: bool) -> bool {
         return false;
     }
     log(&format!("arranque: intento {early}{}", if trial { " (de prueba)" } else { "" }));
-    spawn_guard(trial);
+    if !spawn_guard(trial) {
+        log("no se pudo iniciar el guardián, se restaura el escritorio anterior");
+        write_early(0);
+        if !trial {
+            let _ = platform::shell_uninstall();
+        }
+        if !platform::shell_window_exists() {
+            platform::start_explorer();
+        }
+        return false;
+    }
     // Pasado el primer minuto, el arranque se da por bueno.
     let _ = std::thread::Builder::new().name("shell-settled".into()).stack_size(64 * 1024).spawn(|| {
         std::thread::sleep(EARLY);

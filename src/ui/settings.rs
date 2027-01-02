@@ -429,6 +429,41 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
         }
         Section::Performance => {
             low_end_settings(ui, shared, edit, accent);
+            ui.separator();
+            #[cfg(windows)]
+            {
+                let pending = crate::litedesk::selected(shell.command.as_deref());
+                ui.label(egui::RichText::new("Ultra Low end  ·  Experimental").font(theme::bold(16.0)).color(accent));
+                note(ui, "LiteDesk sustituye a Explorer como escritorio al iniciar sesión. Usa una barra básica, buscador y archivos en la pantalla principal. Sin widgets, bandeja de sistema, MCP ni efectos 3D.");
+                note(ui, "El ahorro de RAM depende del equipo. Ctrl+Alt+Espacio abre el menú. Ctrl+Alt+Mayús+E vuelve a Explorer en esta sesión.");
+                ui.checkbox(&mut edit.shell.startup_apps, "Lanzar los programas de inicio en modo shell");
+                if pending {
+                    ui.label("Próximo inicio de sesión · LiteDesk");
+                    if ui.button("Cancelar Ultra Low end y restaurar el escritorio anterior").clicked() {
+                        state.system_message = Some(match crate::platform::shell_uninstall() {
+                            Ok(_) => ("Cambio cancelado.".into(), false),
+                            Err(err) => (err, true),
+                        });
+                        state.shell_status = None;
+                    }
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Probar sin cambiar Windows").clicked() {
+                            if !std::env::current_exe().is_ok_and(|exe| crate::platform::spawn_detached(&exe, &["--litedesk-preview"])) {
+                                state.system_message = Some(("No se pudo abrir la vista previa.".into(), true));
+                            }
+                        }
+                        if hold_button(ui, "Mantener pulsado para activar al iniciar sesión…", 1.5, theme::WARN) && crate::litedesk::confirm() {
+                            state.system_message = Some(match crate::platform::install_shell_variant(true) {
+                                Ok(_) => ("LiteDesk se activará cuando vuelvas a iniciar sesión.".into(), false),
+                                Err(err) => (format!("No se pudo activar LiteDesk: {err}"), true),
+                            });
+                            state.shell_status = None;
+                        }
+                    });
+                }
+                ui.separator();
+            }
             ui.add_space(8.0);
             eco_settings(ui, shared, edit);
             let low = edit.performance.low_end;

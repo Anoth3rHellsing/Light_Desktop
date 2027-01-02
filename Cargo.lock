@@ -1267,6 +1267,7 @@ name = "lightdesktop"
 version = "0.2.0"
 dependencies = [
  "accesskit_windows",
+ "cc",
  "chrono",
  "eframe",
  "image",

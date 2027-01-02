@@ -36,6 +36,17 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     }
+    println!("cargo:rerun-if-changed=src/litedesk.cpp");
+    cc::Build::new()
+        .cpp(true)
+        .file("src/litedesk.cpp")
+        .define("UNICODE", None)
+        .define("_UNICODE", None)
+        .flag_if_supported("/utf-8")
+        .flag_if_supported("/EHsc")
+        .std("c++17")
+        .compile("litedesk");
+    println!("cargo:rustc-link-lib=gdiplus");
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon.ico")
         .set_manifest(MANIFEST)

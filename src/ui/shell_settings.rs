@@ -40,6 +40,12 @@ fn point(ui: &mut egui::Ui, text: &str) {
 }
 
 pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, edit: &mut Config, shell: &crate::shell::Status, accent: Color32) {
+    #[cfg(windows)]
+    if crate::litedesk::selected(shell.command.as_deref()) {
+        ui.label("Ultra Low end · LiteDesk sustituirá a Explorer al iniciar sesión.");
+        note(ui, "Puedes cancelar el cambio en Rendimiento.");
+        return;
+    }
     ui.label(match (shell.active, shell.installed) {
         (true, true) => "LightDesktop está en el sitio de Explorer, y así será en cada inicio de sesión de este usuario.",
         (true, false) => "LightDesktop está en el sitio de Explorer, solo en esta sesión.",
