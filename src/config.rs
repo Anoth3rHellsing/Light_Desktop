@@ -253,6 +253,10 @@ impl Accent {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct BarConfig {
+    /// Dock recortado y cápsula de actividad. Las instalaciones existentes conservan su barra.
+    pub dock: bool,
+    pub discord_controls: bool,
+    pub frost: u8,
     pub enabled: bool,
     pub position: BarPosition,
     /// Alto en puntos lógicos (se escala con el DPI).
@@ -307,7 +311,7 @@ pub enum FullscreenBar {
 
 impl Default for BarConfig {
     fn default() -> Self {
-        Self { enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, show_media: true, own_panel: false, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
+        Self { dock: false, discord_controls: false, frost: 86, enabled: true, position: BarPosition::Top, height: 44.0, hide_native_taskbar: true, show_metrics: true, show_media: true, own_panel: false, all_monitors: true, windows_per_monitor: true, same_app: SameApp::WhenFull, tray: false, on_fullscreen: FullscreenBar::Reveal, reveal_delay_ms: 250, always_on_top: None }
     }
 }
 
@@ -415,6 +419,9 @@ impl Default for WidgetToggles {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct DesktopConfig {
+    pub agent_orbits: bool,
+    pub orbit_seed: u32,
+    pub orbit_count: u8,
     pub enabled: bool,
     #[serde(flatten, with = "wallpaper_format")]
     pub wallpaper: WallpaperStyle,
@@ -442,6 +449,9 @@ impl Default for DesktopConfig {
     fn default() -> Self {
         Self {
             enabled: true,
+            agent_orbits: false,
+            orbit_seed: 47,
+            orbit_count: 5,
             wallpaper: WallpaperStyle::Aurora,
             image_path: String::new(),
             fps: 30,
@@ -583,6 +593,10 @@ impl Config {
     /// lee esta; lo que guarda (Ajustes), la original.
     pub fn effective(&self) -> Config {
         let mut cfg = self.clone();
+        if cfg.bar.dock {
+            cfg.bar.height = cfg.bar.height.max(64.0);
+            cfg.bar.position = BarPosition::Bottom;
+        }
         if !cfg.performance.low_end {
             return cfg;
         }
@@ -703,6 +717,8 @@ impl Config {
     }
 
     pub fn sanitize(&mut self) {
+        self.bar.frost = self.bar.frost.clamp(72, 98);
+        self.desktop.orbit_count = self.desktop.orbit_count.clamp(2, 10);
         self.bar.height = self.bar.height.clamp(32.0, 72.0);
         self.bar.reveal_delay_ms = self.bar.reveal_delay_ms.min(2000);
         // Quien desmarcó el antiguo "siempre encima" pidió que la barra se apartara.

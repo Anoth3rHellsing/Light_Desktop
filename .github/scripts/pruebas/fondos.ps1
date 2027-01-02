@@ -131,4 +131,13 @@ Dato 'Director abierto, 6 s' ([pscustomobject]@{ ajustes = $with; agentes = $oth
 Check 'las miniaturas no hacen dibujar más' ($with.dibujos -le $other.dibujos * 1.5 + 6) "$($with.dibujos) dibujos en Ajustes, $($other.dibujos) en Agentes"
 Check 'el Director sigue abierto' ([T]::Seen('LightDesktop Director'))
 Check 'LightDesktop no abre ventanas de más' (-not ($script:strangers -match '^(LightDesktop|WerFault)')) ($script:strangers -match '^(LightDesktop|WerFault)' -join ' | ')
+# El nuevo modo es optativo. Verificar tanto la capa de actividad como la composición MCP.
+StartLightDesktop @{ accent = 'violet'; style = 'glass'; bar = @{ dock = $true; frost = 86 }; desktop = $bare }
+$orbits = Mcp 'tools/call' @{ name = 'wallpaper_set'; arguments = @{ style = 'aurora'; orbits = $true; seed = 17; rings = 6 } }
+$null = Mcp 'tools/call' @{ name = 'widget_set'; arguments = @{ id = 'ci-orbit'; title = 'Preparando el escritorio'; kind = 'progress'; progress = 0.65 } }
+$seen = WaitFor { [T]::Seen('LightDesktop Isla') -and [T]::Seen('LightDesktop Bar') } 30
+Check 'dock e isla visibles' $seen
+Check 'composición de agente' (-not $orbits.isError -and (Saved).desktop.orbit_seed -eq 17 -and (Saved).desktop.orbit_count -eq 6)
+Start-Sleep -Seconds 5
+Shot 'vidrio-vivo'
 Finish

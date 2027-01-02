@@ -8,6 +8,7 @@ pub mod clipboard;
 pub mod components;
 pub mod desktop;
 pub mod icons;
+pub mod glass;
 pub mod jump;
 pub mod keys;
 pub mod launcher;

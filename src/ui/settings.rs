@@ -352,6 +352,10 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
     let low = edit.performance.low_end;
     match state.settings {
         Section::Look => {
+            ui.checkbox(&mut edit.bar.dock, "Vidrio vivo · dock flotante y zona superior");
+            if edit.bar.dock {
+                note(ui, "El dock usa el color de acento. Ajusta la opacidad y Discord en Barra.");
+            }
             ui.label("Estilo");
             ui.horizontal_wrapped(|ui| {
                 for style in UiStyle::ALL {
@@ -466,12 +470,19 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             note(ui, "Cuenta como juego todo lo que esté en la categoría Juegos de la Biblioteca. Con el juego delante también se paran el fondo animado y el repaso de aplicaciones.");
         }
         Section::Bar => {
+            ui.checkbox(&mut edit.bar.dock, "Dock flotante y zona superior");
+            if edit.bar.dock {
+                slider(ui, "Opacidad", egui::Slider::new(&mut edit.bar.frost, 72..=98).suffix(" %"));
+                ui.checkbox(&mut edit.bar.discord_controls, "Controles de Discord (experimental)");
+                note(ui, "Usa los botones accesibles de Discord para Windows en español o inglés. Para colgar, pulsa dos veces.");
+            } else {
             ui.horizontal(|ui| {
                 ui.label("Posición");
                 ui.selectable_value(&mut edit.bar.position, BarPosition::Top, "Arriba");
                 ui.selectable_value(&mut edit.bar.position, BarPosition::Bottom, "Abajo");
             });
             slider(ui, "Alto", egui::Slider::new(&mut edit.bar.height, 36.0..=60.0).step_by(2.0).fixed_decimals(0));
+            }
             ui.label("Con una aplicación a pantalla completa").on_hover_text("Qué hace la barra cuando un juego, un vídeo u otra aplicación ocupa toda la pantalla.");
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!low, |ui| ui.selectable_value(&mut edit.bar.on_fullscreen, FullscreenBar::Reveal, "Aparece con el ratón"))
@@ -525,6 +536,14 @@ fn section(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut LauncherUi, cfg:
             }
         }
         Section::Desktop => {
+            ui.checkbox(&mut edit.desktop.agent_orbits, "Órbitas de agentes sobre el fondo");
+            if edit.desktop.agent_orbits {
+                slider(ui, "Órbitas", egui::Slider::new(&mut edit.desktop.orbit_count, 2..=10));
+                if ui.button("Variar composición").clicked() {
+                    edit.desktop.orbit_seed = edit.desktop.orbit_seed.wrapping_add(1);
+                }
+                note(ui, "La luz avanza con las tareas, cambia a ámbar si se necesita tu atención y se puede configurar por MCP.");
+            }
             ui.checkbox(&mut edit.desktop.enabled, "Escritorio de LightDesktop: fondo, iconos y widgets");
             ui.checkbox(&mut edit.desktop.show_icons, "Iconos del Escritorio agrupados por tipo");
             ui.indent("iconos-del-sistema", |ui| {

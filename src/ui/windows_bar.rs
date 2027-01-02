@@ -512,7 +512,8 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
     state.badges.retain(|hwnd, _| shell.windows.iter().any(|w| w.hwnd == *hwnd && w.badge != 0));
     let groups: Vec<Vec<isize>> = group(&order, windows).iter().map(|g| g.iter().map(|w| w.hwnd).collect()).collect();
     let available = (right - left).max(0.0);
-    let row = if available > 40.0 { arrange(&groups, available, cfg.bar.same_app) } else { Row { buttons: Vec::new(), width: NARROW, shown: 0 } };
+    let mut row = if available > 40.0 { arrange(&groups, available, cfg.bar.same_app) } else { Row { buttons: Vec::new(), width: NARROW, shown: 0 } };
+    if cfg.bar.dock { row.width = row.width.min(46.0); }
     let total = groups.iter().map(Vec::len).sum::<usize>();
     let visible = row.buttons.iter().take(row.shown).map(|b| b.windows.len()).sum::<usize>();
     let compact = row.width < TITLED;
@@ -634,7 +635,9 @@ pub fn draw(ui: &mut egui::Ui, shared: &Arc<Shared>, state: &mut WindowsUi, moni
         }
 
         let cy = r.center().y;
-        let icon_rect = Rect::from_center_size(if compact { r.center() } else { pos2(r.left() + 17.0, cy) }, vec2(18.0, 18.0));
+        let lift = if cfg.bar.dock { super::glass::lift(ui, resp.id, hot) } else { 0.0 };
+        let size = if cfg.bar.dock { 26.0 + lift * 6.0 } else { 18.0 };
+        let icon_rect = Rect::from_center_size(if compact { r.center() - vec2(0.0, lift * 4.0) } else { pos2(r.left() + 17.0, cy) }, vec2(size, size));
         let tint = if minimized { theme::text_faint() } else { theme::text_dim() };
         components::app_icon(&painter, shared, first.app.icon(&first.exe), &first.app.label(&first.exe), icon_rect, tint);
         if let Some(win) = wins.iter().find(|w| w.badge != 0) {

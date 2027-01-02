@@ -622,6 +622,9 @@ impl Shared {
     }
 
     pub fn repaint_bar(&self) {
+        if self.view_config().bar.dock {
+            self.repaint_of(crate::ui::glass::island_id());
+        }
         self.ui_beat.bar_wanted.store(true, Ordering::Relaxed);
         for monitor in 0..self.monitor_count() {
             self.repaint_of(bar_viewport(monitor));

@@ -263,6 +263,24 @@ fn button(ui: &Ui, center: Pos2, side: f32, what: Glyph, name: &str, enabled: bo
     resp.clicked()
 }
 
+pub fn island_title(now: &Now) -> (String, String) {
+    let song = &now.playing;
+    (song.title.clone(), if song.artist.is_empty() { song.player.name.clone() } else { song.artist.clone() })
+}
+
+pub fn island_controls(ui: &Ui, shared: &Shared, now: &Now, at: Pos2, accent: Color32) {
+    let Playing { on, can, .. } = &now.playing;
+    if button(ui, at + vec2(12.0, 0.0), 26.0, Glyph::Previous, "Anterior", can.previous, false, accent) {
+        shared.media.order(shared, MediaOrder::Previous);
+    }
+    if toggle(ui, at + vec2(45.0, 0.0), *on, can.toggle, accent) {
+        shared.media.order(shared, if *on { MediaOrder::Pause } else { MediaOrder::Play });
+    }
+    if button(ui, at + vec2(78.0, 0.0), 26.0, Glyph::Next, "Siguiente", can.next, false, accent) {
+        shared.media.order(shared, MediaOrder::Next);
+    }
+}
+
 fn toggle(ui: &Ui, center: Pos2, on: bool, enabled: bool, accent: Color32) -> bool {
     button(ui, center, 30.0, if on { Glyph::Pause } else { Glyph::Play }, if on { "Pausar" } else { "Reproducir" }, enabled, true, accent)
 }

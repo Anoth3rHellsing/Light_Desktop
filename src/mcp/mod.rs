@@ -170,11 +170,14 @@ pub fn tool_definitions() -> Value {
         {
             "name": "wallpaper_set",
             "title": "Cambiar el fondo",
-            "description": "Cambia el estilo del fondo dinámico y/o el color de acento. 'solstice' es un reloj de sol con la hora, 'planets' un planetario con lo que más se usa hoy, 'city' una ciudad que se enciende con la carga y los agentes, 'fold' papel plegado y 'terrain' un relieve.",
+            "description": "Cambia el estilo del fondo dinámico y/o el color de acento. 'solstice' es un reloj de sol con la hora, 'planets' un planetario con lo que más se usa hoy, 'city' una ciudad que se enciende con la carga y los agentes, 'fold' papel plegado y 'terrain' un relieve. Con 'orbits' superpone un diseño reproducible según 'seed' y 'rings'. El arco interior sigue el último progreso de widget_set o las tareas de los agentes.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "style": { "type": "string", "enum": WallpaperStyle::ALL.map(WallpaperStyle::id) },
+                    "orbits": { "type": "boolean" },
+                    "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295u64 },
+                    "rings": { "type": "integer", "minimum": 2, "maximum": 10 },
                     "accent": { "type": "string", "enum": ["lumen", "amber", "violet", "coral", "ice"] }
                 }
             }
@@ -410,8 +413,11 @@ fn call_tool(shared: &Arc<Shared>, name: &str, args: &Value) -> Result<String, S
         "wallpaper_set" => {
             let style = arg_str(args, "style");
             let accent = arg_str(args, "accent");
-            if style.is_empty() && accent.is_empty() {
-                return Err("indica 'style' y/o 'accent'".into());
+            let orbits = args.get("orbits").map(|v| v.as_bool().ok_or("orbits debe ser booleano")).transpose()?;
+            let seed = args.get("seed").map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("seed fuera de rango")).transpose()?;
+            let rings = args.get("rings").map(|v| v.as_u64().filter(|n| (2..=10).contains(n)).ok_or("rings debe estar entre 2 y 10")).transpose()?;
+            if style.is_empty() && accent.is_empty() && orbits.is_none() && seed.is_none() && rings.is_none() {
+                return Err("indica style, accent, orbits, seed o rings".into());
             }
             let style = if style.is_empty() {
                 None
@@ -424,6 +430,9 @@ fn call_tool(shared: &Arc<Shared>, name: &str, args: &Value) -> Result<String, S
                 Some(Accent::from_id(accent).ok_or_else(|| format!("Acento desconocido: {accent}"))?)
             };
             shared.update_config(|cfg| {
+                if let Some(enabled) = orbits { cfg.desktop.agent_orbits = enabled; }
+                if let Some(n) = seed { cfg.desktop.orbit_seed = n; }
+                if let Some(n) = rings { cfg.desktop.orbit_count = n as u8; }
                 if let Some(s) = style {
                     cfg.desktop.wallpaper = s;
                 }
@@ -822,6 +831,11 @@ mod tests {
         }
         assert_eq!(call(&s, "wallpaper_set", json!({ "style": "plasma" }))["isError"], true);
         assert_eq!(call(&s, "wallpaper_set", json!({}))["isError"], true);
+        assert_eq!(call(&s, "wallpaper_set", json!({"orbits":true,"seed":17,"rings":7}))["isError"], false);
+        assert!(s.view_config().desktop.agent_orbits);
+        assert_eq!(s.view_config().desktop.orbit_count, 7);
+        assert_eq!(call(&s, "wallpaper_set", json!({"seed":8,"rings":11}))["isError"], true);
+        assert_eq!(s.view_config().desktop.orbit_seed, 17);
 
         assert_eq!(call(&s, "notify", json!({ "title": "Hecho", "level": "success" }))["isError"], false);
         assert_eq!(s.widgets.read().toasts.len(), 1);
